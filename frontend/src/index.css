@@ -71,11 +71,11 @@
 
   /* Botão Sólido Tátil com Sombra 3D Física (Ref: Col 1, Row 1-3) */
   .btn-tactile-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-xs sm:text-sm font-bold text-stone-950 shadow-[0_3px_0_0_#b45309] transition-all duration-150 hover:bg-amber-400 active:translate-y-[2px] active:shadow-[0_1px_0_0_#b45309] disabled:opacity-40 disabled:pointer-events-none;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-navy px-4 py-2.5 text-xs sm:text-sm font-bold text-white shadow-sm transition-all duration-200 hover:bg-navy-2 hover:shadow-md active:scale-[0.98] disabled:opacity-40 disabled:pointer-events-none;
   }
 
   .btn-tactile-navy {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-navy px-4 py-2.5 text-xs sm:text-sm font-bold text-white shadow-[0_3px_0_0_#061324] transition-all duration-150 hover:bg-navy-2 active:translate-y-[2px] active:shadow-[0_1px_0_0_#061324] disabled:opacity-40 disabled:pointer-events-none;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-navy px-4 py-2.5 text-xs sm:text-sm font-bold text-white shadow-sm transition-all duration-200 hover:bg-navy-2 hover:shadow-md active:scale-[0.98] disabled:opacity-40 disabled:pointer-events-none;
   }
 
   /* Botão Dark Ghost / Borda Fina Luminosa (Ref: Col 3, Row 1-4) */

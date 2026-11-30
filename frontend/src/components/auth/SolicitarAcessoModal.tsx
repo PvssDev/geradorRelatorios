@@ -161,14 +161,14 @@ export const SolicitarAcessoModal: React.FC<SolicitarAcessoModalProps> = ({
 
           <div>
             <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
-              Senha (mín. 10 caracteres)
+              Senha (mín. 8 caracteres)
             </label>
             <div className="relative">
               <Lock className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
               <input
                 type="password"
                 required
-                minLength={10}
+                minLength={8}
                 maxLength={128}
                 value={senha}
                 onChange={(e) => setSenha(e.target.value)}

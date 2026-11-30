@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useRef } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import { Toaster } from "sonner";
 import { Sidebar, SidebarTab } from "./components/Sidebar";
 import { TopHeader } from "./components/TopHeader";
@@ -268,6 +269,18 @@ const AppContent: React.FC = () => {
               : "lg:pl-[76px]"
         }`}
       >
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={activeTab}
+            initial={performanceMode ? false : { opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={performanceMode ? undefined : { opacity: 0, y: -8 }}
+            transition={
+              performanceMode
+                ? { duration: 0 }
+                : { duration: 0.22, ease: [0.22, 1, 0.36, 1] }
+            }
+          >
         {activeTab === "vistorias" ? (
           <VistoriasView
             onToggleMobileMenu={() => setMobileMenuOpen((prev) => !prev)}
@@ -307,11 +320,11 @@ const AppContent: React.FC = () => {
             >
           {/* 01 · Informações da Fiscalização / Monitoramento */}
           <div
-            className={
+            className={`animate-reveal ${
               dense && !hasFiscalizacao
                 ? "xl:col-span-2 xl:max-w-3xl xl:mx-auto w-full"
                 : "w-full min-w-0 h-full"
-            }
+            }`}
           >
             <FiscalizacaoForm
               onOpenResponsaveisModal={() => setStaffModalMode("responsaveis")}
@@ -396,6 +409,8 @@ const AppContent: React.FC = () => {
             </div>
           </>
         )}
+          </motion.div>
+        </AnimatePresence>
       </main>
 
       {staffModalMode && (

@@ -280,7 +280,7 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
               <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-600">
                 {editingUser
                   ? "Nova Senha (opcional)"
-                  : "Senha Inicial (mín. 10 caracteres)"}
+                  : "Senha Inicial (mín. 8 caracteres)"}
               </label>
               <input
                 type="password"

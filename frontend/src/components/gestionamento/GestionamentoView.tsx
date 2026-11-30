@@ -170,7 +170,7 @@ export const GestionamentoView: React.FC<GestionamentoViewProps> = ({
 
       <div className="mx-auto max-w-6xl space-y-6 px-6 py-8">
         {/* Bloco 1: Aprovações de Acesso */}
-        <section className={`rounded-3xl p-5 ${GENERATOR_CARD_CLS}`}>
+        <section className={`animate-reveal rounded-3xl p-5 ${GENERATOR_CARD_CLS}`}>
           <div className="mb-4 flex items-center justify-between gap-3">
             <div>
               <h2 className="text-sm font-bold text-foreground">
@@ -243,7 +243,10 @@ export const GestionamentoView: React.FC<GestionamentoViewProps> = ({
 
         {/* Bloco 2: Cadastros Operacionais */}
         <section className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          <div className={`flex flex-col justify-between rounded-3xl p-5 ${GENERATOR_CARD_CLS}`}>
+          <div
+            className={`animate-reveal flex flex-col justify-between rounded-3xl p-5 ${GENERATOR_CARD_CLS}`}
+            style={{ animationDelay: "70ms" }}
+          >
             <div>
               <div className="mb-3 inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-secondary text-navy">
                 <Users className="h-5 w-5" />

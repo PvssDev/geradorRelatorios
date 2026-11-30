@@ -26,6 +26,7 @@ interface VistoriaCardProps {
   currentUserId?: string;
   currentUserRole?: UserRole;
   busyKey: string | null;
+  softShadow?: boolean;
   onGerarRelatorio: (item: VistoriaUnificadaItem) => void;
   onVerDetalhes: (item: VistoriaUnificadaItem) => void;
   onAbrirNoGerador: (item: VistoriaUnificadaItem) => void;
@@ -40,6 +41,7 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
   currentUserId,
   currentUserRole,
   busyKey,
+  softShadow = false,
   onGerarRelatorio,
   onVerDetalhes,
   onAbrirNoGerador,
@@ -58,7 +60,11 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
 
   return (
     <article
-      className={`group relative overflow-hidden rounded-3xl ${GENERATOR_CARD_CLS}`}
+      className={`group relative overflow-hidden rounded-3xl ${GENERATOR_CARD_CLS} ${
+        softShadow
+          ? "!shadow-[0_2px_8px_-3px_rgba(7,29,54,0.06)]"
+          : "shadow-[0_10px_28px_-10px_rgba(7,29,54,0.14)]"
+      }`}
     >
       {/* Barra lateral temática da concessão/modalidade */}
       <div
@@ -175,15 +181,17 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
               <span>Gerar Relatório (.docx)</span>
             </button>
 
-            <button
-              type="button"
-              disabled={isBusy}
-              onClick={() => onAbrirNoGerador(item)}
-              className="btn-tactile-navy !py-2 !px-3.5 !text-xs"
-            >
-              <FolderOpen className="h-3.5 w-3.5" />
-              <span>Editar no Gerador</span>
-            </button>
+            {item.origemTipo === "local" && (
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => onAbrirNoGerador(item)}
+                className="btn-tactile-navy !py-2 !px-3.5 !text-xs"
+              >
+                <FolderOpen className="h-3.5 w-3.5" />
+                <span>Editar no Gerador</span>
+              </button>
+            )}
 
             <button
               type="button"

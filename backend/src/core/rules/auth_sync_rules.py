@@ -39,7 +39,7 @@ def montar_email_sintetico(usuario: str) -> str:
 
 
 def validar_forca_senha(senha: str, role: str = "analista") -> Optional[str]:
-    min_len = 12 if role == "adm" else 10
+    min_len = 12 if role == "adm" else 8
     if len(senha or "") < min_len:
         return f"A senha deve ter no mínimo {min_len} caracteres."
     if not re.search(r"[A-Z]", senha) or not re.search(r"[a-z]", senha) or not re.search(r"[0-9]", senha):

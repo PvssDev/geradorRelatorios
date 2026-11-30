@@ -29,7 +29,7 @@ export function formatarDataHoraPt(iso?: string | null): string {
 }
 
 export function validarSenhaLocal(senha: string): string | null {
-  if (senha.length < 10) return "A senha deve ter no mínimo 10 caracteres.";
+  if (senha.length < 8) return "A senha deve ter no mínimo 8 caracteres.";
   if (!/[A-Z]/.test(senha) || !/[a-z]/.test(senha) || !/[0-9]/.test(senha)) {
     return "Use letras maiúsculas, minúsculas e ao menos um número.";
   }

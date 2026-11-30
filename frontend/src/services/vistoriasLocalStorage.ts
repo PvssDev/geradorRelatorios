@@ -273,11 +273,34 @@ async function lerMetaDePastaSessao(
   }
 }
 
+function comTimeoutLista<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  let timer: number | undefined;
+  return Promise.race([
+    promise.finally(() => {
+      if (timer !== undefined) window.clearTimeout(timer);
+    }),
+    new Promise<T>((resolve) => {
+      timer = window.setTimeout(() => resolve(fallback), ms);
+    }),
+  ]);
+}
+
 /**
  * Varre geradorBD/usuarios/<usuario>/<concessao>/<modalidade>/<id>/
  * e também geradorBD/<tipo_modalidade>/<id>/ (salvos pelo Gerador).
  */
 export async function listarVistoriasLocaisUsuario(
+  dirHandle: FileSystemDirectoryHandle,
+  usuario: string
+): Promise<VistoriaLocalMeta[]> {
+  return comTimeoutLista(
+    listarVistoriasLocaisUsuarioInterno(dirHandle, usuario),
+    6000,
+    []
+  );
+}
+
+async function listarVistoriasLocaisUsuarioInterno(
   dirHandle: FileSystemDirectoryHandle,
   usuario: string
 ): Promise<VistoriaLocalMeta[]> {
