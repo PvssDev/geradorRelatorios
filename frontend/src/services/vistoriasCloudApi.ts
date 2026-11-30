@@ -1,0 +1,286 @@
+import {
+  AUTH_API_BASE,
+  AuthApiError,
+  authFetch,
+  parseErrorDetail,
+} from "./authApi";
+import { comprimirFotoParaEnvio } from "./imageCompressor";
+import {
+  CategoriaRelatorio,
+  FiscalizacaoItem,
+  RegistroNcItem,
+  TipoRelatorio,
+  UploadedPhotoItem,
+} from "../types/report.types";
+import { InspectionSessionSnapshot } from "../store/useReportStore";
+import { UserRole } from "../types/auth.types";
+
+export interface VistoriaNuvemItem {
+  readonly id: string;
+  readonly id_fiscalizacao: string;
+  readonly autor_id: string;
+  readonly autor_usuario: string;
+  readonly autor_nome: string;
+  readonly autor_role: UserRole;
+  readonly concessao: TipoRelatorio;
+  readonly modalidade: CategoriaRelatorio;
+  readonly status_handoff: "aguardando_web" | "em_revisao" | "emitida" | string;
+  readonly payload_json?: {
+    cabecalho?: FiscalizacaoItem;
+    fiscalizacoes?: FiscalizacaoItem[];
+    registros_nc?: RegistroNcItem[];
+    ocorrencias?: Array<Record<string, unknown>>;
+    pista_persistida?: string;
+    trecho_persistido?: string;
+    old_photos_to_match?: InspectionSessionSnapshot["oldPhotosToMatch"];
+    documento_anterior_meta?: InspectionSessionSnapshot["documentoAnteriorMeta"];
+  };
+  readonly total_fotos: number;
+  readonly atualizado_em: string;
+}
+
+export interface FotoNuvemDownloadItem {
+  readonly id: string;
+  readonly nome_arquivo: string;
+  readonly ocorrencia_numero?: number | null;
+  readonly tamanho_kb: number;
+  readonly download_url: string;
+}
+
+const SYNC_ENDPOINTS = Object.freeze({
+  vistorias: `${AUTH_API_BASE}/api/sync/vistorias`,
+  presignUpload: `${AUTH_API_BASE}/api/sync/presign-upload`,
+});
+
+async function parseJsonOrThrow<T>(res: Response, fallback: string): Promise<T> {
+  if (!res.ok) {
+    throw new AuthApiError(await parseErrorDetail(res, fallback), res.status);
+  }
+  return (await res.json()) as T;
+}
+
+export async function listarVistoriasNuvemApi(): Promise<VistoriaNuvemItem[]> {
+  const res = await authFetch(SYNC_ENDPOINTS.vistorias, { method: "GET" }, 10_000);
+  const data = await parseJsonOrThrow<{ vistorias?: VistoriaNuvemItem[] }>(
+    res,
+    "Não foi possível listar as vistorias na nuvem."
+  );
+  return data.vistorias ?? [];
+}
+
+export async function enviarVistoriaParaNuvemApi(params: {
+  id: string;
+  idFiscalizacao: string;
+  tipo: TipoRelatorio;
+  categoria: CategoriaRelatorio;
+  cabecalho: FiscalizacaoItem;
+  snapshot: InspectionSessionSnapshot;
+}): Promise<{ vistoria_id: string; id_fiscalizacao: string; total_fotos: number }> {
+  const vistoriaIdSafe = params.id
+    .trim()
+    .replace(/[^a-zA-Z0-9._-]/g, "_")
+    .slice(0, 75) || `VIST_${Date.now()}`;
+
+  const fotosPayload: Array<{
+    nome_arquivo: string;
+    storage_key: string;
+    tamanho_kb: number;
+    ocorrencia_numero: number | null;
+  }> = [];
+
+  for (const photo of params.snapshot.photos) {
+    const fileToSend = await comprimirFotoParaEnvio(photo.file);
+    const tamanhoKb = Math.max(
+      1,
+      Math.min(500, Math.round(fileToSend.size / 1024) || 120)
+    );
+
+    const presignRes = await authFetch(SYNC_ENDPOINTS.presignUpload, {
+      method: "POST",
+      body: JSON.stringify({
+        vistoria_id: vistoriaIdSafe,
+        nome_arquivo: photo.name,
+        content_type: "image/jpeg",
+        tamanho_kb: tamanhoKb,
+      }),
+    });
+    const presign = await parseJsonOrThrow<{
+      storage_key: string;
+      upload_url: string;
+    }>(presignRes, `Falha ao emitir URL de upload para ${photo.name}.`);
+
+    const putRes = await fetch(presign.upload_url, {
+      method: "PUT",
+      headers: { "Content-Type": "image/jpeg" },
+      body: fileToSend,
+    });
+    if (!putRes.ok) {
+      throw new Error(`Falha ao enviar foto ${photo.name} para o Storage.`);
+    }
+
+    const ncVinculada = params.snapshot.registrosNc.find(
+      (r) => (r.Foto || "").trim().toLowerCase() === photo.name.trim().toLowerCase()
+    );
+    const numMatch = ncVinculada?.["Nº"] ? Number(ncVinculada["Nº"]) : NaN;
+
+    fotosPayload.push({
+      nome_arquivo: photo.name,
+      storage_key: presign.storage_key,
+      tamanho_kb: tamanhoKb,
+      ocorrencia_numero: Number.isFinite(numMatch) ? numMatch : null,
+    });
+  }
+
+  const syncRes = await authFetch(
+    SYNC_ENDPOINTS.vistorias,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        id: vistoriaIdSafe,
+        id_fiscalizacao: params.idFiscalizacao,
+        concessao: params.tipo,
+        modalidade: params.categoria,
+        status_handoff: "aguardando_web",
+        payload_json: {
+          cabecalho: params.cabecalho,
+          fiscalizacoes: [params.cabecalho],
+          registros_nc: params.snapshot.registrosNc,
+          pista_persistida: params.snapshot.pistaPersistida,
+          trecho_persistido: params.snapshot.trechoPersistido,
+          old_photos_to_match: params.snapshot.oldPhotosToMatch,
+          documento_anterior_meta: params.snapshot.documentoAnteriorMeta,
+        },
+        fotos: fotosPayload,
+      }),
+    },
+    15_000
+  );
+
+  return parseJsonOrThrow<{
+    vistoria_id: string;
+    id_fiscalizacao: string;
+    total_fotos: number;
+  }>(syncRes, "Falha ao registrar vistoria na nuvem.");
+}
+
+export async function puxarVistoriaDaNuvemApi(vistoriaId: string): Promise<{
+  vistoria: VistoriaNuvemItem;
+  cabecalho: FiscalizacaoItem;
+  snapshot: InspectionSessionSnapshot;
+}> {
+  const res = await authFetch(
+    `${SYNC_ENDPOINTS.vistorias}/${encodeURIComponent(vistoriaId)}/puxar`,
+    { method: "POST" },
+    15_000
+  );
+  const data = await parseJsonOrThrow<{
+    vistoria: VistoriaNuvemItem;
+    fotos: FotoNuvemDownloadItem[];
+  }>(res, "Não foi possível puxar a vistoria da nuvem.");
+
+  const v = data.vistoria;
+  const payload = v.payload_json || {};
+
+  const cabecalho: FiscalizacaoItem =
+    payload.cabecalho ||
+    payload.fiscalizacoes?.[0] || {
+      "ID da Fiscalização": v.id_fiscalizacao || v.id,
+      Cidade: "",
+      Local: "",
+      "Data da Fiscalização": v.atualizado_em.slice(0, 10),
+      "Hora da Fiscalização": "",
+      "Responsável Técnico": v.autor_nome || v.autor_usuario,
+      Coordenador: "",
+      Contrato: "",
+      "Tipo de Fiscalização": v.modalidade,
+    };
+
+  const registrosNc: RegistroNcItem[] = Array.isArray(payload.registros_nc)
+    ? payload.registros_nc
+    : Array.isArray(payload.ocorrencias)
+      ? payload.ocorrencias.map((oc, idx) => ({
+          "ID da Fiscalização": cabecalho["ID da Fiscalização"] || v.id_fiscalizacao,
+          "Nº": String(oc.numero ?? idx + 1),
+          "Não Conformidade": String(oc.nao_conformidade || ""),
+          "Ponto de Atenção": String(oc.ponto_atencao || ""),
+          Observações: String(oc.observacoes || ""),
+          Trecho: String(oc.trecho || ""),
+          "Sub-Trecho": String(oc.subtrecho || ""),
+          "Estaca/KM": String(oc.estaca_km || ""),
+          Pista: String(oc.pista || ""),
+          Faixa: String(oc.faixa || ""),
+          Foto: String(oc.foto_nome || ""),
+          Situação: String(oc.situacao || ""),
+          "Prazo (dias)": String(oc.prazo_dias || ""),
+          Origem: String(oc.origem || "Campo Mobile"),
+        }))
+      : [];
+
+  const photos: UploadedPhotoItem[] = [];
+  for (let i = 0; i < (data.fotos || []).length; i++) {
+    const f = data.fotos[i];
+    if (!f.download_url) continue;
+    try {
+      const imgRes = await fetch(f.download_url);
+      if (!imgRes.ok) continue;
+      const blob = await imgRes.blob();
+      const file = new File([blob], f.nome_arquivo, {
+        type: blob.type || "image/jpeg",
+      });
+      photos.push({
+        id: f.id || `cloud-foto-${Date.now()}-${i}`,
+        name: f.nome_arquivo,
+        file,
+        previewUrl: URL.createObjectURL(file),
+        uploadOrder: i + 1,
+      });
+    } catch {
+      // ignora foto inacessível
+    }
+  }
+
+  const snapshot: InspectionSessionSnapshot = {
+    registrosNc,
+    photos,
+    sortOption: "Nome (A-Z / 0-9)",
+    carouselIndex: 0,
+    monitoringNewPhotoName: "",
+    pistaPersistida: payload.pista_persistida || "",
+    trechoPersistido: payload.trecho_persistido || "",
+    documentoAnteriorFile: null,
+    documentoAnteriorMeta: payload.documento_anterior_meta || null,
+    planilhaElegibilidadeFile: null,
+    oldPhotosToMatch: payload.old_photos_to_match || [],
+    relatoriosGerados: [],
+  };
+
+  return { vistoria: v, cabecalho, snapshot };
+}
+
+export async function reatribuirAutorVistoriaApi(
+  vistoriaId: string,
+  novoAutorId: string
+): Promise<void> {
+  const res = await authFetch(
+    `${SYNC_ENDPOINTS.vistorias}/${encodeURIComponent(vistoriaId)}/atribuir`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ novo_autor_id: novoAutorId }),
+    }
+  );
+  await parseJsonOrThrow<{ ok: boolean }>(
+    res,
+    "Não foi possível alterar o autor da vistoria."
+  );
+}
+
+export async function removerVistoriaNuvemApi(vistoriaId: string): Promise<void> {
+  const res = await authFetch(
+    `${SYNC_ENDPOINTS.vistorias}/${encodeURIComponent(vistoriaId)}`,
+    { method: "DELETE" }
+  );
+  await parseJsonOrThrow<{ ok: boolean }>(
+    res,
+    "Não foi possível remover a vistoria da nuvem."
+  );
+}

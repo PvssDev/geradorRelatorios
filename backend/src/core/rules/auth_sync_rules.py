@@ -387,3 +387,58 @@ def agregar_resumo_historico(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
         "por_concessao": por_concessao,
     }
 
+
+PRESENCA_ACOES_ATIVAS = {"LOGIN_SUCESSO", "HEARTBEAT", "SESSAO_RENOVADA"}
+PRESENCA_ACOES_TODAS = PRESENCA_ACOES_ATIVAS | {"LOGOUT"}
+
+
+def _parse_iso_utc(raw: Optional[str]) -> Optional[datetime]:
+    if not raw:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except ValueError:
+        return None
+
+
+def calcular_presenca_usuarios(
+    audit_logs: List[Dict[str, Any]],
+    agora: Optional[datetime] = None,
+    janela_minutos: int = 5,
+) -> Dict[str, Dict[str, Any]]:
+    """Deriva presença online e canal (web/mobile) a partir dos logs de sessão mais recentes."""
+    ref_agora = _agora_utc(agora)
+    limite = ref_agora - timedelta(minutes=max(1, int(janela_minutos)))
+    presenca: Dict[str, Dict[str, Any]] = {}
+
+    for log in audit_logs:
+        ator_id = str(log.get("ator_id") or "").strip()
+        acao = str(log.get("acao") or "").strip()
+        if not ator_id or acao not in PRESENCA_ACOES_TODAS:
+            continue
+
+        detalhes = log.get("detalhes") if isinstance(log.get("detalhes"), dict) else {}
+        canal_raw = detalhes.get("client_type")
+        canal = canal_raw if canal_raw in ("web", "mobile") else None
+
+        if ator_id not in presenca:
+            dt_evento = _parse_iso_utc(log.get("criado_em"))
+            ativo_recente = (
+                acao in PRESENCA_ACOES_ATIVAS
+                and dt_evento is not None
+                and dt_evento >= limite
+            )
+            presenca[ator_id] = {
+                "online": ativo_recente,
+                "canal": canal,
+                "ultimo_visto_em": str(log.get("criado_em") or "") or None,
+            }
+        elif presenca[ator_id]["canal"] is None and canal is not None:
+            presenca[ator_id]["canal"] = canal
+
+    return presenca
+
+

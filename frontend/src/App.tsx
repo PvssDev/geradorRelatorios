@@ -23,8 +23,26 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { useLockBodyScroll } from "./hooks/useLockBodyScroll";
 import { useAuthStore } from "./store/useAuthStore";
 import { LoginPage } from "./components/auth/LoginPage";
+import { AdminView } from "./components/admin/AdminView";
+import { GestionamentoView } from "./components/gestionamento/GestionamentoView";
+import { VistoriasView } from "./components/vistorias/VistoriasView";
+import { sendHeartbeatWebApi } from "./services/authApi";
 
 const AppContent: React.FC = () => {
+  const perfil = useAuthStore((s) => s.perfil);
+
+  // Heartbeat discreto de presença online (Web) a cada 60s enquanto a aba estiver visível
+  useEffect(() => {
+    if (!perfil) return;
+    void sendHeartbeatWebApi();
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void sendHeartbeatWebApi();
+      }
+    }, 60_000);
+    return () => window.clearInterval(interval);
+  }, [perfil]);
+
   const { hydrateBootstrapConfig, tipoRelatorio, categoriaRelatorio } =
     useReportStore();
 
@@ -203,6 +221,7 @@ const AppContent: React.FC = () => {
           expanded={sidebarExpanded}
           onToggleExpand={() => setSidebarExpanded((prev) => !prev)}
           performanceMode={performanceMode}
+          onTogglePerformanceMode={handleTogglePerformanceMode}
           activeTab={activeTab}
           onSelectTab={setActiveTab}
         />
@@ -232,6 +251,7 @@ const AppContent: React.FC = () => {
             onToggleExpand={() => setMobileMenuOpen(false)}
             onNavigate={() => setMobileMenuOpen(false)}
             performanceMode={performanceMode}
+            onTogglePerformanceMode={handleTogglePerformanceMode}
             activeTab={activeTab}
             onSelectTab={setActiveTab}
           />
@@ -248,7 +268,27 @@ const AppContent: React.FC = () => {
               : "lg:pl-[76px]"
         }`}
       >
-        {activeTab !== "relatorio" ? (
+        {activeTab === "vistorias" ? (
+          <VistoriasView
+            onToggleMobileMenu={() => setMobileMenuOpen((prev) => !prev)}
+            onOpenInGenerator={() => setActiveTab("relatorio")}
+          />
+        ) : activeTab === "admin" && perfil?.role === "adm" ? (
+          <AdminView
+            onToggleMobileMenu={() => setMobileMenuOpen((prev) => !prev)}
+          />
+        ) : activeTab === "gestionamento" &&
+          (perfil?.role === "coordenador" || perfil?.role === "adm") ? (
+          <GestionamentoView
+            onToggleMobileMenu={() => setMobileMenuOpen((prev) => !prev)}
+            onOpenResponsaveisModal={() => setStaffModalMode("responsaveis")}
+            onOpenCoordenadoresModal={() => setStaffModalMode("coordenadores")}
+            onOpenContratosModal={() => {
+              setContratosCallback(null);
+              setShowContratosModal(true);
+            }}
+          />
+        ) : activeTab !== "relatorio" ? (
           <div className="min-h-screen w-full bg-white" />
         ) : (
           <>
@@ -256,8 +296,6 @@ const AppContent: React.FC = () => {
               onToggleMobileMenu={() => setMobileMenuOpen((prev) => !prev)}
               dense={dense}
               onToggleDense={setDense}
-              performanceMode={performanceMode}
-              onTogglePerformanceMode={handleTogglePerformanceMode}
             />
 
             <div
@@ -347,6 +385,7 @@ const AppContent: React.FC = () => {
                     ? 5
                     : 4
                 }
+                onOpenVistoriasTab={() => setActiveTab("vistorias")}
                 onOpenEditModal={(tab = "nc") => {
                   setEditModalTab(tab);
                   setShowEditModal(true);
@@ -422,16 +461,12 @@ export const App: React.FC = () => {
   return (
     <ErrorBoundary>
       <Toaster position="top-right" richColors closeButton />
-      {checkingSession ? (
-        <div className="min-h-screen w-full bg-[#071d36] flex items-center justify-center">
-          <div className="rounded-2xl bg-white/10 px-5 py-3 text-xs font-semibold text-white/85">
-            Verificando sessão segura...
-          </div>
-        </div>
-      ) : !perfil ? (
-        <LoginPage />
-      ) : (
+      {perfil ? (
         <AppContent />
+      ) : checkingSession ? (
+        <div className="min-h-screen w-full bg-[#eaf1f8]" aria-hidden="true" />
+      ) : (
+        <LoginPage />
       )}
     </ErrorBoundary>
   );

@@ -8,7 +8,6 @@ import {
   Rows3,
   Save,
   Wand2,
-  Zap,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useReportStore } from "../store/useReportStore";
@@ -30,8 +29,6 @@ interface TopHeaderProps {
   onToggleMobileMenu: () => void;
   dense: boolean;
   onToggleDense: (d: boolean) => void;
-  performanceMode: boolean;
-  onTogglePerformanceMode: (p: boolean) => void;
 }
 
 function Segmented<T extends string>({
@@ -122,8 +119,6 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   onToggleMobileMenu,
   dense,
   onToggleDense,
-  performanceMode,
-  onTogglePerformanceMode,
 }) => {
   const { headerRef, offsetY, isAnimating, resetHeader } = useSmartHeader();
   const {
@@ -405,29 +400,8 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
 
               <div className="h-6 w-px bg-[#d8e5f2]" aria-hidden="true" />
 
-              {/* Ações Rápidas: ícones que acendem quando ativados + Auto preenchimento */}
+              {/* Ações Rápidas: Modo Compacto + Auto preenchimento */}
               <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => onTogglePerformanceMode(!performanceMode)}
-                  aria-pressed={performanceMode}
-                  aria-label="Modo Desempenho"
-                  title={
-                    performanceMode
-                      ? "Modo Desempenho ativado (clique para desativar)"
-                      : "Ativar Modo Desempenho"
-                  }
-                  className="grid h-9 w-9 place-items-center rounded-lg transition-all duration-200 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0a274c]/30"
-                >
-                  <Zap
-                    className={`h-[18px] w-[18px] transition-all duration-200 ${
-                      performanceMode
-                        ? "fill-amber-400 text-amber-500 drop-shadow-[0_0_6px_rgba(245,158,11,0.55)]"
-                        : "text-[#94a3b8] hover:text-[#475569]"
-                    }`}
-                  />
-                </button>
-
                 <button
                   type="button"
                   onClick={() => onToggleDense(!dense)}

@@ -18,6 +18,7 @@ from typing import Any, Callable, Dict, List, Optional
 from core.interfaces.auth_gateway import IAuthGateway
 from core.rules.auth_sync_rules import (
     calcular_estado_pos_falha_login,
+    calcular_presenca_usuarios,
     criptografar_senha_temporaria,
     descriptografar_senha_temporaria,
     esta_conta_bloqueada,
@@ -324,6 +325,65 @@ class AuthService:
 
     def listar_usuarios(self) -> List[Dict[str, Any]]:
         return self._gw.list_perfis_gerenciaveis()
+
+    def listar_usuarios_com_presenca(self) -> List[Dict[str, Any]]:
+        """Combina perfis gerenciáveis com presença online e canal (web/mobile) via audit_logs."""
+        perfis = self._gw.list_perfis_gerenciaveis()
+        try:
+            logs = self._gw.list_audit_logs(limit=250)
+            presenca_map = calcular_presenca_usuarios(logs)
+        except Exception:
+            presenca_map = {}
+
+        resultado: List[Dict[str, Any]] = []
+        for row in perfis:
+            uid = str(row.get("id") or "")
+            p = presenca_map.get(uid, {})
+            resultado.append(
+                {
+                    **row,
+                    "online": bool(p.get("online", False)),
+                    "canal": p.get("canal"),
+                    "ultimo_visto_em": p.get("ultimo_visto_em"),
+                }
+            )
+        return resultado
+
+    def registrar_heartbeat(
+        self,
+        caller: Dict[str, Any],
+        client_type: str,
+        ip: str,
+        defer: Optional[Callable[..., None]] = None,
+    ) -> None:
+        canal = client_type if client_type in ("web", "mobile") else "web"
+        self._despachar(
+            defer,
+            self._gw.insert_audit_log,
+            ator_id=str(caller["id"]),
+            acao="HEARTBEAT",
+            alvo=str(caller["usuario"]),
+            ip=ip,
+            detalhes={"client_type": canal},
+        )
+
+    def registrar_logout(
+        self,
+        caller: Dict[str, Any],
+        client_type: str,
+        ip: str,
+        defer: Optional[Callable[..., None]] = None,
+    ) -> None:
+        canal = client_type if client_type in ("web", "mobile") else "web"
+        self._despachar(
+            defer,
+            self._gw.insert_audit_log,
+            ator_id=str(caller["id"]),
+            acao="LOGOUT",
+            alvo=str(caller["usuario"]),
+            ip=ip,
+            detalhes={"client_type": canal},
+        )
 
     def criar_usuario(
         self, adm: Dict[str, Any], nome_completo: str, usuario_raw: str, role: str, senha: str,

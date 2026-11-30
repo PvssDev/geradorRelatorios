@@ -11,7 +11,7 @@ import {
   ChevronDown,
   LogOut,
   UserCheck,
-  FileText,
+  Sparkles,
   ClipboardList,
   LayoutDashboard,
   Table2,
@@ -20,8 +20,8 @@ import {
   ShieldCheck,
   Briefcase,
   Settings,
+  Zap,
 } from "lucide-react";
-import { toast } from "sonner";
 import { useReportStore } from "../store/useReportStore";
 import { useAuthStore } from "../store/useAuthStore";
 import { UserAvatar } from "./auth/UserAvatar";
@@ -29,13 +29,20 @@ import { obterLabelPerfil } from "../utils/avatarUtils";
 import { getConcessionTheme } from "../utils/concessionTheme";
 import logoIcone from "../assets/logo/logo_icone.png";
 
-export type SidebarTab = "relatorio" | "vistorias" | "painel" | "quadro";
+export type SidebarTab =
+  | "relatorio"
+  | "vistorias"
+  | "painel"
+  | "quadro"
+  | "gestionamento"
+  | "admin";
 
 interface SidebarProps {
   expanded: boolean;
   onToggleExpand: () => void;
   onNavigate?: () => void;
   performanceMode: boolean;
+  onTogglePerformanceMode: (p: boolean) => void;
   activeTab: SidebarTab;
   onSelectTab: (tab: SidebarTab) => void;
 }
@@ -60,6 +67,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onToggleExpand,
   onNavigate,
   performanceMode,
+  onTogglePerformanceMode,
   activeTab,
   onSelectTab,
 }) => {
@@ -74,6 +82,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const theme = getConcessionTheme(tipoRelatorio, categoriaRelatorio);
 
   const [perfilOpen, setPerfilOpen] = useState(false);
+  const [configOpen, setConfigOpen] = useState(false);
   const relatorioOpen = activeTab === "relatorio";
 
   const totalFotos = ws.photos.length;
@@ -117,6 +126,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   useEffect(() => {
     if (!expanded) {
       setPerfilOpen(false);
+      setConfigOpen(false);
     }
   }, [expanded]);
 
@@ -171,7 +181,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className="space-y-4">
           {/* 1. Topo: Marca ARPE (oculta quando recolhido; sem círculo em volta) + Recolher */}
           {expanded && (
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-start">
               <button
                 type="button"
                 onClick={onToggleExpand}
@@ -193,16 +203,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     Agência de Regulação de PE
                   </div>
                 </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={onToggleExpand}
-                title="Recolher menu lateral"
-                aria-label="Recolher menu lateral"
-                className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-sidebar-accent text-sidebar-foreground/70 hover:bg-sidebar-primary hover:text-white transition"
-              >
-                <ChevronLeft className="h-4 w-4" />
               </button>
             </div>
           )}
@@ -292,63 +292,84 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           </div>
                         </div>
 
-                        {perfil.role === "adm" && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              toast.info("Painel ADM", {
-                                description: "Disponível na próxima etapa da aba Painel.",
-                              })
-                            }
-                            className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-[11px] font-semibold text-white/90 hover:bg-white/10 transition"
-                          >
-                            <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-amber-300" />
-                            <span>Painel ADM</span>
-                          </button>
-                        )}
-
                         {(perfil.role === "adm" || perfil.role === "coordenador") && (
                           <button
                             type="button"
-                            onClick={() =>
-                              toast.info("Aprovações de Acesso", {
-                                description: "Disponível na próxima etapa da aba Painel.",
-                              })
-                            }
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSelectTab("gestionamento");
+                              if (onNavigate) onNavigate();
+                            }}
                             className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-[11px] font-semibold text-white/90 hover:bg-white/10 transition"
                           >
-                            <UserCheck className="h-3.5 w-3.5 shrink-0 text-sky-300" />
+                            <UserCheck className="h-3.5 w-3.5 shrink-0 text-white/75" />
                             <span>Aprovações de Acesso</span>
                           </button>
                         )}
 
-                        {(perfil.role === "coordenador" || perfil.role === "adm") && (
+                        <div>
                           <button
                             type="button"
-                            onClick={() =>
-                              toast.info("Gestionamento", {
-                                description: "Disponível na próxima etapa da aba Painel.",
-                              })
-                            }
-                            className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-[11px] font-semibold text-white/90 hover:bg-white/10 transition"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setConfigOpen((prev) => !prev);
+                            }}
+                            aria-expanded={configOpen}
+                            className="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-[11px] font-semibold text-white/90 hover:bg-white/10 transition"
                           >
-                            <Briefcase className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
-                            <span>Gestionamento</span>
+                            <span className="flex items-center gap-2.5">
+                              <Settings className="h-3.5 w-3.5 shrink-0 text-white/75" />
+                              <span>Configurações</span>
+                            </span>
+                            <ChevronDown
+                              className={`h-3 w-3 shrink-0 text-white/60 transition-transform duration-200 ${
+                                configOpen ? "rotate-180 text-white" : ""
+                              }`}
+                            />
                           </button>
-                        )}
 
-                        <button
-                          type="button"
-                          onClick={() =>
-                            toast.info("Configurações", {
-                              description: "Preferências do perfil disponíveis em breve.",
-                            })
-                          }
-                          className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-[11px] font-semibold text-white/90 hover:bg-white/10 transition"
-                        >
-                          <Settings className="h-3.5 w-3.5 shrink-0 text-white/75" />
-                          <span>Configurações</span>
-                        </button>
+                          <div
+                            className={`grid transition-all duration-300 ease-out ${
+                              configOpen
+                                ? "grid-rows-[1fr] opacity-100 mt-0.5"
+                                : "grid-rows-[0fr] opacity-0 pointer-events-none"
+                            }`}
+                          >
+                            <div className="overflow-hidden">
+                              <div className="ml-4 border-l border-white/15 pl-2 py-0.5">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onTogglePerformanceMode(!performanceMode);
+                                  }}
+                                  aria-pressed={performanceMode}
+                                  className="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-[11px] font-medium text-white/85 hover:bg-white/10 transition"
+                                >
+                                  <span className="flex items-center gap-2">
+                                    <Zap
+                                      className={`h-3.5 w-3.5 shrink-0 ${
+                                        performanceMode
+                                          ? "fill-amber-400 text-amber-400"
+                                          : "text-white/65"
+                                      }`}
+                                    />
+                                    <span>Modo Desempenho</span>
+                                  </span>
+                                  <span
+                                    className={`rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase ${
+                                      performanceMode
+                                        ? "bg-amber-400/20 text-amber-300"
+                                        : "bg-white/10 text-white/60"
+                                    }`}
+                                  >
+                                    {performanceMode ? "Ativo" : "Off"}
+                                  </span>
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
 
                         <button
                           type="button"
@@ -386,7 +407,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   }`}
               >
                 <div className="grid h-11 w-11 shrink-0 place-items-center text-white">
-                  <FileText className="h-4 w-4" />
+                  <Sparkles className="h-4 w-4" />
                 </div>
                 <div
                   className={`flex flex-1 items-center overflow-hidden whitespace-nowrap transition-all duration-200 ${expanded
@@ -493,13 +514,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
 
             {/* Botões abaixo de Gerador: Vistorias, Painel e Quadro */}
-            {(
-              [
-                { key: "vistorias", label: "Vistorias", icon: ClipboardList },
-                { key: "painel", label: "Painel", icon: LayoutDashboard },
-                { key: "quadro", label: "Quadro", icon: Table2 },
-              ] as const
-            ).map(({ key, label, icon: ItemIcon }) => {
+            {([
+              { key: "vistorias", label: "Vistorias", icon: ClipboardList },
+              { key: "painel", label: "Painel", icon: LayoutDashboard },
+              { key: "quadro", label: "Quadro", icon: Table2 },
+            ] as const).map(({ key, label, icon: ItemIcon }) => {
               const isActive = activeTab === key;
               return (
                 <button
@@ -535,20 +554,70 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         </div>
 
-        {/* 4. Parte Inferior: Botão expandir quando recolhido */}
-        {!expanded && (
-          <div className="pt-4 flex flex-col items-center">
+        {/* 4. Parte Inferior: Gestionamento + Painel ADM (um abaixo do outro) + Seta fixa sem círculo */}
+        <div className="pt-3 border-t border-white/10 space-y-1">
+          {([
+            ...(perfil?.role === "coordenador" || perfil?.role === "adm"
+              ? [{ key: "gestionamento" as const, label: "Gestionamento", icon: Briefcase }]
+              : []),
+            ...(perfil?.role === "adm"
+              ? [{ key: "admin" as const, label: "Painel ADM", icon: ShieldCheck }]
+              : []),
+          ]).map(({ key, label, icon: ItemIcon }) => {
+            const isActive = activeTab === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                title={label}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelectTab(key);
+                  if (onNavigate) onNavigate();
+                }}
+                className={`flex w-full items-center rounded-xl text-xs font-semibold transition-all duration-300 ease-out ${
+                  focusRotaFechada
+                    ? "opacity-20 text-white/70"
+                    : isActive
+                      ? "bg-white/15 text-white"
+                      : "text-white/80 hover:bg-white/10 hover:text-white"
+                }`}
+              >
+                <div className="grid h-11 w-11 shrink-0 place-items-center">
+                  <ItemIcon className="h-4 w-4 text-white" />
+                </div>
+                <div
+                  className={`overflow-hidden whitespace-nowrap transition-all duration-200 ${
+                    expanded
+                      ? "pr-3 opacity-100"
+                      : "max-w-0 opacity-0 pointer-events-none"
+                  }`}
+                >
+                  <span>{label}</span>
+                </div>
+              </button>
+            );
+          })}
+
+          <div className={`flex pt-1 ${expanded ? "justify-end pr-1" : "justify-center"}`}>
             <button
               type="button"
-              onClick={onToggleExpand}
-              title="Abrir menu completo"
-              aria-label="Abrir menu completo"
-              className="grid h-11 w-11 place-items-center rounded-2xl bg-white text-primary shadow-md hover:bg-secondary transition"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleExpand();
+              }}
+              title={expanded ? "Recolher menu lateral" : "Abrir menu completo"}
+              aria-label={expanded ? "Recolher menu lateral" : "Abrir menu completo"}
+              className="grid h-9 w-9 place-items-center rounded-xl text-white/85 hover:bg-white/10 hover:text-white transition"
             >
-              <ChevronRight className="h-5 w-5" />
+              {expanded ? (
+                <ChevronLeft className="h-5 w-5" />
+              ) : (
+                <ChevronRight className="h-5 w-5" />
+              )}
             </button>
           </div>
-        )}
+        </div>
       </aside>
   );
 };
