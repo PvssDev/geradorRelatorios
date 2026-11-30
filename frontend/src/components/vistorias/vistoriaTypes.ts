@@ -2,7 +2,7 @@ import { CategoriaRelatorio, RegistroNcItem, TipoRelatorio } from "../../types/r
 import { VistoriaLocalMeta } from "../../services/vistoriasLocalStorage";
 import { VistoriaNuvemItem } from "../../services/vistoriasCloudApi";
 
-export type VistoriaScopeTab = "todas" | "locais" | "nuvem";
+export type VistoriaOrdemData = "desc" | "asc";
 
 export interface VistoriaUnificadaItem {
   readonly key: string;
@@ -30,8 +30,7 @@ export interface VistoriaFiltrosState {
   readonly busca: string;
   readonly concessao: "todas" | TipoRelatorio;
   readonly modalidade: "todas" | CategoriaRelatorio;
-  readonly dataInicio: string;
-  readonly dataFim: string;
+  readonly ordemData: VistoriaOrdemData;
   readonly usuario: "todos" | string;
 }
 
@@ -39,8 +38,7 @@ export const VISTORIA_FILTROS_INICIAIS: VistoriaFiltrosState = {
   busca: "",
   concessao: "todas",
   modalidade: "todas",
-  dataInicio: "",
-  dataFim: "",
+  ordemData: "desc",
   usuario: "todos",
 };
 
@@ -129,16 +127,23 @@ function normalizarDataIsoCurta(raw: string): string {
   return "";
 }
 
-export function filtrarVistorias(
+function obterTimestampOrdenacao(item: VistoriaUnificadaItem): number {
+  const dataIso = normalizarDataIsoCurta(item.dataVistoria);
+  const atualizadoMs = Date.parse(item.atualizadoEm || "");
+  if (dataIso) {
+    const dataMs = Date.parse(`${dataIso}T12:00:00Z`);
+    if (Number.isFinite(dataMs)) return dataMs;
+  }
+  return Number.isFinite(atualizadoMs) ? atualizadoMs : 0;
+}
+
+export function filtrarEOrdenarVistorias(
   itens: VistoriaUnificadaItem[],
-  scope: VistoriaScopeTab,
   filtros: VistoriaFiltrosState
 ): VistoriaUnificadaItem[] {
   const q = filtros.busca.trim().toLowerCase();
 
-  return itens.filter((item) => {
-    if (scope === "locais" && item.origemTipo !== "local") return false;
-    if (scope === "nuvem" && item.origemTipo !== "nuvem") return false;
+  const filtrados = itens.filter((item) => {
     if (filtros.concessao !== "todas" && item.concessao !== filtros.concessao) return false;
     if (filtros.modalidade !== "todas" && item.modalidade !== filtros.modalidade) return false;
     if (
@@ -147,12 +152,6 @@ export function filtrarVistorias(
     ) {
       return false;
     }
-
-    const dataRef =
-      normalizarDataIsoCurta(item.dataVistoria) ||
-      normalizarDataIsoCurta(item.atualizadoEm);
-    if (filtros.dataInicio && dataRef && dataRef < filtros.dataInicio) return false;
-    if (filtros.dataFim && dataRef && dataRef > filtros.dataFim) return false;
 
     if (!q) return true;
     return (
@@ -163,6 +162,17 @@ export function filtrarVistorias(
       item.concessao.toLowerCase().includes(q) ||
       item.modalidade.toLowerCase().includes(q)
     );
+  });
+
+  return [...filtrados].sort((a, b) => {
+    const diff = obterTimestampOrdenacao(b) - obterTimestampOrdenacao(a);
+    if (diff !== 0) {
+      return filtros.ordemData === "desc" ? diff : -diff;
+    }
+    const updDiff =
+      (Date.parse(b.atualizadoEm || "") || 0) -
+      (Date.parse(a.atualizadoEm || "") || 0);
+    return filtros.ordemData === "desc" ? updDiff : -updDiff;
   });
 }
 

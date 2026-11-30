@@ -82,6 +82,27 @@ async function obterPastaVistoriaUsuario(
   pastaId: string,
   create: boolean
 ): Promise<FileSystemDirectoryHandle> {
+  if (!create) {
+    try {
+      const usuariosDir = await dirHandle.getDirectoryHandle("usuarios", { create: false });
+      const userDir = await usuariosDir.getDirectoryHandle(
+        sanitizarNomePastaId(usuario.toLowerCase()),
+        { create: false }
+      );
+      const concDir = await userDir.getDirectoryHandle(tipo, { create: false });
+      const modDir = await concDir.getDirectoryHandle(
+        normalizarNomeModalidadePasta(categoria),
+        { create: false }
+      );
+      return await modDir.getDirectoryHandle(pastaId, { create: false });
+    } catch {
+      const pastaModNome = obterPastaModalidade(tipo, categoria);
+      const modDir = await dirHandle.getDirectoryHandle(pastaModNome, { create: false });
+      if (pastaId === pastaModNome) return modDir;
+      return await modDir.getDirectoryHandle(pastaId, { create: false });
+    }
+  }
+
   const usuariosDir = await dirHandle.getDirectoryHandle("usuarios", { create });
   const userDir = await usuariosDir.getDirectoryHandle(
     sanitizarNomePastaId(usuario.toLowerCase()),
@@ -207,84 +228,138 @@ export async function salvarWorkspaceAtivoComoVistoriaLocal(params: {
   });
 }
 
+async function lerMetaDePastaSessao(
+  sessDir: FileSystemDirectoryHandle,
+  pastaId: string,
+  conc: TipoRelatorio,
+  mod: CategoriaRelatorio,
+  usuario: string
+): Promise<VistoriaLocalMeta | null> {
+  try {
+    const metaFile = await (
+      await sessDir.getFileHandle("meta.json", { create: false })
+    ).getFile();
+    return JSON.parse(await metaFile.text()) as VistoriaLocalMeta;
+  } catch {
+    try {
+      const estadoDir = await sessDir.getDirectoryHandle("estado", { create: false });
+      const estadoFile = await (
+        await estadoDir.getFileHandle("estado.json", { create: false })
+      ).getFile();
+      const payload = JSON.parse(await estadoFile.text());
+      const cabecalho = (payload.cabecalho || {}) as FiscalizacaoItem;
+      const regs = (payload.temp_nc || []) as RegistroNcItem[];
+      const { ncs, pas } = contarNcsEPas(regs);
+      return {
+        id: String(payload.id_sessao || pastaId),
+        pastaId,
+        idFiscalizacao: String(cabecalho["ID da Fiscalização"] || pastaId),
+        concessao: conc,
+        modalidade: mod,
+        autorUsuario: usuario,
+        autorNome: usuario,
+        localOuTrecho: extrairLocalOuTrecho(cabecalho),
+        dataVistoria: extrairDataVistoria(cabecalho),
+        criadoEm: payload.salvo_em || new Date().toISOString(),
+        atualizadoEm: payload.salvo_em || new Date().toISOString(),
+        totalFotos: Array.isArray(payload.meta_fotos) ? payload.meta_fotos.length : 0,
+        totalNcs: ncs,
+        totalPas: pas,
+        origem: "local",
+      };
+    } catch {
+      return null;
+    }
+  }
+}
+
 /**
- * Varre geradorBD/usuarios/<usuario>/<concessao>/<modalidade>/<id>/ e lista todas as vistorias locais.
+ * Varre geradorBD/usuarios/<usuario>/<concessao>/<modalidade>/<id>/
+ * e também geradorBD/<tipo_modalidade>/<id>/ (salvos pelo Gerador).
  */
 export async function listarVistoriasLocaisUsuario(
   dirHandle: FileSystemDirectoryHandle,
   usuario: string
 ): Promise<VistoriaLocalMeta[]> {
   const lista: VistoriaLocalMeta[] = [];
-  let userDir: FileSystemDirectoryHandle;
+  const chavesVistas = new Set<string>();
+
+  const adicionarSeNovo = (meta: VistoriaLocalMeta | null) => {
+    if (!meta) return;
+    const chave = `${meta.concessao}:${meta.modalidade}:${meta.pastaId}`.toLowerCase();
+    if (chavesVistas.has(chave)) return;
+    chavesVistas.add(chave);
+    lista.push(meta);
+  };
+
   try {
     const usuariosDir = await dirHandle.getDirectoryHandle("usuarios", { create: false });
-    userDir = await usuariosDir.getDirectoryHandle(
+    const userDir = await usuariosDir.getDirectoryHandle(
       sanitizarNomePastaId(usuario.toLowerCase()),
       { create: false }
     );
+
+    for (const conc of CONCESSOES) {
+      let concDir: FileSystemDirectoryHandle;
+      try {
+        concDir = await userDir.getDirectoryHandle(conc, { create: false });
+      } catch {
+        continue;
+      }
+
+      for (const mod of MODALIDADES) {
+        let modDir: FileSystemDirectoryHandle;
+        try {
+          modDir = await concDir.getDirectoryHandle(normalizarNomeModalidadePasta(mod), {
+            create: false,
+          });
+        } catch {
+          continue;
+        }
+
+        for await (const [pastaId, entry] of (modDir as any).entries()) {
+          if (entry.kind !== "directory") continue;
+          const meta = await lerMetaDePastaSessao(
+            entry as FileSystemDirectoryHandle,
+            pastaId,
+            conc,
+            mod,
+            usuario
+          );
+          adicionarSeNovo(meta);
+        }
+      }
+    }
   } catch {
-    return [];
+    // pasta usuarios/<usuario> ainda não existe
   }
 
+  // Fallback: pastas salvas diretamente pelo Gerador em geradorBD/<tipo_modalidade>/<id>/
   for (const conc of CONCESSOES) {
-    let concDir: FileSystemDirectoryHandle;
-    try {
-      concDir = await userDir.getDirectoryHandle(conc, { create: false });
-    } catch {
-      continue;
-    }
-
     for (const mod of MODALIDADES) {
+      const pastaModNome = obterPastaModalidade(conc, mod);
       let modDir: FileSystemDirectoryHandle;
       try {
-        modDir = await concDir.getDirectoryHandle(normalizarNomeModalidadePasta(mod), {
-          create: false,
-        });
+        modDir = await dirHandle.getDirectoryHandle(pastaModNome, { create: false });
       } catch {
         continue;
       }
 
       for await (const [pastaId, entry] of (modDir as any).entries()) {
         if (entry.kind !== "directory") continue;
-        const sessDir = entry as FileSystemDirectoryHandle;
-        try {
-          const metaFile = await (
-            await sessDir.getFileHandle("meta.json", { create: false })
-          ).getFile();
-          const meta = JSON.parse(await metaFile.text()) as VistoriaLocalMeta;
-          lista.push(meta);
-        } catch {
-          // Fallback caso exista estado/estado.json sem meta.json
-          try {
-            const estadoDir = await sessDir.getDirectoryHandle("estado", { create: false });
-            const estadoFile = await (
-              await estadoDir.getFileHandle("estado.json", { create: false })
-            ).getFile();
-            const payload = JSON.parse(await estadoFile.text());
-            const cabecalho = (payload.cabecalho || {}) as FiscalizacaoItem;
-            const regs = (payload.temp_nc || []) as RegistroNcItem[];
-            const { ncs, pas } = contarNcsEPas(regs);
-            lista.push({
-              id: String(payload.id_sessao || pastaId),
-              pastaId,
-              idFiscalizacao: String(cabecalho["ID da Fiscalização"] || pastaId),
-              concessao: conc,
-              modalidade: mod,
-              autorUsuario: usuario,
-              autorNome: usuario,
-              localOuTrecho: extrairLocalOuTrecho(cabecalho),
-              dataVistoria: extrairDataVistoria(cabecalho),
-              criadoEm: payload.salvo_em || new Date().toISOString(),
-              atualizadoEm: payload.salvo_em || new Date().toISOString(),
-              totalFotos: Array.isArray(payload.meta_fotos) ? payload.meta_fotos.length : 0,
-              totalNcs: ncs,
-              totalPas: pas,
-              origem: "local",
-            });
-          } catch {
-            // pasta incompleta
-          }
+        if (pastaId === "estado") {
+          const meta = await lerMetaDePastaSessao(modDir, pastaModNome, conc, mod, usuario);
+          adicionarSeNovo(meta);
+          continue;
         }
+        const meta = await lerMetaDePastaSessao(
+          entry as FileSystemDirectoryHandle,
+          pastaId,
+          conc,
+          mod,
+          usuario
+        );
+        adicionarSeNovo(meta);
       }
     }
   }
@@ -386,15 +461,26 @@ export async function removerVistoriaLocalUsuario(params: {
   categoria: CategoriaRelatorio;
   pastaId: string;
 }): Promise<void> {
-  const usuariosDir = await params.dirHandle.getDirectoryHandle("usuarios", { create: false });
-  const userDir = await usuariosDir.getDirectoryHandle(
-    sanitizarNomePastaId(params.usuario.toLowerCase()),
-    { create: false }
-  );
-  const concDir = await userDir.getDirectoryHandle(params.tipo, { create: false });
-  const modDir = await concDir.getDirectoryHandle(
-    normalizarNomeModalidadePasta(params.categoria),
-    { create: false }
-  );
-  await (modDir as any).removeEntry(params.pastaId, { recursive: true });
+  try {
+    const usuariosDir = await params.dirHandle.getDirectoryHandle("usuarios", { create: false });
+    const userDir = await usuariosDir.getDirectoryHandle(
+      sanitizarNomePastaId(params.usuario.toLowerCase()),
+      { create: false }
+    );
+    const concDir = await userDir.getDirectoryHandle(params.tipo, { create: false });
+    const modDir = await concDir.getDirectoryHandle(
+      normalizarNomeModalidadePasta(params.categoria),
+      { create: false }
+    );
+    await (modDir as any).removeEntry(params.pastaId, { recursive: true });
+    return;
+  } catch {
+    const pastaModNome = obterPastaModalidade(params.tipo, params.categoria);
+    if (params.pastaId === pastaModNome) {
+      await (params.dirHandle as any).removeEntry(pastaModNome, { recursive: true });
+      return;
+    }
+    const modDir = await params.dirHandle.getDirectoryHandle(pastaModNome, { create: false });
+    await (modDir as any).removeEntry(params.pastaId, { recursive: true });
+  }
 }

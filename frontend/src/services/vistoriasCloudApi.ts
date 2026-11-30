@@ -60,7 +60,7 @@ async function parseJsonOrThrow<T>(res: Response, fallback: string): Promise<T> 
 }
 
 export async function listarVistoriasNuvemApi(): Promise<VistoriaNuvemItem[]> {
-  const res = await authFetch(SYNC_ENDPOINTS.vistorias, { method: "GET" }, 10_000);
+  const res = await authFetch(SYNC_ENDPOINTS.vistorias, { method: "GET" }, 20_000);
   const data = await parseJsonOrThrow<{ vistorias?: VistoriaNuvemItem[] }>(
     res,
     "Não foi possível listar as vistorias na nuvem."
