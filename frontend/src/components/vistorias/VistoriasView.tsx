@@ -38,12 +38,14 @@ import {
 import { RelatorioGeradoItem } from "../../types/report.types";
 import { GENERATOR_CARD_CLS } from "../admin/adminFormatters";
 import { ReatribuirAutorModal } from "./ReatribuirAutorModal";
-import { VistoriaCard } from "./VistoriaCard";
+import { PrazosPanel } from "./PrazosPanel";
+import { VistoriasColunaLista } from "./VistoriasColunaLista";
 import { VistoriaDetalhesModal } from "./VistoriaDetalhesModal";
 import { VistoriasFilterBar } from "./VistoriasFilterBar";
 import {
   VISTORIA_FILTROS_INICIAIS,
   VistoriaFiltrosState,
+  VistoriaModoVisualizacao,
   VistoriaUnificadaItem,
   converterLocalParaItem,
   converterNuvemParaItem,
@@ -100,22 +102,27 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
   const [filtros, setFiltros] = useState<VistoriaFiltrosState>(
     VISTORIA_FILTROS_INICIAIS
   );
+  const [modoVisualizacao, setModoVisualizacao] =
+    useState<VistoriaModoVisualizacao>("todos");
   const [locais, setLocais] = useState<VistoriaUnificadaItem[]>([]);
   const [nuvem, setNuvem] = useState<VistoriaUnificadaItem[]>([]);
+  const [localError, setLocalError] = useState<string | null>(null);
   const [cloudError, setCloudError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loadingLocal, setLoadingLocal] = useState(true);
+  const [loadingCloud, setLoadingCloud] = useState(true);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const loading = loadingLocal || loadingCloud;
 
   const [detalheItem, setDetalheItem] = useState<VistoriaUnificadaItem | null>(null);
   const [detalheLocal, setDetalheLocal] = useState<VistoriaLocalCompleta | null>(null);
   const [reatribuirTarget, setReatribuirTarget] =
     useState<VistoriaUnificadaItem | null>(null);
 
-  const carregarTudo = useCallback(
+  const carregarLocais = useCallback(
     async (silencioso = false) => {
-      if (!silencioso) setLoading(true);
+      if (!silencioso) setLoadingLocal(true);
+      setLocalError(null);
       try {
-        // 1. Vistorias locais (pasta geradorBD do usuário)
         const statusPasta = await verificarStatusConexaoPasta();
         setPastaLocalStatus(statusPasta.conectado, statusPasta.nomePasta);
 
@@ -128,27 +135,48 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
         } else {
           setLocais([]);
         }
-
-        // 2. Vistorias na nuvem
-        try {
-          setCloudError(null);
-          const cloudList = await listarVistoriasNuvemApi();
-          setNuvem(cloudList.map(converterNuvemParaItem));
-        } catch (err) {
-          const msg =
-            err instanceof Error
-              ? err.message
-              : "Não foi possível carregar vistorias da nuvem.";
-          setCloudError(msg);
-          if (!silencioso) {
-            toast.error(msg);
-          }
-        }
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : "Não foi possível ler as vistorias locais.";
+        setLocalError(msg);
+        if (!silencioso) toast.error(msg);
       } finally {
-        setLoading(false);
+        setLoadingLocal(false);
       }
     },
     [perfil?.usuario, setPastaLocalStatus]
+  );
+
+  const carregarNuvem = useCallback(async (silencioso = false) => {
+    if (!silencioso) setLoadingCloud(true);
+    setCloudError(null);
+    try {
+      const cloudList = await listarVistoriasNuvemApi();
+      setNuvem(cloudList.map(converterNuvemParaItem));
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Não foi possível carregar vistorias da nuvem.";
+      setCloudError(msg);
+      if (!silencioso) {
+        toast.error(msg);
+      }
+    } finally {
+      setLoadingCloud(false);
+    }
+  }, []);
+
+  const carregarTudo = useCallback(
+    async (silencioso = false) => {
+      await Promise.allSettled([
+        carregarLocais(silencioso),
+        carregarNuvem(silencioso),
+      ]);
+    },
+    [carregarLocais, carregarNuvem]
   );
 
   useEffect(() => {
@@ -415,8 +443,10 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button
+            <motion.button
               type="button"
+              whileHover={isPerf ? undefined : { y: -1 }}
+              whileTap={isPerf ? undefined : { scale: 0.96 }}
               onClick={() => void handleVincularPasta()}
               className="btn-ghost-navy !py-2 !px-3.5 !text-xs"
             >
@@ -428,35 +458,71 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
               <span>
                 {pastaLocalConectada ? "Pasta geradorBD Conectada" : "Conectar Pasta Local"}
               </span>
-            </button>
+            </motion.button>
 
-            <button
+            <motion.button
               type="button"
+              whileHover={isPerf ? undefined : { y: -1 }}
+              whileTap={isPerf ? undefined : { scale: 0.96 }}
               onClick={() => void carregarTudo()}
               disabled={loading}
               style={{ backgroundColor: theme.primary }}
-              className="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold text-white shadow-md transition-all hover:brightness-110 active:translate-y-[1px]"
+              className="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold text-white shadow-md transition-all hover:brightness-110"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
               <span>Atualizar</span>
-            </button>
+            </motion.button>
           </div>
         </div>
       </header>
 
       <div className="mx-auto max-w-7xl space-y-6 px-6 py-8">
-        <VistoriasFilterBar
-          filtros={filtros}
-          onChange={setFiltros}
-          autores={autores}
-          mostrarFiltroUsuario={mostrarFiltroUsuario}
-        />
+        <motion.div
+          initial={isPerf ? false : { opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={
+            isPerf
+              ? { duration: 0 }
+              : { duration: 0.25, ease: [0.22, 1, 0.36, 1] }
+          }
+        >
+          <PrazosPanel vistoriasDisponiveis={[...locais, ...nuvem]} />
+        </motion.div>
+
+        <motion.div
+          initial={isPerf ? false : { opacity: 0, y: 12, scale: 0.99 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={
+            isPerf
+              ? { duration: 0 }
+              : { duration: 0.28, delay: 0.04, ease: [0.22, 1, 0.36, 1] }
+          }
+        >
+          <VistoriasFilterBar
+            filtros={filtros}
+            onChange={setFiltros}
+            modoVisualizacao={modoVisualizacao}
+            onChangeModoVisualizacao={setModoVisualizacao}
+            autores={autores}
+            mostrarFiltroUsuario={mostrarFiltroUsuario}
+          />
+        </motion.div>
 
         {/* Tela dividida ao meio: Locais (esquerda) | Nuvem (direita) */}
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_1px_1fr] lg:items-start">
           {/* Coluna Esquerda: Vistorias Locais */}
-          <section aria-label="Vistorias Locais" className="min-w-0 space-y-4">
-            <div className="flex items-center justify-between gap-3 rounded-2xl border border-border/80 bg-white/90 px-4 py-3 shadow-xs">
+          <motion.section
+            aria-label="Vistorias Locais"
+            initial={isPerf ? false : { opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={
+              isPerf
+                ? { duration: 0 }
+                : { duration: 0.32, delay: 0.06, ease: [0.22, 1, 0.36, 1] }
+            }
+            className="min-w-0 space-y-4"
+          >
+            <div className="flex items-center justify-between gap-3 rounded-2xl border border-border/80 bg-white/90 px-4 py-3 shadow-[0_10px_26px_-10px_rgba(7,29,54,0.14)]">
               <div className="flex items-center gap-2.5">
                 <div className="grid h-9 w-9 place-items-center rounded-xl bg-amber-50 text-amber-600 border border-amber-200/70">
                   <HardDrive className="h-4 w-4" />
@@ -475,7 +541,7 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
 
             <AnimatePresence mode="popLayout">
               <motion.div
-                key={`locais-${filtros.concessao}-${filtros.modalidade}-${filtros.usuario}-${filtros.ordemData}`}
+                key={`locais-${modoVisualizacao}-${filtros.usuarios.join(",")}-${filtros.ordemData}`}
                 initial={isPerf ? false : { opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={isPerf ? undefined : { opacity: 0, y: -6 }}
@@ -486,29 +552,39 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
                 }
                 className="space-y-4"
               >
-                {locaisFiltrados.map((item) => (
-                  <VistoriaCard
-                    key={item.key}
-                    item={item}
-                    currentUserId={perfil?.id}
-                    currentUserRole={perfil?.role}
-                    busyKey={busyKey}
-                    onGerarRelatorio={(v) => void handleGerarRelatorio(v)}
-                    onVerDetalhes={(v) => void handleVerDetalhes(v)}
-                    onAbrirNoGerador={(v) => void handleAbrirNoGerador(v)}
-                    onEnviarNuvem={(v) => void handleEnviarParaNuvem(v)}
-                    onPuxarParaLocal={(v) => void handlePuxarParaLocal(v)}
-                    onAlterarAutor={(v) => setReatribuirTarget(v)}
-                    onRemover={(v) => void handleRemover(v)}
-                  />
-                ))}
+                <VistoriasColunaLista
+                  itens={locaisFiltrados}
+                  modoVisualizacao={modoVisualizacao}
+                  currentUserId={perfil?.id}
+                  currentUserRole={perfil?.role}
+                  busyKey={busyKey}
+                  onGerarRelatorio={(v) => void handleGerarRelatorio(v)}
+                  onVerDetalhes={(v) => void handleVerDetalhes(v)}
+                  onAbrirNoGerador={(v) => void handleAbrirNoGerador(v)}
+                  onEnviarNuvem={(v) => void handleEnviarParaNuvem(v)}
+                  onPuxarParaLocal={(v) => void handlePuxarParaLocal(v)}
+                  onAlterarAutor={(v) => setReatribuirTarget(v)}
+                  onRemover={(v) => void handleRemover(v)}
+                />
 
                 {locaisFiltrados.length === 0 && (
                   <div
                     className={`rounded-3xl p-8 text-center space-y-3 text-xs text-muted-foreground ${GENERATOR_CARD_CLS}`}
                   >
-                    {loading ? (
+                    {loadingLocal ? (
                       <p>Carregando vistorias locais...</p>
+                    ) : localError ? (
+                      <>
+                        <p className="font-semibold text-red-600">{localError}</p>
+                        <button
+                          type="button"
+                          onClick={() => void carregarLocais()}
+                          className="btn-ghost-navy !py-2 !px-4 !text-xs mx-auto"
+                        >
+                          <RefreshCw className="h-3.5 w-3.5" />
+                          <span>Tentar novamente</span>
+                        </button>
+                      </>
                     ) : !pastaLocalConectada ? (
                       <>
                         <p className="font-semibold text-navy">
@@ -530,7 +606,7 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
                 )}
               </motion.div>
             </AnimatePresence>
-          </section>
+          </motion.section>
 
           {/* Divisor Central */}
           <div
@@ -539,8 +615,18 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
           />
 
           {/* Coluna Direita: Vistorias na Nuvem */}
-          <section aria-label="Vistorias na Nuvem" className="min-w-0 space-y-4">
-            <div className="flex items-center justify-between gap-3 rounded-2xl border border-border/80 bg-white/90 px-4 py-3 shadow-xs">
+          <motion.section
+            aria-label="Vistorias na Nuvem"
+            initial={isPerf ? false : { opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={
+              isPerf
+                ? { duration: 0 }
+                : { duration: 0.32, delay: 0.12, ease: [0.22, 1, 0.36, 1] }
+            }
+            className="min-w-0 space-y-4"
+          >
+            <div className="flex items-center justify-between gap-3 rounded-2xl border border-border/80 bg-white/90 px-4 py-3 shadow-[0_10px_26px_-10px_rgba(7,29,54,0.14)]">
               <div className="flex items-center gap-2.5">
                 <div className="grid h-9 w-9 place-items-center rounded-xl bg-sky-50 text-sky-600 border border-sky-200/70">
                   <Cloud className="h-4 w-4" />
@@ -559,7 +645,7 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
 
             <AnimatePresence mode="popLayout">
               <motion.div
-                key={`nuvem-${filtros.concessao}-${filtros.modalidade}-${filtros.usuario}-${filtros.ordemData}`}
+                key={`nuvem-${modoVisualizacao}-${filtros.usuarios.join(",")}-${filtros.ordemData}`}
                 initial={isPerf ? false : { opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={isPerf ? undefined : { opacity: 0, y: -6 }}
@@ -570,35 +656,33 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
                 }
                 className="space-y-4"
               >
-                {nuvemFiltrados.map((item) => (
-                  <VistoriaCard
-                    key={item.key}
-                    item={item}
-                    currentUserId={perfil?.id}
-                    currentUserRole={perfil?.role}
-                    busyKey={busyKey}
-                    onGerarRelatorio={(v) => void handleGerarRelatorio(v)}
-                    onVerDetalhes={(v) => void handleVerDetalhes(v)}
-                    onAbrirNoGerador={(v) => void handleAbrirNoGerador(v)}
-                    onEnviarNuvem={(v) => void handleEnviarParaNuvem(v)}
-                    onPuxarParaLocal={(v) => void handlePuxarParaLocal(v)}
-                    onAlterarAutor={(v) => setReatribuirTarget(v)}
-                    onRemover={(v) => void handleRemover(v)}
-                  />
-                ))}
+                <VistoriasColunaLista
+                  itens={nuvemFiltrados}
+                  modoVisualizacao={modoVisualizacao}
+                  currentUserId={perfil?.id}
+                  currentUserRole={perfil?.role}
+                  busyKey={busyKey}
+                  onGerarRelatorio={(v) => void handleGerarRelatorio(v)}
+                  onVerDetalhes={(v) => void handleVerDetalhes(v)}
+                  onAbrirNoGerador={(v) => void handleAbrirNoGerador(v)}
+                  onEnviarNuvem={(v) => void handleEnviarParaNuvem(v)}
+                  onPuxarParaLocal={(v) => void handlePuxarParaLocal(v)}
+                  onAlterarAutor={(v) => setReatribuirTarget(v)}
+                  onRemover={(v) => void handleRemover(v)}
+                />
 
                 {nuvemFiltrados.length === 0 && (
                   <div
                     className={`rounded-3xl p-8 text-center space-y-3 text-xs text-muted-foreground ${GENERATOR_CARD_CLS}`}
                   >
-                    {loading ? (
+                    {loadingCloud ? (
                       <p>Carregando vistorias da nuvem...</p>
                     ) : cloudError ? (
                       <>
                         <p className="font-semibold text-red-600">{cloudError}</p>
                         <button
                           type="button"
-                          onClick={() => void carregarTudo()}
+                          onClick={() => void carregarNuvem()}
                           className="btn-ghost-navy !py-2 !px-4 !text-xs mx-auto"
                         >
                           <RefreshCw className="h-3.5 w-3.5" />
@@ -612,7 +696,7 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
                 )}
               </motion.div>
             </AnimatePresence>
-          </section>
+          </motion.section>
         </div>
       </div>
 

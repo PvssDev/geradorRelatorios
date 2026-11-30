@@ -37,7 +37,7 @@ class SolicitarAcessoRequestSchema(StrictBaseModel):
     nome_completo: str = Field(..., min_length=3, max_length=120)
     usuario: str = Field(..., min_length=3, max_length=32)
     role_solicitado: RequestableRoleLiteral
-    senha: str = Field(..., min_length=10, max_length=128)
+    senha: str = Field(..., min_length=8, max_length=128)
 
 
 class SolicitacaoItemResponseSchema(StrictBaseModel):
@@ -90,7 +90,7 @@ class AuditLogItemSchema(StrictBaseModel):
 
 
 class AdminResetSenhaRequestSchema(StrictBaseModel):
-    nova_senha: str = Field(..., min_length=10, max_length=128)
+    nova_senha: str = Field(..., min_length=8, max_length=128)
     senha_confirmacao: str = Field(..., min_length=6, max_length=128)
 
 
@@ -98,7 +98,7 @@ class AdminCriarUsuarioRequestSchema(StrictBaseModel):
     nome_completo: str = Field(..., min_length=3, max_length=120)
     usuario: str = Field(..., min_length=3, max_length=32)
     role: RequestableRoleLiteral
-    senha: str = Field(..., min_length=10, max_length=128)
+    senha: str = Field(..., min_length=8, max_length=128)
     senha_confirmacao: str = Field(..., min_length=6, max_length=128)
 
 

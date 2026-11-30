@@ -45,9 +45,26 @@ export class PastaNaoEncontradaError extends Error {
 const IDB_NAME = "arpe_gerador_relatorios_db";
 const IDB_STORE = "diretorio_handles";
 const IDB_KEY = "geradorBD_dir_handle";
+const IDB_TIMEOUT_MS = 2500;
+
+function comTimeoutFallback<T>(
+  promise: Promise<T>,
+  ms: number,
+  fallback: T
+): Promise<T> {
+  let timer: number | undefined;
+  return Promise.race([
+    promise.finally(() => {
+      if (timer !== undefined) window.clearTimeout(timer);
+    }),
+    new Promise<T>((resolve) => {
+      timer = window.setTimeout(() => resolve(fallback), ms);
+    }),
+  ]);
+}
 
 /**
- * Abre o banco IndexedDB nativo do navegador.
+ * Abre o banco IndexedDB nativo do navegador com proteção contra bloqueio/timeout.
  */
 function abrirBancoIndexedDB(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -55,6 +72,14 @@ function abrirBancoIndexedDB(): Promise<IDBDatabase> {
       reject(new Error("IndexedDB não disponível no navegador"));
       return;
     }
+    let settled = false;
+    const timer = window.setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        reject(new Error("Tempo esgotado ao abrir IndexedDB."));
+      }
+    }, IDB_TIMEOUT_MS);
+
     const request = indexedDB.open(IDB_NAME, 1);
     request.onupgradeneeded = () => {
       const db = request.result;
@@ -62,8 +87,29 @@ function abrirBancoIndexedDB(): Promise<IDBDatabase> {
         db.createObjectStore(IDB_STORE);
       }
     };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      window.clearTimeout(timer);
+      if (settled) {
+        request.result.close();
+        return;
+      }
+      settled = true;
+      resolve(request.result);
+    };
+    request.onerror = () => {
+      window.clearTimeout(timer);
+      if (!settled) {
+        settled = true;
+        reject(request.error);
+      }
+    };
+    request.onblocked = () => {
+      window.clearTimeout(timer);
+      if (!settled) {
+        settled = true;
+        reject(new Error("IndexedDB bloqueado por outra aba."));
+      }
+    };
   });
 }
 
@@ -73,17 +119,25 @@ function abrirBancoIndexedDB(): Promise<IDBDatabase> {
 export async function salvarHandleIndexedDB(
   handle: FileSystemDirectoryHandle
 ): Promise<void> {
+  let db: IDBDatabase | null = null;
   try {
-    const db = await abrirBancoIndexedDB();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(IDB_STORE, "readwrite");
-      const store = tx.objectStore(IDB_STORE);
-      const req = store.put(handle, IDB_KEY);
-      req.onsuccess = () => resolve();
-      req.onerror = () => reject(req.error);
-    });
+    db = await abrirBancoIndexedDB();
+    await comTimeoutFallback(
+      new Promise<void>((resolve, reject) => {
+        const tx = db!.transaction(IDB_STORE, "readwrite");
+        const store = tx.objectStore(IDB_STORE);
+        const req = store.put(handle, IDB_KEY);
+        req.onsuccess = () => resolve();
+        req.onerror = () => reject(req.error);
+        tx.onabort = () => reject(tx.error || new Error("Transação IndexedDB abortada."));
+      }),
+      IDB_TIMEOUT_MS,
+      undefined
+    );
   } catch (err) {
     console.warn("Aviso: Falha ao persistir handle no IndexedDB:", err);
+  } finally {
+    db?.close();
   }
 }
 
@@ -91,17 +145,25 @@ export async function salvarHandleIndexedDB(
  * Recupera o FileSystemDirectoryHandle previamente salvo no IndexedDB.
  */
 export async function obterHandleSalvoIndexedDB(): Promise<FileSystemDirectoryHandle | null> {
+  let db: IDBDatabase | null = null;
   try {
-    const db = await abrirBancoIndexedDB();
-    return await new Promise<FileSystemDirectoryHandle | null>((resolve) => {
-      const tx = db.transaction(IDB_STORE, "readonly");
-      const store = tx.objectStore(IDB_STORE);
-      const req = store.get(IDB_KEY);
-      req.onsuccess = () => resolve((req.result as FileSystemDirectoryHandle) || null);
-      req.onerror = () => resolve(null);
-    });
+    db = await abrirBancoIndexedDB();
+    return await comTimeoutFallback(
+      new Promise<FileSystemDirectoryHandle | null>((resolve) => {
+        const tx = db!.transaction(IDB_STORE, "readonly");
+        const store = tx.objectStore(IDB_STORE);
+        const req = store.get(IDB_KEY);
+        req.onsuccess = () => resolve((req.result as FileSystemDirectoryHandle) || null);
+        req.onerror = () => resolve(null);
+        tx.onabort = () => resolve(null);
+      }),
+      IDB_TIMEOUT_MS,
+      null
+    );
   } catch {
     return null;
+  } finally {
+    db?.close();
   }
 }
 
@@ -109,17 +171,25 @@ export async function obterHandleSalvoIndexedDB(): Promise<FileSystemDirectoryHa
  * Limpa o handle salvo no IndexedDB (desconectar).
  */
 export async function limparHandleSalvoIndexedDB(): Promise<void> {
+  let db: IDBDatabase | null = null;
   try {
-    const db = await abrirBancoIndexedDB();
-    await new Promise<void>((resolve) => {
-      const tx = db.transaction(IDB_STORE, "readwrite");
-      const store = tx.objectStore(IDB_STORE);
-      const req = store.delete(IDB_KEY);
-      req.onsuccess = () => resolve();
-      req.onerror = () => resolve();
-    });
+    db = await abrirBancoIndexedDB();
+    await comTimeoutFallback(
+      new Promise<void>((resolve) => {
+        const tx = db!.transaction(IDB_STORE, "readwrite");
+        const store = tx.objectStore(IDB_STORE);
+        const req = store.delete(IDB_KEY);
+        req.onsuccess = () => resolve();
+        req.onerror = () => resolve();
+        tx.onabort = () => resolve();
+      }),
+      IDB_TIMEOUT_MS,
+      undefined
+    );
   } catch {
     // Ignora
+  } finally {
+    db?.close();
   }
 }
 
@@ -142,7 +212,11 @@ export async function verificarStatusConexaoPasta(): Promise<{
   }
 
   try {
-    const perm = await (handle as any).queryPermission({ mode: "readwrite" });
+    const perm = await comTimeoutFallback(
+      (handle as any).queryPermission({ mode: "readwrite" }) as Promise<string>,
+      IDB_TIMEOUT_MS,
+      "prompt"
+    );
     if (perm === "granted") {
       return { conectado: true, handle, nomePasta: handle.name };
     }
@@ -181,7 +255,14 @@ export async function solicitarPastaGeradorBD(
     const handleSalvo = await obterHandleSalvoIndexedDB();
     if (handleSalvo) {
       try {
-        let perm = await (handleSalvo as any).queryPermission({ mode: "readwrite" });
+        let perm = await comTimeoutFallback(
+          (handleSalvo as any).queryPermission({ mode: "readwrite" }) as Promise<string>,
+          IDB_TIMEOUT_MS,
+          "timeout"
+        );
+        if (perm === "timeout") {
+          throw new Error("Tempo esgotado ao validar permissão da pasta salva.");
+        }
         if (perm !== "granted") {
           perm = await (handleSalvo as any).requestPermission({ mode: "readwrite" });
         }

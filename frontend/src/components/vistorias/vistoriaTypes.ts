@@ -3,6 +3,18 @@ import { VistoriaLocalMeta } from "../../services/vistoriasLocalStorage";
 import { VistoriaNuvemItem } from "../../services/vistoriasCloudApi";
 
 export type VistoriaOrdemData = "desc" | "asc";
+export type VistoriaModoVisualizacao = "todos" | "modalidade";
+
+export interface VistoriaGrupoModalidade {
+  readonly modalidade: CategoriaRelatorio;
+  readonly itens: VistoriaUnificadaItem[];
+}
+
+export interface VistoriaGrupoConcessao {
+  readonly concessao: TipoRelatorio;
+  readonly total: number;
+  readonly modalidades: VistoriaGrupoModalidade[];
+}
 
 export interface VistoriaUnificadaItem {
   readonly key: string;
@@ -28,18 +40,14 @@ export interface VistoriaUnificadaItem {
 
 export interface VistoriaFiltrosState {
   readonly busca: string;
-  readonly concessao: "todas" | TipoRelatorio;
-  readonly modalidade: "todas" | CategoriaRelatorio;
   readonly ordemData: VistoriaOrdemData;
-  readonly usuario: "todos" | string;
+  readonly usuarios: string[];
 }
 
 export const VISTORIA_FILTROS_INICIAIS: VistoriaFiltrosState = {
   busca: "",
-  concessao: "todas",
-  modalidade: "todas",
   ordemData: "desc",
-  usuario: "todos",
+  usuarios: [],
 };
 
 export function converterLocalParaItem(meta: VistoriaLocalMeta): VistoriaUnificadaItem {
@@ -144,11 +152,11 @@ export function filtrarEOrdenarVistorias(
   const q = filtros.busca.trim().toLowerCase();
 
   const filtrados = itens.filter((item) => {
-    if (filtros.concessao !== "todas" && item.concessao !== filtros.concessao) return false;
-    if (filtros.modalidade !== "todas" && item.modalidade !== filtros.modalidade) return false;
     if (
-      filtros.usuario !== "todos" &&
-      item.autorUsuario.toLowerCase() !== filtros.usuario.toLowerCase()
+      filtros.usuarios.length > 0 &&
+      !filtros.usuarios.some(
+        (u) => u.toLowerCase() === item.autorUsuario.toLowerCase()
+      )
     ) {
       return false;
     }
@@ -194,4 +202,39 @@ export function extrairAutoresDisponiveis(
     }
   }
   return Array.from(map.values()).sort((a, b) => a.nome.localeCompare(b.nome));
+}
+
+const ORDEM_CONCESSOES: readonly TipoRelatorio[] = ["CRA", "CRC", "SOCICAM"];
+const ORDEM_MODALIDADES: readonly CategoriaRelatorio[] = [
+  "Fiscalização",
+  "Monitoramento",
+];
+
+export function agruparVistoriasPorConcessaoEModalidade(
+  itens: VistoriaUnificadaItem[]
+): VistoriaGrupoConcessao[] {
+  const grupos: VistoriaGrupoConcessao[] = [];
+
+  for (const concessao of ORDEM_CONCESSOES) {
+    const daConcessao = itens.filter((i) => i.concessao === concessao);
+    if (daConcessao.length === 0) continue;
+
+    const modalidades: VistoriaGrupoModalidade[] = [];
+    for (const modalidade of ORDEM_MODALIDADES) {
+      const daModalidade = daConcessao.filter((i) => i.modalidade === modalidade);
+      if (daModalidade.length > 0) {
+        modalidades.push({ modalidade, itens: daModalidade });
+      }
+    }
+
+    if (modalidades.length > 0) {
+      grupos.push({
+        concessao,
+        total: daConcessao.length,
+        modalidades,
+      });
+    }
+  }
+
+  return grupos;
 }
