@@ -757,6 +757,80 @@ class HttpSupabaseGateway:
             raise SupabaseGatewayError("Erro ao consultar histórico analítico.", 502)
         return res.json()
 
+    def check_server_health(self) -> Dict[str, Any]:
+        """Verifica conectividade e latência do servidor com Banco, Auth e Storage."""
+        import platform
+
+        t_ini = time.perf_counter()
+
+        def _sonda(fn) -> Dict[str, Any]:
+            t0 = time.perf_counter()
+            try:
+                ok, status_http = fn()
+                ms = round((time.perf_counter() - t0) * 1000, 1)
+                return {
+                    "status": "online" if ok else "degraded",
+                    "http_status": status_http,
+                    "latencia_ms": ms,
+                }
+            except Exception:
+                ms = round((time.perf_counter() - t0) * 1000, 1)
+                return {"status": "offline", "http_status": None, "latencia_ms": ms}
+
+        def _check_db():
+            r = self._client.get(
+                f"{self.base_url}/rest/v1/perfis",
+                headers=self._admin_headers(),
+                params={"select": "id", "limit": "1"},
+                timeout=4.0,
+            )
+            return r.status_code == 200, r.status_code
+
+        def _check_auth():
+            r = self._client.get(
+                f"{self.base_url}/auth/v1/health",
+                headers={"apikey": self.anon_key},
+                timeout=4.0,
+            )
+            return r.status_code == 200, r.status_code
+
+        def _check_storage():
+            r = self._client.get(
+                f"{self.base_url}/storage/v1/bucket/{self.storage_bucket}",
+                headers=self._admin_headers(),
+                timeout=4.0,
+            )
+            return r.status_code == 200, r.status_code
+
+        if not self.is_configured():
+            servicos = {
+                "banco_dados": {"status": "offline", "http_status": None, "latencia_ms": 0.0},
+                "autenticacao": {"status": "offline", "http_status": None, "latencia_ms": 0.0},
+                "storage": {"status": "offline", "http_status": None, "latencia_ms": 0.0},
+            }
+        else:
+            servicos = {
+                "banco_dados": _sonda(_check_db),
+                "autenticacao": _sonda(_check_auth),
+                "storage": _sonda(_check_storage),
+            }
+
+        todos_online = all(s["status"] == "online" for s in servicos.values())
+        algum_online = any(s["status"] == "online" for s in servicos.values())
+        status_geral = "online" if todos_online else ("degraded" if algum_online else "offline")
+
+        return {
+            "status_geral": status_geral,
+            "hospedado_vercel": os.environ.get("VERCEL") == "1",
+            "ambiente": os.environ.get("VERCEL_ENV") or ("vercel" if os.environ.get("VERCEL") == "1" else "local"),
+            "regiao": os.environ.get("VERCEL_REGION") or "local",
+            "commit_sha": (os.environ.get("VERCEL_GIT_COMMIT_SHA") or "")[:7] or None,
+            "python_versao": platform.python_version(),
+            "latencia_total_ms": round((time.perf_counter() - t_ini) * 1000, 1),
+            "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+            "servicos": servicos,
+        }
+
 
 _default_gateway = HttpSupabaseGateway()
 

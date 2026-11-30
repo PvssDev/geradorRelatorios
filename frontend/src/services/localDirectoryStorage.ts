@@ -219,19 +219,19 @@ export async function solicitarPastaGeradorBD(
   return targetHandle;
 }
 
-function sanitizarNomePastaId(id: string): string {
+export function sanitizarNomePastaId(id: string): string {
   const clean = (id || "").trim().replace(/[/\\:*?"<>|]/g, "_");
   return clean || "SEM_ID";
 }
 
-interface SessionSaveEntry {
+export interface SessionSaveEntry {
   id: string;
   pasta: string;
   header: FiscalizacaoItem | null;
   snapshot: InspectionSessionSnapshot;
 }
 
-async function salvarSessaoEmPasta(
+export async function salvarSessaoEmPasta(
   sessionDirHandle: FileSystemDirectoryHandle,
   tipo: TipoRelatorio,
   categoria: CategoriaRelatorio,
@@ -525,7 +525,7 @@ export async function salvarEstadoEmGeradorBD(
   };
 }
 
-async function lerMidiasDePasta(
+export async function lerMidiasDePasta(
   rootHandle: FileSystemDirectoryHandle,
   payload: any
 ): Promise<{

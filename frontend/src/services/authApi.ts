@@ -27,11 +27,14 @@ function resolverBaseUrlSegura(raw?: string): string {
 
 const API_BASE = resolverBaseUrlSegura(import.meta.env.VITE_API_URL);
 
+export const AUTH_API_BASE = API_BASE;
+
 const AUTH_ENDPOINTS = Object.freeze({
   login: `${API_BASE}/api/auth/login`,
   me: `${API_BASE}/api/auth/me`,
   refresh: `${API_BASE}/api/auth/refresh`,
   logout: `${API_BASE}/api/auth/logout`,
+  heartbeat: `${API_BASE}/api/auth/heartbeat`,
   solicitarAcesso: `${API_BASE}/api/auth/solicitar-acesso`,
 });
 
@@ -44,7 +47,7 @@ export class AuthApiError extends Error {
   }
 }
 
-async function parseErrorDetail(res: Response, fallback: string): Promise<string> {
+export async function parseErrorDetail(res: Response, fallback: string): Promise<string> {
   const body = await res.json().catch(() => null);
   if (body && typeof body.detail === "string" && body.detail.trim()) {
     return body.detail;
@@ -52,29 +55,66 @@ async function parseErrorDetail(res: Response, fallback: string): Promise<string
   return fallback;
 }
 
-async function authFetch(
+let refreshInFlight: Promise<PerfilUsuario | null> | null = null;
+
+async function tryRefreshOnce(): Promise<PerfilUsuario | null> {
+  if (!refreshInFlight) {
+    refreshInFlight = refreshSessionWebApi()
+      .catch(() => null)
+      .finally(() => {
+        refreshInFlight = null;
+      });
+  }
+  return refreshInFlight;
+}
+
+const NO_AUTO_REFRESH_URLS = new Set<string>([
+  AUTH_ENDPOINTS.login,
+  AUTH_ENDPOINTS.refresh,
+  AUTH_ENDPOINTS.logout,
+  AUTH_ENDPOINTS.me,
+  AUTH_ENDPOINTS.solicitarAcesso,
+]);
+
+export async function authFetch(
   url: string,
   init: RequestInit = {},
-  timeoutMs: number = 8000
+  timeoutMs: number = 8000,
+  allowAutoRefresh: boolean = true
 ): Promise<Response> {
-  const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetch(url, {
-      ...init,
-      signal: controller.signal,
-      credentials: "include",
-      cache: "no-store",
-      redirect: "error",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Requested-With": "XMLHttpRequest",
-        ...(init.headers || {}),
-      },
-    });
-  } finally {
-    window.clearTimeout(timer);
+  const exec = async (): Promise<Response> => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetch(url, {
+        ...init,
+        signal: controller.signal,
+        credentials: "include",
+        cache: "no-store",
+        redirect: "error",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Requested-With": "XMLHttpRequest",
+          ...(init.headers || {}),
+        },
+      });
+    } finally {
+      window.clearTimeout(timer);
+    }
+  };
+
+  const res = await exec();
+  if (
+    res.status === 401 &&
+    allowAutoRefresh &&
+    !NO_AUTO_REFRESH_URLS.has(url)
+  ) {
+    const renovado = await tryRefreshOnce();
+    if (renovado) {
+      return exec();
+    }
   }
+  return res;
 }
 
 export async function loginWebApi(payload: LoginPayload): Promise<PerfilUsuario> {
@@ -122,6 +162,17 @@ export async function refreshSessionWebApi(): Promise<PerfilUsuario | null> {
 
 export async function logoutWebApi(): Promise<void> {
   await authFetch(AUTH_ENDPOINTS.logout, { method: "POST" }).catch(() => {});
+}
+
+export async function sendHeartbeatWebApi(): Promise<void> {
+  await authFetch(
+    AUTH_ENDPOINTS.heartbeat,
+    {
+      method: "POST",
+      body: JSON.stringify({ client_type: "web" }),
+    },
+    4000
+  ).catch(() => {});
 }
 
 export async function solicitarAcessoApi(

@@ -18,18 +18,45 @@ interface AuthState {
   limparErro: () => void;
 }
 
+const SESSION_HINT_KEY = "arpe_session_hint";
+
+function readSessionHint(): boolean {
+  try {
+    return window.localStorage.getItem(SESSION_HINT_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeSessionHint(active: boolean): void {
+  try {
+    if (active) {
+      window.localStorage.setItem(SESSION_HINT_KEY, "1");
+    } else {
+      window.localStorage.removeItem(SESSION_HINT_KEY);
+    }
+  } catch {
+    // Ignora falhas de storage em modo privado restrito
+  }
+}
+
 export const useAuthStore = create<AuthState>((set) => ({
   perfil: null,
-  checkingSession: true,
+  checkingSession: readSessionHint(),
   submitting: false,
   erroAuth: null,
 
   bootstrapSession: async () => {
-    set({ checkingSession: true });
+    const hadHint = readSessionHint();
+    if (hadHint) {
+      set({ checkingSession: true });
+    }
     try {
       const atual = await fetchCurrentUserApi();
+      writeSessionHint(Boolean(atual));
       set({ perfil: atual, checkingSession: false, erroAuth: null });
     } catch {
+      writeSessionHint(false);
       set({ perfil: null, checkingSession: false });
     }
   },
@@ -38,7 +65,8 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({ submitting: true, erroAuth: null });
     try {
       const perfil = await loginWebApi(payload);
-      set({ perfil, submitting: false, erroAuth: null });
+      writeSessionHint(true);
+      set({ perfil, checkingSession: false, submitting: false, erroAuth: null });
       return true;
     } catch (err) {
       const mensagem =
@@ -49,8 +77,9 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
 
   logout: async () => {
+    writeSessionHint(false);
     await logoutWebApi();
-    set({ perfil: null, erroAuth: null });
+    set({ perfil: null, checkingSession: false, erroAuth: null });
   },
 
   limparErro: () => set({ erroAuth: null }),

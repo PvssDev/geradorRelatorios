@@ -62,6 +62,13 @@ class UsuarioGerenciavelSchema(StrictBaseModel):
     ativo: bool
     bloqueado: bool = False
     criado_em: str
+    online: bool = False
+    canal: Optional[ClientTypeLiteral] = None
+    ultimo_visto_em: Optional[str] = None
+
+
+class HeartbeatRequestSchema(StrictBaseModel):
+    client_type: ClientTypeLiteral = "web"
 
 
 class RefreshRequestSchema(StrictBaseModel):

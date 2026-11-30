@@ -1,0 +1,187 @@
+import { CategoriaRelatorio, RegistroNcItem, TipoRelatorio } from "../../types/report.types";
+import { VistoriaLocalMeta } from "../../services/vistoriasLocalStorage";
+import { VistoriaNuvemItem } from "../../services/vistoriasCloudApi";
+
+export type VistoriaScopeTab = "todas" | "locais" | "nuvem";
+
+export interface VistoriaUnificadaItem {
+  readonly key: string;
+  readonly origemTipo: "local" | "nuvem";
+  readonly id: string;
+  readonly pastaId?: string;
+  readonly idFiscalizacao: string;
+  readonly concessao: TipoRelatorio;
+  readonly modalidade: CategoriaRelatorio;
+  readonly autorId?: string;
+  readonly autorUsuario: string;
+  readonly autorNome: string;
+  readonly localOuTrecho: string;
+  readonly dataVistoria: string;
+  readonly atualizadoEm: string;
+  readonly totalFotos: number;
+  readonly totalNcs: number;
+  readonly totalPas: number;
+  readonly statusHandoff?: string;
+  readonly rawNuvem?: VistoriaNuvemItem;
+  readonly rawLocal?: VistoriaLocalMeta;
+}
+
+export interface VistoriaFiltrosState {
+  readonly busca: string;
+  readonly concessao: "todas" | TipoRelatorio;
+  readonly modalidade: "todas" | CategoriaRelatorio;
+  readonly dataInicio: string;
+  readonly dataFim: string;
+  readonly usuario: "todos" | string;
+}
+
+export const VISTORIA_FILTROS_INICIAIS: VistoriaFiltrosState = {
+  busca: "",
+  concessao: "todas",
+  modalidade: "todas",
+  dataInicio: "",
+  dataFim: "",
+  usuario: "todos",
+};
+
+export function converterLocalParaItem(meta: VistoriaLocalMeta): VistoriaUnificadaItem {
+  return {
+    key: `local:${meta.concessao}:${meta.modalidade}:${meta.pastaId}`,
+    origemTipo: "local",
+    id: meta.id,
+    pastaId: meta.pastaId,
+    idFiscalizacao: meta.idFiscalizacao,
+    concessao: meta.concessao,
+    modalidade: meta.modalidade,
+    autorUsuario: meta.autorUsuario,
+    autorNome: meta.autorNome,
+    localOuTrecho: meta.localOuTrecho,
+    dataVistoria: meta.dataVistoria,
+    atualizadoEm: meta.atualizadoEm,
+    totalFotos: meta.totalFotos,
+    totalNcs: meta.totalNcs,
+    totalPas: meta.totalPas,
+    statusHandoff: meta.origem === "nuvem_puxada" ? "puxada_nuvem" : "rascunho_local",
+    rawLocal: meta,
+  };
+}
+
+function contarOcorrenciasNuvem(item: VistoriaNuvemItem): { ncs: number; pas: number } {
+  const payload = item.payload_json;
+  if (!payload) return { ncs: 0, pas: 0 };
+
+  if (Array.isArray(payload.registros_nc)) {
+    let ncs = 0;
+    let pas = 0;
+    for (const r of payload.registros_nc as RegistroNcItem[]) {
+      if ((r["Não Conformidade"] || "").trim() !== "") ncs++;
+      else pas++;
+    }
+    return { ncs, pas };
+  }
+
+  if (Array.isArray(payload.ocorrencias)) {
+    let ncs = 0;
+    let pas = 0;
+    for (const oc of payload.ocorrencias) {
+      if (String(oc.nao_conformidade || "").trim() !== "") ncs++;
+      else pas++;
+    }
+    return { ncs, pas };
+  }
+
+  return { ncs: 0, pas: 0 };
+}
+
+export function converterNuvemParaItem(v: VistoriaNuvemItem): VistoriaUnificadaItem {
+  const cab = v.payload_json?.cabecalho || v.payload_json?.fiscalizacoes?.[0];
+  const { ncs, pas } = contarOcorrenciasNuvem(v);
+  const local = (cab?.Trecho || cab?.Local || cab?.Cidade || "").trim();
+  const dataFisc = (cab?.["Data da Fiscalização"] || v.atualizado_em.slice(0, 10)).trim();
+
+  return {
+    key: `nuvem:${v.id}`,
+    origemTipo: "nuvem",
+    id: v.id,
+    idFiscalizacao: v.id_fiscalizacao || v.id,
+    concessao: v.concessao,
+    modalidade: v.modalidade,
+    autorId: v.autor_id,
+    autorUsuario: v.autor_usuario,
+    autorNome: v.autor_nome || v.autor_usuario,
+    localOuTrecho: local,
+    dataVistoria: dataFisc,
+    atualizadoEm: v.atualizado_em,
+    totalFotos: v.total_fotos,
+    totalNcs: ncs,
+    totalPas: pas,
+    statusHandoff: v.status_handoff,
+    rawNuvem: v,
+  };
+}
+
+function normalizarDataIsoCurta(raw: string): string {
+  const val = (raw || "").trim();
+  if (!val) return "";
+  if (/^\d{4}-\d{2}-\d{2}/.test(val)) return val.slice(0, 10);
+  const br = val.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (br) return `${br[3]}-${br[2]}-${br[1]}`;
+  return "";
+}
+
+export function filtrarVistorias(
+  itens: VistoriaUnificadaItem[],
+  scope: VistoriaScopeTab,
+  filtros: VistoriaFiltrosState
+): VistoriaUnificadaItem[] {
+  const q = filtros.busca.trim().toLowerCase();
+
+  return itens.filter((item) => {
+    if (scope === "locais" && item.origemTipo !== "local") return false;
+    if (scope === "nuvem" && item.origemTipo !== "nuvem") return false;
+    if (filtros.concessao !== "todas" && item.concessao !== filtros.concessao) return false;
+    if (filtros.modalidade !== "todas" && item.modalidade !== filtros.modalidade) return false;
+    if (
+      filtros.usuario !== "todos" &&
+      item.autorUsuario.toLowerCase() !== filtros.usuario.toLowerCase()
+    ) {
+      return false;
+    }
+
+    const dataRef =
+      normalizarDataIsoCurta(item.dataVistoria) ||
+      normalizarDataIsoCurta(item.atualizadoEm);
+    if (filtros.dataInicio && dataRef && dataRef < filtros.dataInicio) return false;
+    if (filtros.dataFim && dataRef && dataRef > filtros.dataFim) return false;
+
+    if (!q) return true;
+    return (
+      item.idFiscalizacao.toLowerCase().includes(q) ||
+      item.localOuTrecho.toLowerCase().includes(q) ||
+      item.autorNome.toLowerCase().includes(q) ||
+      item.autorUsuario.toLowerCase().includes(q) ||
+      item.concessao.toLowerCase().includes(q) ||
+      item.modalidade.toLowerCase().includes(q)
+    );
+  });
+}
+
+export function extrairAutoresDisponiveis(
+  itens: VistoriaUnificadaItem[]
+): Array<{ usuario: string; nome: string; total: number }> {
+  const map = new Map<string, { usuario: string; nome: string; total: number }>();
+  for (const item of itens) {
+    const key = item.autorUsuario.toLowerCase();
+    const cur = map.get(key);
+    if (cur) {
+      cur.total += 1;
+    } else {
+      map.set(key, {
+        usuario: item.autorUsuario,
+        nome: item.autorNome || item.autorUsuario,
+        total: 1,
+      });
+    }
+  }
+  return Array.from(map.values()).sort((a, b) => a.nome.localeCompare(b.nome));
+}

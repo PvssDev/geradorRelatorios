@@ -6,6 +6,8 @@ tradução HTTP ⇄ caso de uso, cookies de sessão e rate limit por IP.
 """
 
 import os
+import threading
+import time
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, Header, HTTPException, Query, Request, Response
@@ -18,6 +20,7 @@ from server.auth_sync_schemas import (
     AdminResetSenhaRequestSchema,
     AuditLogItemSchema,
     DecidirSolicitacaoRequestSchema,
+    HeartbeatRequestSchema,
     LoginRequestSchema,
     RefreshRequestSchema,
     SolicitacaoItemResponseSchema,
@@ -41,7 +44,7 @@ from core.rules.auth_sync_rules import esta_conta_bloqueada
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
-ACCESS_COOKIE_MAX_AGE = 900
+ACCESS_COOKIE_MAX_AGE = 3600
 REFRESH_COOKIE_MAX_AGE = 604800
 
 
@@ -152,8 +155,58 @@ def perfil_sessao_atual(
     raise HTTPException(status_code=401, detail="Autenticação obrigatória.")
 
 
+_HEARTBEAT_LOCK = threading.Lock()
+_HEARTBEAT_ULTIMO_ENVIO: Dict[str, float] = {}
+_HEARTBEAT_THROTTLE_SEG = 45.0
+
+
+@router.post("/heartbeat", dependencies=[Depends(verificar_origem_confiavel)])
+def registrar_heartbeat(
+    payload: HeartbeatRequestSchema,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    caller: Dict[str, Any] = Depends(get_current_user),
+    service: AuthService = Depends(get_auth_service),
+):
+    """Atualiza presença online e canal (web/mobile) com throttling leve de 45s."""
+    uid = str(caller.get("id") or "")
+    agora = time.monotonic()
+    deve_gravar = False
+    with _HEARTBEAT_LOCK:
+        ultimo = _HEARTBEAT_ULTIMO_ENVIO.get(uid, 0.0)
+        if agora - ultimo >= _HEARTBEAT_THROTTLE_SEG:
+            _HEARTBEAT_ULTIMO_ENVIO[uid] = agora
+            deve_gravar = True
+    if deve_gravar:
+        service.registrar_heartbeat(caller, payload.client_type, client_ip(request), background_tasks.add_task)
+    return {"ok": True}
+
+
 @router.post("/logout", dependencies=[Depends(verificar_origem_confiavel)])
-def logout_corporativo(response: Response):
+def logout_corporativo(
+    request: Request,
+    response: Response,
+    background_tasks: BackgroundTasks,
+    authorization: Optional[str] = Header(default=None),
+    access_cookie: Optional[str] = Cookie(default=None, alias=ACCESS_COOKIE_NAME),
+    service: AuthService = Depends(get_auth_service),
+):
+    token = ""
+    canal = "web"
+    if authorization and authorization.lower().startswith("bearer "):
+        token = authorization[7:].strip()
+        canal = "mobile"
+    elif access_cookie:
+        token = access_cookie.strip()
+        canal = "web"
+
+    if token:
+        try:
+            caller = service.resolver_perfil_por_token(token)
+            service.registrar_logout(caller, canal, client_ip(request), background_tasks.add_task)
+        except Exception:
+            pass
+
     response.delete_cookie(ACCESS_COOKIE_NAME, path="/")
     response.delete_cookie(REFRESH_COOKIE_NAME, path="/api/auth")
     return {"ok": True}
@@ -218,7 +271,7 @@ def listar_usuarios_gerenciaveis(
     _adm: Dict[str, Any] = Depends(require_adm_perfil),
     service: AuthService = Depends(get_auth_service),
 ):
-    rows = _executar(service.listar_usuarios)
+    rows = _executar(service.listar_usuarios_com_presenca)
     return [
         UsuarioGerenciavelSchema(
             id=str(r["id"]),
@@ -228,9 +281,21 @@ def listar_usuarios_gerenciaveis(
             ativo=bool(r["ativo"]),
             bloqueado=esta_conta_bloqueada(r.get("bloqueado_ate")),
             criado_em=str(r.get("criado_em", "")),
+            online=bool(r.get("online", False)),
+            canal=r.get("canal"),
+            ultimo_visto_em=r.get("ultimo_visto_em"),
         )
         for r in rows
     ]
+
+
+@router.get("/admin/server-health")
+def obter_saude_servidor_vercel(
+    _adm: Dict[str, Any] = Depends(require_adm_perfil),
+    service: AuthService = Depends(get_auth_service),
+):
+    """Diagnóstico em tempo real do servidor hospedado na Vercel e dependências Supabase."""
+    return service._gw.check_server_health()
 
 
 @router.post("/admin/usuarios", status_code=201)
