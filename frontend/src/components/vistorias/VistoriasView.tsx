@@ -44,12 +44,11 @@ import { VistoriasFilterBar } from "./VistoriasFilterBar";
 import {
   VISTORIA_FILTROS_INICIAIS,
   VistoriaFiltrosState,
-  VistoriaScopeTab,
   VistoriaUnificadaItem,
   converterLocalParaItem,
   converterNuvemParaItem,
   extrairAutoresDisponiveis,
-  filtrarVistorias,
+  filtrarEOrdenarVistorias,
 } from "./vistoriaTypes";
 
 interface VistoriasViewProps {
@@ -98,12 +97,12 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
   const theme = getConcessionTheme(tipoRelatorio, categoriaRelatorio);
   const isPerf = isPerformanceModeActive();
 
-  const [scope, setScope] = useState<VistoriaScopeTab>("todas");
   const [filtros, setFiltros] = useState<VistoriaFiltrosState>(
     VISTORIA_FILTROS_INICIAIS
   );
   const [locais, setLocais] = useState<VistoriaUnificadaItem[]>([]);
   const [nuvem, setNuvem] = useState<VistoriaUnificadaItem[]>([]);
+  const [cloudError, setCloudError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
@@ -132,15 +131,17 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
 
         // 2. Vistorias na nuvem
         try {
+          setCloudError(null);
           const cloudList = await listarVistoriasNuvemApi();
           setNuvem(cloudList.map(converterNuvemParaItem));
         } catch (err) {
+          const msg =
+            err instanceof Error
+              ? err.message
+              : "Não foi possível carregar vistorias da nuvem.";
+          setCloudError(msg);
           if (!silencioso) {
-            toast.error(
-              err instanceof Error
-                ? err.message
-                : "Não foi possível carregar vistorias da nuvem."
-            );
+            toast.error(msg);
           }
         }
       } finally {
@@ -167,22 +168,19 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
     }
   };
 
-  const todosItens = useMemo(() => {
-    const merged = [...locais, ...nuvem];
-    return merged.sort(
-      (a, b) =>
-        new Date(b.atualizadoEm).getTime() - new Date(a.atualizadoEm).getTime()
-    );
-  }, [locais, nuvem]);
-
   const autores = useMemo(
-    () => extrairAutoresDisponiveis(todosItens),
-    [todosItens]
+    () => extrairAutoresDisponiveis([...locais, ...nuvem]),
+    [locais, nuvem]
   );
 
-  const itensFiltrados = useMemo(
-    () => filtrarVistorias(todosItens, scope, filtros),
-    [todosItens, scope, filtros]
+  const locaisFiltrados = useMemo(
+    () => filtrarEOrdenarVistorias(locais, filtros),
+    [locais, filtros]
+  );
+
+  const nuvemFiltrados = useMemo(
+    () => filtrarEOrdenarVistorias(nuvem, filtros),
+    [nuvem, filtros]
   );
 
   const obterDadosCompletosVistoria = async (item: VistoriaUnificadaItem) => {
@@ -389,8 +387,8 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
   return (
     <div className="min-h-screen w-full">
       {/* Cabeçalho Sticky da Aba Vistorias */}
-      <header className="sticky top-0 z-30 border-b border-[#d8e5f2]/80 bg-white/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-4">
+      <header className="sticky top-0 z-30 border-b border-[#d8e5f2]/80 bg-white/95 backdrop-blur-md shadow-[0_6px_18px_-6px_rgba(7,29,54,0.10)]">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-4">
           <div className="flex items-center gap-3.5">
             <button
               type="button"
@@ -444,60 +442,9 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
             </button>
           </div>
         </div>
-
-        {/* Sub-abas animadas (Todas / Locais / Nuvem) */}
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-2 px-6 pb-3">
-          {(
-            [
-              {
-                id: "todas",
-                label: `Todas (${todosItens.length})`,
-                icon: ClipboardList,
-              },
-              {
-                id: "locais",
-                label: `Locais · geradorBD (${locais.length})`,
-                icon: HardDrive,
-              },
-              {
-                id: "nuvem",
-                label: `Nuvem (${nuvem.length})`,
-                icon: Cloud,
-              },
-            ] as const
-          ).map(({ id, label, icon: Icon }) => {
-            const ativo = scope === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setScope(id)}
-                className={`relative inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition-all duration-200 active:scale-[0.98] ${
-                  ativo
-                    ? "text-white shadow-sm"
-                    : "border border-border bg-white text-slate-600 hover:border-accent hover:text-accent"
-                }`}
-              >
-                {ativo && (
-                  <motion.span
-                    layoutId="vistoriasScopePill"
-                    transition={
-                      isPerf
-                        ? { duration: 0 }
-                        : { type: "spring", stiffness: 420, damping: 32 }
-                    }
-                    className="absolute inset-0 rounded-xl bg-navy"
-                  />
-                )}
-                <Icon className="relative z-10 h-3.5 w-3.5" />
-                <span className="relative z-10">{label}</span>
-              </button>
-            );
-          })}
-        </div>
       </header>
 
-      <div className="mx-auto max-w-6xl space-y-5 px-6 py-8">
+      <div className="mx-auto max-w-7xl space-y-6 px-6 py-8">
         <VistoriasFilterBar
           filtros={filtros}
           onChange={setFiltros}
@@ -505,47 +452,168 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
           mostrarFiltroUsuario={mostrarFiltroUsuario}
         />
 
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={`${scope}-${filtros.concessao}-${filtros.modalidade}-${filtros.usuario}`}
-            initial={isPerf ? false : { opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={isPerf ? undefined : { opacity: 0, y: -8 }}
-            transition={
-              isPerf
-                ? { duration: 0 }
-                : { duration: 0.22, ease: [0.22, 1, 0.36, 1] }
-            }
-            className="space-y-4"
-          >
-            {itensFiltrados.map((item) => (
-              <VistoriaCard
-                key={item.key}
-                item={item}
-                currentUserId={perfil?.id}
-                currentUserRole={perfil?.role}
-                busyKey={busyKey}
-                onGerarRelatorio={(v) => void handleGerarRelatorio(v)}
-                onVerDetalhes={(v) => void handleVerDetalhes(v)}
-                onAbrirNoGerador={(v) => void handleAbrirNoGerador(v)}
-                onEnviarNuvem={(v) => void handleEnviarParaNuvem(v)}
-                onPuxarParaLocal={(v) => void handlePuxarParaLocal(v)}
-                onAlterarAutor={(v) => setReatribuirTarget(v)}
-                onRemover={(v) => void handleRemover(v)}
-              />
-            ))}
-
-            {itensFiltrados.length === 0 && (
-              <div
-                className={`rounded-3xl p-10 text-center text-xs text-muted-foreground ${GENERATOR_CARD_CLS}`}
-              >
-                {loading
-                  ? "Carregando vistorias locais e da nuvem..."
-                  : "Nenhuma vistoria encontrada com os filtros selecionados."}
+        {/* Tela dividida ao meio: Locais (esquerda) | Nuvem (direita) */}
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_1px_1fr] lg:items-start">
+          {/* Coluna Esquerda: Vistorias Locais */}
+          <section aria-label="Vistorias Locais" className="min-w-0 space-y-4">
+            <div className="flex items-center justify-between gap-3 rounded-2xl border border-border/80 bg-white/90 px-4 py-3 shadow-xs">
+              <div className="flex items-center gap-2.5">
+                <div className="grid h-9 w-9 place-items-center rounded-xl bg-amber-50 text-amber-600 border border-amber-200/70">
+                  <HardDrive className="h-4 w-4" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-extrabold text-navy">Vistorias Locais</h2>
+                  <p className="text-[11px] text-muted-foreground">
+                    Pasta geradorBD no computador
+                  </p>
+                </div>
               </div>
-            )}
-          </motion.div>
-        </AnimatePresence>
+              <span className="rounded-full bg-secondary px-2.5 py-1 text-xs font-extrabold text-navy">
+                {locaisFiltrados.length}
+              </span>
+            </div>
+
+            <AnimatePresence mode="popLayout">
+              <motion.div
+                key={`locais-${filtros.concessao}-${filtros.modalidade}-${filtros.usuario}-${filtros.ordemData}`}
+                initial={isPerf ? false : { opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={isPerf ? undefined : { opacity: 0, y: -6 }}
+                transition={
+                  isPerf
+                    ? { duration: 0 }
+                    : { duration: 0.2, ease: [0.22, 1, 0.36, 1] }
+                }
+                className="space-y-4"
+              >
+                {locaisFiltrados.map((item) => (
+                  <VistoriaCard
+                    key={item.key}
+                    item={item}
+                    currentUserId={perfil?.id}
+                    currentUserRole={perfil?.role}
+                    busyKey={busyKey}
+                    onGerarRelatorio={(v) => void handleGerarRelatorio(v)}
+                    onVerDetalhes={(v) => void handleVerDetalhes(v)}
+                    onAbrirNoGerador={(v) => void handleAbrirNoGerador(v)}
+                    onEnviarNuvem={(v) => void handleEnviarParaNuvem(v)}
+                    onPuxarParaLocal={(v) => void handlePuxarParaLocal(v)}
+                    onAlterarAutor={(v) => setReatribuirTarget(v)}
+                    onRemover={(v) => void handleRemover(v)}
+                  />
+                ))}
+
+                {locaisFiltrados.length === 0 && (
+                  <div
+                    className={`rounded-3xl p-8 text-center space-y-3 text-xs text-muted-foreground ${GENERATOR_CARD_CLS}`}
+                  >
+                    {loading ? (
+                      <p>Carregando vistorias locais...</p>
+                    ) : !pastaLocalConectada ? (
+                      <>
+                        <p className="font-semibold text-navy">
+                          Pasta local geradorBD não conectada nesta sessão.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => void handleVincularPasta()}
+                          className="btn-ghost-navy !py-2 !px-4 !text-xs mx-auto"
+                        >
+                          <FolderOpen className="h-3.5 w-3.5 text-pa" />
+                          <span>Conectar Pasta geradorBD</span>
+                        </button>
+                      </>
+                    ) : (
+                      <p>Nenhuma vistoria local encontrada com os filtros atuais.</p>
+                    )}
+                  </div>
+                )}
+              </motion.div>
+            </AnimatePresence>
+          </section>
+
+          {/* Divisor Central */}
+          <div
+            aria-hidden="true"
+            className="hidden lg:block w-px self-stretch bg-gradient-to-b from-transparent via-[#cbd5e1] to-transparent"
+          />
+
+          {/* Coluna Direita: Vistorias na Nuvem */}
+          <section aria-label="Vistorias na Nuvem" className="min-w-0 space-y-4">
+            <div className="flex items-center justify-between gap-3 rounded-2xl border border-border/80 bg-white/90 px-4 py-3 shadow-xs">
+              <div className="flex items-center gap-2.5">
+                <div className="grid h-9 w-9 place-items-center rounded-xl bg-sky-50 text-sky-600 border border-sky-200/70">
+                  <Cloud className="h-4 w-4" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-extrabold text-navy">Vistorias na Nuvem</h2>
+                  <p className="text-[11px] text-muted-foreground">
+                    Sincronizadas no servidor ARPE
+                  </p>
+                </div>
+              </div>
+              <span className="rounded-full bg-secondary px-2.5 py-1 text-xs font-extrabold text-navy">
+                {nuvemFiltrados.length}
+              </span>
+            </div>
+
+            <AnimatePresence mode="popLayout">
+              <motion.div
+                key={`nuvem-${filtros.concessao}-${filtros.modalidade}-${filtros.usuario}-${filtros.ordemData}`}
+                initial={isPerf ? false : { opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={isPerf ? undefined : { opacity: 0, y: -6 }}
+                transition={
+                  isPerf
+                    ? { duration: 0 }
+                    : { duration: 0.2, ease: [0.22, 1, 0.36, 1] }
+                }
+                className="space-y-4"
+              >
+                {nuvemFiltrados.map((item) => (
+                  <VistoriaCard
+                    key={item.key}
+                    item={item}
+                    currentUserId={perfil?.id}
+                    currentUserRole={perfil?.role}
+                    busyKey={busyKey}
+                    onGerarRelatorio={(v) => void handleGerarRelatorio(v)}
+                    onVerDetalhes={(v) => void handleVerDetalhes(v)}
+                    onAbrirNoGerador={(v) => void handleAbrirNoGerador(v)}
+                    onEnviarNuvem={(v) => void handleEnviarParaNuvem(v)}
+                    onPuxarParaLocal={(v) => void handlePuxarParaLocal(v)}
+                    onAlterarAutor={(v) => setReatribuirTarget(v)}
+                    onRemover={(v) => void handleRemover(v)}
+                  />
+                ))}
+
+                {nuvemFiltrados.length === 0 && (
+                  <div
+                    className={`rounded-3xl p-8 text-center space-y-3 text-xs text-muted-foreground ${GENERATOR_CARD_CLS}`}
+                  >
+                    {loading ? (
+                      <p>Carregando vistorias da nuvem...</p>
+                    ) : cloudError ? (
+                      <>
+                        <p className="font-semibold text-red-600">{cloudError}</p>
+                        <button
+                          type="button"
+                          onClick={() => void carregarTudo()}
+                          className="btn-ghost-navy !py-2 !px-4 !text-xs mx-auto"
+                        >
+                          <RefreshCw className="h-3.5 w-3.5" />
+                          <span>Tentar novamente</span>
+                        </button>
+                      </>
+                    ) : (
+                      <p>Nenhuma vistoria na nuvem encontrada com os filtros atuais.</p>
+                    )}
+                  </div>
+                )}
+              </motion.div>
+            </AnimatePresence>
+          </section>
+        </div>
       </div>
 
       {detalheItem && (
