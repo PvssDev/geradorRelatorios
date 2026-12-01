@@ -76,12 +76,15 @@ export async function enviarVistoriaParaNuvemApi(params: {
   cabecalho: FiscalizacaoItem;
   snapshot: InspectionSessionSnapshot;
 }): Promise<{ vistoria_id: string; id_fiscalizacao: string; total_fotos: number }> {
-  const vistoriaIdSafe = params.id
+  const rawIdSafe = params.id
     .trim()
     .replace(/[^a-zA-Z0-9._-]/g, "_")
-    .slice(0, 75) || `VIST_${Date.now()}`;
+    .slice(0, 75);
+  const vistoriaIdSafe =
+    rawIdSafe.length >= 3 ? rawIdSafe : `VIST_${rawIdSafe || Date.now()}`;
 
   const fotosPayload: Array<{
+    id: string;
     nome_arquivo: string;
     storage_key: string;
     tamanho_kb: number;
@@ -123,7 +126,15 @@ export async function enviarVistoriaParaNuvemApi(params: {
     );
     const numMatch = ncVinculada?.["Nº"] ? Number(ncVinculada["Nº"]) : NaN;
 
+    const fotoIdSafe = (
+      photo.id || `foto_${fotosPayload.length + 1}_${Date.now()}`
+    )
+      .trim()
+      .replace(/[^a-zA-Z0-9._-]/g, "_")
+      .slice(0, 80);
+
     fotosPayload.push({
+      id: fotoIdSafe.length >= 2 ? fotoIdSafe : `f_${fotosPayload.length + 1}`,
       nome_arquivo: photo.name,
       storage_key: presign.storage_key,
       tamanho_kb: tamanhoKb,
@@ -140,7 +151,6 @@ export async function enviarVistoriaParaNuvemApi(params: {
         id_fiscalizacao: params.idFiscalizacao,
         concessao: params.tipo,
         modalidade: params.categoria,
-        status_handoff: "aguardando_web",
         payload_json: {
           cabecalho: params.cabecalho,
           fiscalizacoes: [params.cabecalho],

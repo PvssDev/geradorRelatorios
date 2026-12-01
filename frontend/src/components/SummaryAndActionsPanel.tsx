@@ -1,12 +1,10 @@
 import React, { useMemo, useState } from "react";
 import {
-  ArrowRight,
   CloudUpload,
   HardDrive,
   Loader2,
   Rocket,
   RotateCcw,
-  Wand2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Card } from "./Card";
@@ -25,7 +23,6 @@ interface SummaryAndActionsPanelProps {
 }
 
 export const SummaryAndActionsPanel: React.FC<SummaryAndActionsPanelProps> = ({
-  onOpenVistoriasTab,
   stepNumber = 4,
 }) => {
   const perfil = useAuthStore((s) => s.perfil);
@@ -33,7 +30,6 @@ export const SummaryAndActionsPanel: React.FC<SummaryAndActionsPanelProps> = ({
     tipoRelatorio,
     categoriaRelatorio,
     getActiveWorkspace,
-    executarAutoPreenchimento,
     reiniciarModalidadeAtual,
     setPastaLocalStatus,
   } = useReportStore();
@@ -137,8 +133,7 @@ export const SummaryAndActionsPanel: React.FC<SummaryAndActionsPanelProps> = ({
         <p className="text-sm text-muted-foreground">
           O Gerador cria e organiza a vistoria de{" "}
           <strong>{categoriaRelatorio.toLowerCase()}</strong> ({tipoRelatorio}). Salve
-          na sua pasta local (<span className="font-mono">geradorBD</span>) ou envie
-          para a nuvem — a emissão e o download do relatório{" "}
+          na sua pasta local ou envie para a nuvem — a emissão e o download do relatório{" "}
           <span className="font-mono">.docx</span> ficam disponíveis na aba{" "}
           <strong>Vistorias</strong>.
         </p>
@@ -175,28 +170,6 @@ export const SummaryAndActionsPanel: React.FC<SummaryAndActionsPanelProps> = ({
               <CloudUpload className="h-4 w-4" />
             )}
             <span>{sendingCloud ? "Enviando..." : "Enviar para Nuvem"}</span>
-          </button>
-
-          {onOpenVistoriasTab && (
-            <button
-              type="button"
-              onClick={onOpenVistoriasTab}
-              className="btn-ghost-navy"
-            >
-              <span>Abrir Aba Vistorias</span>
-              <ArrowRight className="h-4 w-4" />
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => {
-              executarAutoPreenchimento();
-              toast.success("Auto preenchimento aplicado ao workspace atual!");
-            }}
-            className="btn-ghost-navy"
-          >
-            <Wand2 className="h-4 w-4" /> Auto Preenchimento
           </button>
 
           <button
