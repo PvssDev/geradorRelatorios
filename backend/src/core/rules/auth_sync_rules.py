@@ -442,3 +442,105 @@ def calcular_presenca_usuarios(
     return presenca
 
 
+_ACOES_ALTERACAO_USUARIO = {
+    "ADM_CRIAR_USUARIO": ("Novo usuário cadastrado", "criou o usuário"),
+    "ADM_EDITAR_USUARIO": ("Usuário atualizado", "alterou dados de"),
+    "ADM_DELETAR_USUARIO": ("Usuário removido", "removeu o usuário"),
+    "ADM_RESET_SENHA_USUARIO": ("Senha de usuário alterada", "redefiniu a senha de"),
+    "ADM_DESBLOQUEAR_USUARIO": ("Usuário desbloqueado", "desbloqueou o acesso de"),
+    "SOLICITACAO_APROVADA": ("Solicitação aprovada", "aprovou a conta de"),
+    "SOLICITACAO_RECUSADA": ("Solicitação recusada", "recusou a conta de"),
+}
+
+
+def filtrar_e_formatar_notificacoes(
+    audit_logs: List[Dict[str, Any]],
+    mapa_perfis: Dict[str, Dict[str, str]],
+    caller_id: str,
+    caller_role: str,
+) -> List[Dict[str, Any]]:
+    """Filtra audit_logs por RBAC e formata notificações legíveis para o App."""
+    notificacoes: List[Dict[str, Any]] = []
+    is_adm = caller_role == "adm"
+    is_coord_ou_adm = caller_role in ("adm", "coordenador")
+
+    for row in audit_logs:
+        acao = str(row.get("acao") or "").strip()
+        ator_id = str(row.get("ator_id") or "").strip()
+        alvo = str(row.get("alvo") or "").strip()
+        detalhes = row.get("detalhes") if isinstance(row.get("detalhes"), dict) else {}
+        criado_em = str(row.get("criado_em") or "")
+        notif_id = str(row.get("id") or f"{acao}:{criado_em}:{alvo}")
+
+        autor_info = mapa_perfis.get(ator_id, {})
+        autor_usuario = autor_info.get("usuario") or alvo or "usuário"
+        autor_label = f"@{autor_usuario}" if not autor_usuario.startswith("@") else autor_usuario
+
+        if acao == "VISTORIA_SINCRONIZADA":
+            if ator_id and ator_id == str(caller_id):
+                continue
+            concessao = str(detalhes.get("concessao") or "ARPE")
+            modalidade = str(detalhes.get("modalidade") or "Vistoria")
+            id_fisc = str(detalhes.get("id_fiscalizacao") or alvo or "")
+            notificacoes.append({
+                "id": notif_id,
+                "tipo": "vistoria",
+                "titulo": "Nova vistoria na nuvem",
+                "mensagem": f"{autor_label} enviou {concessao} · {modalidade}" + (f" ({id_fisc})" if id_fisc else ""),
+                "criado_em": criado_em,
+            })
+            continue
+
+        if acao == "SOLICITACAO_ACESSO_CRIADA":
+            if not is_coord_ou_adm:
+                continue
+            role_sol = str(detalhes.get("role_solicitado") or "analista")
+            alvo_label = f"@{alvo}" if alvo and not alvo.startswith("@") else (alvo or "Novo usuário")
+            notificacoes.append({
+                "id": notif_id,
+                "tipo": "solicitacao",
+                "titulo": "Solicitação de nova conta",
+                "mensagem": f"{alvo_label} pediu acesso como {role_sol}.",
+                "criado_em": criado_em,
+            })
+            continue
+
+        if acao == "LOGIN_SUCESSO":
+            if not is_adm or (ator_id and ator_id == str(caller_id)):
+                continue
+            client_type = str(detalhes.get("client_type") or "web")
+            canal_txt = "Site/Web" if client_type == "web" else "App Mobile"
+            notificacoes.append({
+                "id": notif_id,
+                "tipo": "online",
+                "titulo": f"Usuário online no {canal_txt}",
+                "mensagem": f"{autor_label} ficou online no {canal_txt}.",
+                "criado_em": criado_em,
+            })
+            continue
+
+        if acao in _ACOES_ALTERACAO_USUARIO:
+            if not is_adm:
+                continue
+            titulo_acao, verbo = _ACOES_ALTERACAO_USUARIO[acao]
+            alvo_info = mapa_perfis.get(alvo, {})
+            alvo_usuario = alvo_info.get("usuario") or alvo or "usuário"
+            alvo_label = f"@{alvo_usuario}" if not alvo_usuario.startswith("@") else alvo_usuario
+            extra = ""
+            if acao == "ADM_EDITAR_USUARIO":
+                if detalhes.get("ativo") is False:
+                    extra = " (inativado)"
+                elif detalhes.get("ativo") is True:
+                    extra = " (ativado)"
+            notificacoes.append({
+                "id": notif_id,
+                "tipo": "usuario",
+                "titulo": titulo_acao,
+                "mensagem": f"{autor_label} {verbo} {alvo_label}{extra}.",
+                "criado_em": criado_em,
+            })
+
+    return notificacoes
+
+
+
