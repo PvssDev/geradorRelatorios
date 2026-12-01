@@ -461,6 +461,44 @@ class HttpSupabaseGateway:
             raise SupabaseGatewayError("Erro ao consultar trilha de auditoria.", 502)
         return res.json()
 
+    def list_audit_logs_notificacoes(self, limit: int = 40, desde_iso: Optional[str] = None) -> List[Dict[str, Any]]:
+        self._require_configured()
+        params: Dict[str, str] = {
+            "acao": "in.(VISTORIA_SINCRONIZADA,SOLICITACAO_ACESSO_CRIADA,LOGIN_SUCESSO,ADM_CRIAR_USUARIO,ADM_EDITAR_USUARIO,ADM_DELETAR_USUARIO,ADM_RESET_SENHA_USUARIO,ADM_DESBLOQUEAR_USUARIO,SOLICITACAO_APROVADA,SOLICITACAO_RECUSADA)",
+            "select": "id,ator_id,acao,alvo,detalhes,criado_em",
+            "order": "criado_em.desc",
+            "limit": str(max(1, min(100, int(limit)))),
+        }
+        if desde_iso:
+            params["criado_em"] = f"gt.{desde_iso}"
+        res = self._client.get(
+            f"{self.base_url}/rest/v1/audit_logs",
+            headers=self._admin_headers(),
+            params=params,
+            timeout=8.0,
+        )
+        if res.status_code != 200:
+            raise SupabaseGatewayError("Erro ao consultar notificações.", 502)
+        return res.json()
+
+    def list_perfis_mapa(self) -> Dict[str, Dict[str, str]]:
+        self._require_configured()
+        res = self._client.get(
+            f"{self.base_url}/rest/v1/perfis",
+            headers=self._admin_headers(),
+            params={"select": "id,usuario,nome_completo,role"},
+            timeout=8.0,
+        )
+        mapa: Dict[str, Dict[str, str]] = {}
+        if res.status_code == 200:
+            for p in res.json():
+                mapa[str(p["id"])] = {
+                    "usuario": str(p.get("usuario", "")),
+                    "nome_completo": str(p.get("nome_completo", "")),
+                    "role": str(p.get("role", "analista")),
+                }
+        return mapa
+
     def _normalize_storage_url(self, raw_path: str) -> str:
         if raw_path.startswith("http://") or raw_path.startswith("https://"):
             return raw_path

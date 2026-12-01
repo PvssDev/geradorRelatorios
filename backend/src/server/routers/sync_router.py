@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from core.rules.auth_sync_rules import (
     PRESIGN_EXPIRES_SECONDS,
     extrair_registros_historico_achados,
+    filtrar_e_formatar_notificacoes,
     gerar_storage_key_segura,
     pode_aprovar_acessos,
     resolver_nome_unico_vistoria,
@@ -441,3 +442,25 @@ def obter_urls_assinadas_vistoria(
         return {"vistoria_id": vistoria_id, "fotos": assinadas}
     except SupabaseGatewayError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc))
+
+
+@router.get("/notificacoes")
+def listar_notificacoes_app(
+    desde: Optional[str] = None,
+    limit: int = 35,
+    caller: Dict[str, Any] = Depends(get_authenticated_perfil),
+    gateway: HttpSupabaseGateway = Depends(get_supabase_gateway),
+):
+    try:
+        logs = gateway.list_audit_logs_notificacoes(limit=limit, desde_iso=desde)
+        mapa = gateway.list_perfis_mapa()
+        itens = filtrar_e_formatar_notificacoes(
+            audit_logs=logs,
+            mapa_perfis=mapa,
+            caller_id=str(caller["id"]),
+            caller_role=str(caller["role"]),
+        )
+        return {"notificacoes": itens}
+    except SupabaseGatewayError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc))
+

@@ -8,6 +8,7 @@ import { Check } from "lucide-react";
  */
 export function useAnchoredDropdown() {
   const cardRef = useRef<HTMLDivElement>(null);
+  const anchorElRef = useRef<HTMLElement | null>(null);
   const [open, setOpen] = useState(false);
   const [rect, setRect] = useState<{
     top: number;
@@ -16,19 +17,27 @@ export function useAnchoredDropdown() {
   } | null>(null);
 
   const updatePos = () => {
-    if (cardRef.current) {
-      const r = cardRef.current.getBoundingClientRect();
-      setRect({ top: r.bottom + 6, left: r.left, width: r.width });
+    const container = cardRef.current;
+    const anchor = anchorElRef.current || container;
+    if (anchor) {
+      const ar = anchor.getBoundingClientRect();
+      const cr = container ? container.getBoundingClientRect() : ar;
+      setRect({ top: ar.bottom + 6, left: cr.left, width: cr.width });
     }
   };
 
-  const toggle = () => {
+  const openFor = (anchorEl?: HTMLElement | null) => {
+    anchorElRef.current = anchorEl || null;
+    updatePos();
+    setOpen(true);
+  };
+
+  const toggle = (anchorEl?: HTMLElement | null) => {
     if (open) {
       setOpen(false);
       return;
     }
-    updatePos();
-    setOpen(true);
+    openFor(anchorEl);
   };
 
   useEffect(() => {
@@ -46,7 +55,7 @@ export function useAnchoredDropdown() {
     };
   }, [open]);
 
-  return { cardRef, open, setOpen, toggle, rect };
+  return { cardRef, open, setOpen, toggle, openFor, rect };
 }
 
 /**
@@ -91,12 +100,14 @@ export function DropdownOptionItem({
   subtitle,
   selected,
   accentColor,
+  wrapTitle = false,
   onClick,
 }: {
   title: string;
   subtitle?: string;
   selected: boolean;
   accentColor: string;
+  wrapTitle?: boolean;
   onClick: () => void;
 }) {
   return (
@@ -110,7 +121,9 @@ export function DropdownOptionItem({
     >
       <div className="flex flex-col min-w-0">
         <span
-          className="font-semibold truncate transition-colors"
+          className={`font-semibold transition-colors ${
+            wrapTitle ? "whitespace-normal leading-snug" : "truncate"
+          }`}
           style={selected ? { color: accentColor } : undefined}
         >
           {title}

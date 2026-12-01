@@ -280,24 +280,8 @@ export async function solicitarPastaGeradorBD(
     startIn: "documents",
   });
 
-  let targetHandle: FileSystemDirectoryHandle;
-
-  if (pickedHandle.name.toLowerCase() === "geradorbd") {
-    targetHandle = pickedHandle;
-  } else {
-    try {
-      targetHandle = await pickedHandle.getDirectoryHandle("geradorBD", {
-        create: false,
-      });
-    } catch {
-      throw new PastaNaoEncontradaError(
-        `A pasta selecionada foi "${pickedHandle.name}". Para salvar ou carregar, selecione uma pasta chamada exatamente "geradorBD".`
-      );
-    }
-  }
-
-  await salvarHandleIndexedDB(targetHandle);
-  return targetHandle;
+  await salvarHandleIndexedDB(pickedHandle);
+  return pickedHandle;
 }
 
 export function sanitizarNomePastaId(id: string): string {
