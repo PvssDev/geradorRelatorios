@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   ClipboardList,
@@ -35,6 +35,7 @@ import {
   reatribuirAutorVistoriaApi,
   removerVistoriaNuvemApi,
   renomearVistoriaNuvemApi,
+  verificarVersaoVistoriasNuvemApi,
 } from "../../services/vistoriasCloudApi";
 import { useAuthStore } from "../../store/useAuthStore";
 import { useReportStore } from "../../store/useReportStore";
@@ -97,6 +98,7 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
     coordenadores,
     mapSiglas,
     pastaLocalConectada,
+    nomePastaLocal,
     setPastaLocalStatus,
     setTipoRelatorio,
     setCategoriaRelatorio,
@@ -156,12 +158,20 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
     [perfil?.usuario, setPastaLocalStatus]
   );
 
+  const ultimaAssinaturaNuvemRef = useRef<string | null>(null);
+
   const carregarNuvem = useCallback(async (silencioso = false) => {
     if (!silencioso) setLoadingCloud(true);
     setCloudError(null);
     try {
       const cloudList = await listarVistoriasNuvemApi();
       setNuvem(cloudList.map(converterNuvemParaItem));
+      ultimaAssinaturaNuvemRef.current = cloudList
+        .map(
+          (r) =>
+            `${r.id}:${r.id_fiscalizacao}:${r.status_handoff}:${r.atualizado_em}:${r.autor_id}`
+        )
+        .join("|");
     } catch (err) {
       const msg =
         err instanceof Error
@@ -190,12 +200,57 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
     void carregarTudo();
   }, [carregarTudo]);
 
-  const handleVincularPasta = async () => {
+  // Atualização em tempo real silenciosa da nuvem (polling adaptativo por assinatura)
+  useEffect(() => {
+    let ativo = true;
+    const checarMudancasNuvem = async () => {
+      if (!ativo || document.visibilityState !== "visible") return;
+      try {
+        const versao = await verificarVersaoVistoriasNuvemApi();
+        if (!ativo) return;
+        if (
+          ultimaAssinaturaNuvemRef.current !== null &&
+          versao.assinatura !== ultimaAssinaturaNuvemRef.current
+        ) {
+          ultimaAssinaturaNuvemRef.current = versao.assinatura;
+          await carregarNuvem(true);
+        } else if (ultimaAssinaturaNuvemRef.current === null) {
+          ultimaAssinaturaNuvemRef.current = versao.assinatura;
+        }
+      } catch {
+        // ignora falha transitória de rede no polling silencioso
+      }
+    };
+
+    const intervalId = window.setInterval(() => {
+      void checarMudancasNuvem();
+    }, 6_000);
+
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === "visible") {
+        void checarMudancasNuvem();
+      }
+    };
+    window.addEventListener("focus", onFocusOrVisible);
+    document.addEventListener("visibilitychange", onFocusOrVisible);
+
+    return () => {
+      ativo = false;
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", onFocusOrVisible);
+      document.removeEventListener("visibilitychange", onFocusOrVisible);
+    };
+  }, [carregarNuvem]);
+
+  const handleVincularPasta = async (forcarSeletor = false) => {
     try {
-      const handle = await solicitarPastaGeradorBD(true);
+      const handle = await solicitarPastaGeradorBD(
+        forcarSeletor,
+        perfil?.usuario
+      );
       setPastaLocalStatus(true, handle.name);
-      toast.success(`Pasta ${handle.name} conectada!`);
-      await carregarTudo();
+      toast.success(`Pasta "${handle.name}" conectada e rastreada!`);
+      await carregarLocais();
     } catch (err) {
       if (err instanceof Error && err.name !== "AbortError") {
         toast.error(err.message);
@@ -617,18 +672,48 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
               type="button"
               whileHover={isPerf ? undefined : { y: -1 }}
               whileTap={isPerf ? undefined : { scale: 0.96 }}
-              onClick={() => void handleVincularPasta()}
-              className="btn-ghost-navy !py-2 !px-3.5 !text-xs"
+              onClick={() => void handleVincularPasta(false)}
+              title={
+                pastaLocalConectada
+                  ? `Pasta local conectada (${nomePastaLocal || "ativa"})`
+                  : "Clique para sincronizar manualmente sua pasta local"
+              }
+              className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold transition-all ${
+                pastaLocalConectada
+                  ? "border-emerald-200 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-50"
+                  : "border-orange-300 bg-orange-50 text-orange-700 shadow-xs hover:bg-orange-100"
+              }`}
             >
               {pastaLocalConectada ? (
-                <FolderCheck className="h-3.5 w-3.5 text-ok" />
+                <FolderCheck className="h-3.5 w-3.5 text-emerald-600" />
               ) : (
-                <FolderOpen className="h-3.5 w-3.5 text-pa" />
+                <span className="relative flex h-2.5 w-2.5">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-orange-400 opacity-75" />
+                  <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-orange-500" />
+                </span>
               )}
               <span>
-                {pastaLocalConectada ? "Pasta geradorBD Conectada" : "Conectar Pasta Local"}
+                {pastaLocalConectada
+                  ? `Pasta Conectada (${nomePastaLocal || "Local"})`
+                  : nomePastaLocal
+                  ? `Sincronizar Pasta (${nomePastaLocal})`
+                  : "Sincronizar Pasta Local"}
               </span>
             </motion.button>
+
+            {pastaLocalConectada && (
+              <motion.button
+                type="button"
+                whileHover={isPerf ? undefined : { y: -1 }}
+                whileTap={isPerf ? undefined : { scale: 0.96 }}
+                onClick={() => void handleVincularPasta(true)}
+                title="Escolher outra pasta no computador"
+                className="btn-ghost-navy !py-2 !px-3 !text-xs"
+              >
+                <FolderOpen className="h-3.5 w-3.5" />
+                <span>Trocar Pasta</span>
+              </motion.button>
+            )}
 
             <motion.button
               type="button"
@@ -762,16 +847,22 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
                       </>
                     ) : !pastaLocalConectada ? (
                       <>
-                        <p className="font-semibold text-navy">
-                          Pasta local geradorBD não conectada nesta sessão.
+                        <p className="font-semibold text-orange-700">
+                          {nomePastaLocal
+                            ? `Pasta "${nomePastaLocal}" aguardando sincronização manual.`
+                            : "Nenhuma pasta local sincronizada nesta sessão."}
                         </p>
                         <button
                           type="button"
-                          onClick={() => void handleVincularPasta()}
-                          className="btn-ghost-navy !py-2 !px-4 !text-xs mx-auto"
+                          onClick={() => void handleVincularPasta(false)}
+                          className="inline-flex items-center gap-2 rounded-xl border border-orange-300 bg-orange-50 px-4 py-2 text-xs font-bold text-orange-700 transition hover:bg-orange-100 mx-auto"
                         >
-                          <FolderOpen className="h-3.5 w-3.5 text-pa" />
-                          <span>Conectar Pasta geradorBD</span>
+                          <FolderOpen className="h-3.5 w-3.5 text-orange-600" />
+                          <span>
+                            {nomePastaLocal
+                              ? `Sincronizar Pasta (${nomePastaLocal})`
+                              : "Selecionar Pasta Local"}
+                          </span>
                         </button>
                       </>
                     ) : (

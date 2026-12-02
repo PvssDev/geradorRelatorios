@@ -34,6 +34,7 @@ import {
   InspectionSessionSnapshot,
   ModalityWorkspaceState,
 } from "../store/useReportStore";
+import { useAuthStore } from "../store/useAuthStore";
 
 export class PastaNaoEncontradaError extends Error {
   constructor(message: string) {
@@ -45,7 +46,118 @@ export class PastaNaoEncontradaError extends Error {
 const IDB_NAME = "arpe_gerador_relatorios_db";
 const IDB_STORE = "diretorio_handles";
 const IDB_KEY = "geradorBD_dir_handle";
+const TRACKER_FILENAME = ".arpe-tracker.json";
 const IDB_TIMEOUT_MS = 2500;
+
+function obterUsuarioAtivoNormalizado(usuarioExplicito?: string): string {
+  const raw = (
+    usuarioExplicito ||
+    useAuthStore.getState().perfil?.usuario ||
+    ""
+  )
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]/g, "_");
+  return raw;
+}
+
+function obterIdbKeyUsuario(usuarioExplicito?: string): string {
+  const u = obterUsuarioAtivoNormalizado(usuarioExplicito);
+  return u ? `${IDB_KEY}_${u}` : IDB_KEY;
+}
+
+function salvarMetaRastreadorLocal(
+  usuario: string,
+  nomePasta: string,
+  trackerId: string
+): void {
+  if (!usuario) return;
+  try {
+    localStorage.setItem(
+      `arpe_pasta_rastreada_${usuario}`,
+      JSON.stringify({ nomePasta, trackerId, atualizadoEm: new Date().toISOString() })
+    );
+  } catch {
+    // ignora quota
+  }
+}
+
+export function obterMetaRastreadorLocal(
+  usuarioExplicito?: string
+): { nomePasta: string; trackerId: string } | null {
+  const u = obterUsuarioAtivoNormalizado(usuarioExplicito);
+  if (!u) return null;
+  try {
+    const raw = localStorage.getItem(`arpe_pasta_rastreada_${u}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed.nomePasta === "string") {
+      return { nomePasta: parsed.nomePasta, trackerId: String(parsed.trackerId || "") };
+    }
+  } catch {
+    // ignora
+  }
+  return null;
+}
+
+async function gravarOuAtualizarTrackerPasta(
+  dirHandle: FileSystemDirectoryHandle,
+  usuarioExplicito?: string
+): Promise<boolean> {
+  const u = obterUsuarioAtivoNormalizado(usuarioExplicito);
+  try {
+    let trackerId = `trk_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    try {
+      const existingFh = await dirHandle.getFileHandle(TRACKER_FILENAME, {
+        create: false,
+      });
+      const existingText = await (await existingFh.getFile()).text();
+      const parsed = JSON.parse(existingText);
+      if (parsed?.tracker_id) trackerId = String(parsed.tracker_id);
+    } catch {
+      // cria novo tracker
+    }
+
+    const fh = await dirHandle.getFileHandle(TRACKER_FILENAME, { create: true });
+    const wr = await (fh as any).createWritable();
+    await wr.write(
+      JSON.stringify(
+        {
+          tracker_id: trackerId,
+          usuario: u || "corporativo",
+          nome_pasta: dirHandle.name,
+          atualizado_em: new Date().toISOString(),
+        },
+        null,
+        2
+      )
+    );
+    await wr.close();
+    if (u) salvarMetaRastreadorLocal(u, dirHandle.name, trackerId);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function verificarPastaAcessivelComTracker(
+  dirHandle: FileSystemDirectoryHandle,
+  usuarioExplicito?: string
+): Promise<boolean> {
+  try {
+    const fh = await dirHandle.getFileHandle(TRACKER_FILENAME, { create: false });
+    const txt = await (await fh.getFile()).text();
+    const parsed = JSON.parse(txt);
+    const u = obterUsuarioAtivoNormalizado(usuarioExplicito);
+    if (u && parsed?.tracker_id) {
+      salvarMetaRastreadorLocal(u, dirHandle.name, String(parsed.tracker_id));
+    }
+    return true;
+  } catch {
+    // Se a pasta ainda existe no disco e temos permissão readwrite, cria o tracker
+    return gravarOuAtualizarTrackerPasta(dirHandle, usuarioExplicito);
+  }
+}
 
 function comTimeoutFallback<T>(
   promise: Promise<T>,
@@ -117,16 +229,18 @@ function abrirBancoIndexedDB(): Promise<IDBDatabase> {
  * Salva o FileSystemDirectoryHandle no IndexedDB para uso em sessões futuras.
  */
 export async function salvarHandleIndexedDB(
-  handle: FileSystemDirectoryHandle
+  handle: FileSystemDirectoryHandle,
+  usuario?: string
 ): Promise<void> {
   let db: IDBDatabase | null = null;
+  const key = obterIdbKeyUsuario(usuario);
   try {
     db = await abrirBancoIndexedDB();
     await comTimeoutFallback(
       new Promise<void>((resolve, reject) => {
         const tx = db!.transaction(IDB_STORE, "readwrite");
         const store = tx.objectStore(IDB_STORE);
-        const req = store.put(handle, IDB_KEY);
+        const req = store.put(handle, key);
         req.onsuccess = () => resolve();
         req.onerror = () => reject(req.error);
         tx.onabort = () => reject(tx.error || new Error("Transação IndexedDB abortada."));
@@ -142,24 +256,36 @@ export async function salvarHandleIndexedDB(
 }
 
 /**
- * Recupera o FileSystemDirectoryHandle previamente salvo no IndexedDB.
+ * Recupera o FileSystemDirectoryHandle previamente salvo no IndexedDB (por usuário, com fallback legado).
  */
-export async function obterHandleSalvoIndexedDB(): Promise<FileSystemDirectoryHandle | null> {
+export async function obterHandleSalvoIndexedDB(
+  usuario?: string
+): Promise<FileSystemDirectoryHandle | null> {
   let db: IDBDatabase | null = null;
+  const userKey = obterIdbKeyUsuario(usuario);
   try {
     db = await abrirBancoIndexedDB();
-    return await comTimeoutFallback(
-      new Promise<FileSystemDirectoryHandle | null>((resolve) => {
-        const tx = db!.transaction(IDB_STORE, "readonly");
-        const store = tx.objectStore(IDB_STORE);
-        const req = store.get(IDB_KEY);
-        req.onsuccess = () => resolve((req.result as FileSystemDirectoryHandle) || null);
-        req.onerror = () => resolve(null);
-        tx.onabort = () => resolve(null);
-      }),
-      IDB_TIMEOUT_MS,
-      null
-    );
+    const lerChave = (chave: string) =>
+      comTimeoutFallback(
+        new Promise<FileSystemDirectoryHandle | null>((resolve) => {
+          const tx = db!.transaction(IDB_STORE, "readonly");
+          const store = tx.objectStore(IDB_STORE);
+          const req = store.get(chave);
+          req.onsuccess = () =>
+            resolve((req.result as FileSystemDirectoryHandle) || null);
+          req.onerror = () => resolve(null);
+          tx.onabort = () => resolve(null);
+        }),
+        IDB_TIMEOUT_MS,
+        null
+      );
+
+    const porUsuario = await lerChave(userKey);
+    if (porUsuario) return porUsuario;
+    if (userKey !== IDB_KEY) {
+      return await lerChave(IDB_KEY);
+    }
+    return null;
   } catch {
     return null;
   } finally {
@@ -170,15 +296,16 @@ export async function obterHandleSalvoIndexedDB(): Promise<FileSystemDirectoryHa
 /**
  * Limpa o handle salvo no IndexedDB (desconectar).
  */
-export async function limparHandleSalvoIndexedDB(): Promise<void> {
+export async function limparHandleSalvoIndexedDB(usuario?: string): Promise<void> {
   let db: IDBDatabase | null = null;
+  const key = obterIdbKeyUsuario(usuario);
   try {
     db = await abrirBancoIndexedDB();
     await comTimeoutFallback(
       new Promise<void>((resolve) => {
         const tx = db!.transaction(IDB_STORE, "readwrite");
         const store = tx.objectStore(IDB_STORE);
-        const req = store.delete(IDB_KEY);
+        const req = store.delete(key);
         req.onsuccess = () => resolve();
         req.onerror = () => resolve();
         tx.onabort = () => resolve();
@@ -194,21 +321,22 @@ export async function limparHandleSalvoIndexedDB(): Promise<void> {
 }
 
 /**
- * Verifica o status de conexão da pasta geradorBD de forma automática.
- * Executada no boot da página ou ao revalidar.
+ * Verifica o status de conexão da pasta local e valida o arquivo rastreador (.arpe-tracker.json).
+ * Se não encontrar a pasta ou faltar permissão, retorna conectado: false (estado laranja para sincronização manual).
  */
-export async function verificarStatusConexaoPasta(): Promise<{
+export async function verificarStatusConexaoPasta(usuario?: string): Promise<{
   conectado: boolean;
   handle: FileSystemDirectoryHandle | null;
   nomePasta?: string;
 }> {
+  const metaSalva = obterMetaRastreadorLocal(usuario);
   if (typeof window === "undefined" || !("showDirectoryPicker" in window)) {
-    return { conectado: false, handle: null };
+    return { conectado: false, handle: null, nomePasta: metaSalva?.nomePasta };
   }
 
-  const handle = await obterHandleSalvoIndexedDB();
+  const handle = await obterHandleSalvoIndexedDB(usuario);
   if (!handle) {
-    return { conectado: false, handle: null };
+    return { conectado: false, handle: null, nomePasta: metaSalva?.nomePasta };
   }
 
   try {
@@ -218,13 +346,25 @@ export async function verificarStatusConexaoPasta(): Promise<{
       "prompt"
     );
     if (perm === "granted") {
-      return { conectado: true, handle, nomePasta: handle.name };
+      const okTracker = await comTimeoutFallback(
+        verificarPastaAcessivelComTracker(handle, usuario),
+        IDB_TIMEOUT_MS,
+        false
+      );
+      if (okTracker) {
+        await salvarHandleIndexedDB(handle, usuario);
+        return { conectado: true, handle, nomePasta: handle.name };
+      }
     }
   } catch (err) {
-    console.warn("Erro ao checar permissão da pasta:", err);
+    console.warn("Erro ao checar permissão/rastreador da pasta:", err);
   }
 
-  return { conectado: false, handle: null, nomePasta: handle.name };
+  return {
+    conectado: false,
+    handle: null,
+    nomePasta: handle.name || metaSalva?.nomePasta,
+  };
 }
 
 /**
@@ -243,7 +383,8 @@ export function obterPastaModalidade(
  * Solicita ou reaproveita a pasta "geradorBD".
  */
 export async function solicitarPastaGeradorBD(
-  forcePicker: boolean = false
+  forcePicker: boolean = false,
+  usuario?: string
 ): Promise<FileSystemDirectoryHandle> {
   if (!("showDirectoryPicker" in window)) {
     throw new Error(
@@ -252,7 +393,7 @@ export async function solicitarPastaGeradorBD(
   }
 
   if (!forcePicker) {
-    const handleSalvo = await obterHandleSalvoIndexedDB();
+    const handleSalvo = await obterHandleSalvoIndexedDB(usuario);
     if (handleSalvo) {
       try {
         let perm = await comTimeoutFallback(
@@ -267,10 +408,17 @@ export async function solicitarPastaGeradorBD(
           perm = await (handleSalvo as any).requestPermission({ mode: "readwrite" });
         }
         if (perm === "granted") {
-          return handleSalvo;
+          const okTracker = await verificarPastaAcessivelComTracker(
+            handleSalvo,
+            usuario
+          );
+          if (okTracker) {
+            await salvarHandleIndexedDB(handleSalvo, usuario);
+            return handleSalvo;
+          }
         }
       } catch (err) {
-        console.warn("Handle existente inválido, abrindo seletor:", err);
+        console.warn("Handle existente inválido ou pasta movida, abrindo seletor:", err);
       }
     }
   }
@@ -280,7 +428,8 @@ export async function solicitarPastaGeradorBD(
     startIn: "documents",
   });
 
-  await salvarHandleIndexedDB(pickedHandle);
+  await gravarOuAtualizarTrackerPasta(pickedHandle, usuario);
+  await salvarHandleIndexedDB(pickedHandle, usuario);
   return pickedHandle;
 }
 

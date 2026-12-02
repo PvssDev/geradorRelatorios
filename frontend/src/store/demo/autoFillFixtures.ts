@@ -1,6 +1,29 @@
-import { FiscalizacaoItem, RegistroNcItem } from "../../types/report.types";
+import {
+  FiscalizacaoItem,
+  RegistroNcItem,
+  UploadedPhotoItem,
+} from "../../types/report.types";
 import { getStateKey } from "../domain/reportCodingRules";
 import type { ReportStore } from "../types";
+import demoCapaDataUrl from "../../assets/demo_capa.jpeg?inline";
+
+function criarFotosTesteDaCapa(qtd: number): UploadedPhotoItem[] {
+  const bstr = atob((demoCapaDataUrl.split(",")[1] || "").trim());
+  const bytes = new Uint8Array(bstr.length);
+  for (let i = 0; i < bstr.length; i++) bytes[i] = bstr.charCodeAt(i);
+  const ts = Date.now();
+  return Array.from({ length: qtd }, (_, i) => {
+    const name = `foto_teste_${String(i + 1).padStart(2, "0")}.jpg`;
+    const file = new File([bytes], name, { type: "image/jpeg" });
+    return {
+      id: `demo_photo_${ts}_${i + 1}`,
+      name,
+      file,
+      previewUrl: URL.createObjectURL(file),
+      uploadOrder: i + 1,
+    };
+  });
+}
 
 /**
  * Gera massa de dados de teste/demonstração para a modalidade ativa.
@@ -68,6 +91,8 @@ export function buildAutoFillPatch(state: ReportStore) {
   }
 
   const nextNcs: RegistroNcItem[] = [];
+  let nextPhotos = ws.photos;
+  const nextPhotosByFisc = { ...(ws.photosByFiscalizacao || {}) };
 
   if (isMon && ws.oldPhotosToMatch.length > 0) {
     ws.oldPhotosToMatch.forEach((item, idx) => {
@@ -103,75 +128,117 @@ export function buildAutoFillPatch(state: ReportStore) {
         grupo_relacao: `grp_auto_${idx + 1}`,
       });
     });
-  } else if (ws.photos.length > 0) {
-    ws.photos.forEach((photo, idx) => {
-      const seqStr = String(idx + 1).padStart(3, "0");
-      const codPadrao =
-        tipoRel === "CRA"
-          ? `CRA.ST601.2794-2834/${year}.${seqStr}`
-          : tipoRel === "CRC"
-          ? `CRC.SH015.0646+0648/${year}.${seqStr}`
-          : "=Identificação=";
+  } else {
+    // Garante 5 fotos de teste reutilizando a foto da capa (ou mantém as já enviadas)
+    if (nextPhotos.length < 5) {
+      const geradas = criarFotosTesteDaCapa(5);
+      const existentesNomes = new Set(nextPhotos.map((p) => p.name));
+      const extras = geradas.filter((g) => !existentesNomes.has(g.name));
+      nextPhotos = [...nextPhotos, ...extras].slice(0, Math.max(5, nextPhotos.length));
+      nextPhotosByFisc[idVinculo] = nextPhotos;
+    }
+
+    const fotosParaCenarios = nextPhotos.slice(0, 5);
+    const isSocicam = tipoRel === "SOCICAM";
+    const isCra = tipoRel === "CRA";
+
+    const cenarios: Array<{
+      nc: string;
+      direcao: string;
+      isRelacionado: boolean;
+      grupo: string;
+      seqCod: string;
+      obs: string;
+    }> = [
+      // 1) 1 foto sozinha com NC
+      {
+        nc: isSocicam ? "Extintores vencidos ou ausentes." : "FI",
+        direcao: isCra ? "Direita" : "",
+        isRelacionado: false,
+        grupo: "grp_auto_isolada_1",
+        seqCod: "001",
+        obs: isSocicam
+          ? "Extintores vencidos ou ausentes."
+          : "FI (fissuras)",
+      },
+      // 2) 2 fotos relacionadas com direção igual e mesma NC
+      {
+        nc: isSocicam ? "Corrosão em estruturas metálicas." : "TTC",
+        direcao: isCra ? "Direita" : "",
+        isRelacionado: false,
+        grupo: "grp_auto_rel_igual",
+        seqCod: "002",
+        obs: isSocicam
+          ? "Corrosão em estruturas metálicas."
+          : "TTC (trincas isoladas transversais curtas)",
+      },
+      {
+        nc: isSocicam ? "Corrosão em estruturas metálicas." : "TTC",
+        direcao: isCra ? "Direita" : "",
+        isRelacionado: true,
+        grupo: "grp_auto_rel_igual",
+        seqCod: "002",
+        obs: isSocicam
+          ? "Corrosão em estruturas metálicas."
+          : "TTC (trincas isoladas transversais curtas)",
+      },
+      // 3) 2 fotos relacionadas com direção diferente e NCs diferentes
+      {
+        nc: isSocicam ? "Telha estrutura com trinca ou quebrada." : "P",
+        direcao: isCra ? "Direita" : "",
+        isRelacionado: false,
+        grupo: "grp_auto_rel_dif",
+        seqCod: "003",
+        obs: isSocicam
+          ? "Telha estrutura com trinca ou quebrada."
+          : "P (buracos decorrentes da desagregação do revestimento)",
+      },
+      {
+        nc: isSocicam ? "Hidrantes externos ou internos sem pressão." : "D",
+        direcao: isCra ? "Esquerda" : "",
+        isRelacionado: true,
+        grupo: "grp_auto_rel_dif",
+        seqCod: "004",
+        obs: isSocicam
+          ? "Hidrantes externos ou internos sem pressão."
+          : "D (desgaste acentuado na superfície do revestimento)",
+      },
+    ];
+
+    cenarios.forEach((cen, idx) => {
+      const photo = fotosParaCenarios[idx];
+      const codPadrao = isCra
+        ? `CRA.ST601.2794-2834/${year}.${cen.seqCod}`
+        : tipoRel === "CRC"
+        ? `CRC.SH015.0646+0648/${year}.${cen.seqCod}`
+        : `SOCICAM/${year}.${cen.seqCod}`;
+
       nextNcs.push({
         "ID da Fiscalização": idVinculo,
         "Nº": idx + 1,
         Terminal: terminalNc,
-        Pista: tipoRel === "CRA" ? "Sul" : "",
-        Trecho: tipoRel === "CRA" ? "KM 29,08 - 29,14" : "",
-        "Não Conformidade": tipoRel === "SOCICAM" ? "SINALIZAÇÃO" : "FI",
+        Pista: isCra ? "Sul" : "",
+        Trecho: isCra ? "KM 29,08 - 29,14" : "",
+        "Não Conformidade": cen.nc,
         "Ponto de Atenção": "",
-        Foto: photo.name,
+        Foto: photo?.name || "",
         "Foto Anterior": "",
         "Legenda Anterior": "",
         "Legenda da Foto": isMon ? "=legenda da foto atual=" : undefined,
-        Observações: isMon ? "=CONSTATAÇÃO=" : "=Observações=",
+        Observações: cen.obs,
         Identificação: codPadrao,
-        "Direção (faixa)":
-          tipoRel === "CRA" ? (idx % 2 === 0 ? "Direita" : "Esquerda") : "",
-        "Fundamento da infração": "=Fundamento da infração=",
+        "Direção (faixa)": cen.direcao,
+        "Fundamento da infração": `Enquadramento contratual (${contrato})`,
         Determinação: isMon
-          ? tipoRel === "SOCICAM"
+          ? isSocicam
             ? "=INFORMAÇÃO SOCICAM="
             : `=POSICIONAMENTO ${tipoRel}=`
-          : "=Determinação=",
+          : "Promover o saneamento da irregularidade no prazo regulamentar.",
         Situação: "Pendente",
         "Análise ARPE": isMon ? "=ANÁLISE ARPE=" : "",
-        is_relacionado: false,
-        grupo_relacao: `grp_auto_${idx + 1}`,
+        is_relacionado: cen.isRelacionado,
+        grupo_relacao: cen.grupo,
       });
-    });
-  } else {
-    const codPadrao =
-      tipoRel === "CRA"
-        ? `CRA.ST601.2794-2834/${year}.001`
-        : tipoRel === "CRC"
-        ? `CRC.SH015.0646+0648/${year}.001`
-        : "=Identificação=";
-    nextNcs.push({
-      "ID da Fiscalização": idVinculo,
-      "Nº": 1,
-      Terminal: terminalNc,
-      Pista: tipoRel === "CRA" ? "Sul" : "",
-      Trecho: tipoRel === "CRA" ? "KM 29,08 - 29,14" : "",
-      "Não Conformidade": tipoRel === "SOCICAM" ? "SINALIZAÇÃO" : "FI",
-      "Ponto de Atenção": "",
-      Foto: "",
-      "Foto Anterior": "",
-      "Legenda Anterior": "",
-      "Legenda da Foto": isMon ? "=legenda da foto atual=" : undefined,
-      Observações: isMon ? "=CONSTATAÇÃO=" : "=Observações=",
-      Identificação: codPadrao,
-      "Direção (faixa)": tipoRel === "CRA" ? "Direita" : "",
-      "Fundamento da infração": "=Fundamento da infração=",
-      Determinação: isMon
-        ? tipoRel === "SOCICAM"
-          ? "=INFORMAÇÃO SOCICAM="
-          : `=POSICIONAMENTO ${tipoRel}=`
-        : "=Determinação=",
-      Situação: "Pendente",
-      "Análise ARPE": isMon ? "=ANÁLISE ARPE=" : "",
-      is_relacionado: false,
-      grupo_relacao: "grp_auto_1",
     });
   }
 
@@ -181,6 +248,8 @@ export function buildAutoFillPatch(state: ReportStore) {
       [key]: {
         ...ws,
         fiscalizacoes: nextFisc,
+        photos: nextPhotos,
+        photosByFiscalizacao: nextPhotosByFisc,
         registrosNc: nextNcs,
         relatoriosGerados: [],
       },

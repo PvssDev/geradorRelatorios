@@ -68,6 +68,21 @@ export async function listarVistoriasNuvemApi(): Promise<VistoriaNuvemItem[]> {
   return data.vistorias ?? [];
 }
 
+export async function verificarVersaoVistoriasNuvemApi(): Promise<{
+  total: number;
+  assinatura: string;
+}> {
+  const res = await authFetch(
+    `${SYNC_ENDPOINTS.vistorias}/versao`,
+    { method: "GET" },
+    8_000
+  );
+  return parseJsonOrThrow<{ total: number; assinatura: string }>(
+    res,
+    "Falha ao verificar versão das vistorias na nuvem."
+  );
+}
+
 export async function enviarVistoriaParaNuvemApi(params: {
   id: string;
   idFiscalizacao: string;
