@@ -1,19 +1,22 @@
-import React from "react";
+import React, { useState } from "react";
 import {
   AlertTriangle,
   Camera,
-  Cloud,
+  Check,
   CloudDownload,
   CloudUpload,
+  Copy,
   Eye,
   FileDown,
   FolderOpen,
-  HardDrive,
   Loader2,
+  Lock,
   MapPin,
+  Pencil,
   ShieldAlert,
   Trash2,
   UserCog,
+  X,
 } from "lucide-react";
 import { UserAvatar } from "../auth/UserAvatar";
 import { GENERATOR_CARD_CLS, formatarDataHoraPt } from "../admin/adminFormatters";
@@ -24,6 +27,7 @@ import { VistoriaUnificadaItem } from "./vistoriaTypes";
 interface VistoriaCardProps {
   item: VistoriaUnificadaItem;
   currentUserId?: string;
+  currentUsername?: string;
   currentUserRole?: UserRole;
   busyKey: string | null;
   softShadow?: boolean;
@@ -32,13 +36,21 @@ interface VistoriaCardProps {
   onAbrirNoGerador: (item: VistoriaUnificadaItem) => void;
   onEnviarNuvem: (item: VistoriaUnificadaItem) => void;
   onPuxarParaLocal: (item: VistoriaUnificadaItem) => void;
+  onCopiarParaLocal: (item: VistoriaUnificadaItem) => void;
   onAlterarAutor: (item: VistoriaUnificadaItem) => void;
   onRemover: (item: VistoriaUnificadaItem) => void;
+  onIniciarEdicaoNome?: (item: VistoriaUnificadaItem) => Promise<void> | void;
+  onCancelarEdicaoNome?: (item: VistoriaUnificadaItem) => Promise<void> | void;
+  onSalvarNovoNome?: (
+    item: VistoriaUnificadaItem,
+    novoNome: string
+  ) => Promise<void>;
 }
 
 export const VistoriaCard: React.FC<VistoriaCardProps> = ({
   item,
   currentUserId,
+  currentUsername,
   currentUserRole,
   busyKey,
   softShadow = false,
@@ -47,24 +59,71 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
   onAbrirNoGerador,
   onEnviarNuvem,
   onPuxarParaLocal,
+  onCopiarParaLocal,
   onAlterarAutor,
   onRemover,
+  onIniciarEdicaoNome,
+  onCancelarEdicaoNome,
+  onSalvarNovoNome,
 }) => {
   const theme = getConcessionTheme(item.concessao, item.modalidade);
   const isBusy = busyKey === item.key;
-  const isOwner = Boolean(currentUserId && item.autorId === currentUserId);
+  const isOwner =
+    item.origemTipo === "local"
+      ? !currentUsername ||
+      item.autorUsuario.toLowerCase() === currentUsername.toLowerCase()
+      : Boolean(currentUserId && item.autorId === currentUserId);
   const isAdm = currentUserRole === "adm";
   const isCoord = currentUserRole === "coordenador";
+  const emEdicaoPorOutro =
+    item.origemTipo === "nuvem" &&
+    item.statusHandoff === "em_revisao" &&
+    !isOwner;
   const podePuxarNuvem = item.origemTipo === "nuvem" && (isOwner || isAdm || isCoord);
   const podeRemoverNuvem = item.origemTipo === "nuvem" && (isOwner || isAdm);
 
+  const [editandoNome, setEditandoNome] = useState(false);
+  const [rascunhoNome, setRascunhoNome] = useState(item.idFiscalizacao);
+  const [salvandoNome, setSalvandoNome] = useState(false);
+
+  const iniciarRenomeio = async () => {
+    if (!isOwner || isBusy || editandoNome) return;
+    setRascunhoNome(item.idFiscalizacao);
+    setEditandoNome(true);
+    try {
+      await onIniciarEdicaoNome?.(item);
+    } catch {
+      setEditandoNome(false);
+    }
+  };
+
+  const cancelarRenomeio = async () => {
+    setEditandoNome(false);
+    setRascunhoNome(item.idFiscalizacao);
+    await onCancelarEdicaoNome?.(item);
+  };
+
+  const confirmarRenomeio = async () => {
+    const limpo = rascunhoNome.trim();
+    if (!limpo || limpo === item.idFiscalizacao) {
+      await cancelarRenomeio();
+      return;
+    }
+    setSalvandoNome(true);
+    try {
+      await onSalvarNovoNome?.(item, limpo);
+      setEditandoNome(false);
+    } finally {
+      setSalvandoNome(false);
+    }
+  };
+
   return (
     <article
-      className={`group relative overflow-hidden rounded-3xl ${GENERATOR_CARD_CLS} ${
-        softShadow
+      className={`group relative overflow-hidden rounded-3xl ${GENERATOR_CARD_CLS} ${softShadow
           ? "!shadow-[0_2px_8px_-3px_rgba(7,29,54,0.06)]"
           : "shadow-[0_10px_28px_-10px_rgba(7,29,54,0.14)]"
-      }`}
+        }`}
     >
       {/* Barra lateral temática da concessão/modalidade */}
       <div
@@ -82,26 +141,78 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
                 {item.concessao} · {item.modalidade}
               </span>
 
-              {item.origemTipo === "local" ? (
-                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-ok-soft px-2.5 py-0.5 text-[10px] font-bold text-ok">
-                  <HardDrive className="h-3 w-3" /> Local (geradorBD)
+              {item.origemTipo === "nuvem" && item.statusHandoff === "em_revisao" && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[10px] font-bold text-amber-700">
+                  <Lock className="h-3 w-3" /> Em edição
                 </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 rounded-full border border-sky-300 bg-secondary px-2.5 py-0.5 text-[10px] font-bold text-navy">
-                  <Cloud className="h-3 w-3" /> Nuvem
-                  {item.statusHandoff === "em_revisao"
-                    ? " · Em Revisão"
-                    : item.statusHandoff === "emitida"
-                      ? " · Emitida"
-                      : ""}
+              )}
+              {item.origemTipo === "nuvem" && item.statusHandoff === "emitida" && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-ok-soft px-2.5 py-0.5 text-[10px] font-bold text-ok">
+                  Emitida
                 </span>
               )}
             </div>
 
             <div>
-              <h3 className="truncate text-base font-extrabold text-foreground">
-                {item.idFiscalizacao}
-              </h3>
+              {editandoNome ? (
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    autoFocus
+                    disabled={salvandoNome}
+                    value={rascunhoNome}
+                    onChange={(e) => setRascunhoNome(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        void confirmarRenomeio();
+                      } else if (e.key === "Escape") {
+                        e.preventDefault();
+                        void cancelarRenomeio();
+                      }
+                    }}
+                    className="w-full max-w-xs rounded-lg border border-navy bg-white px-2.5 py-1 text-sm font-extrabold text-foreground outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={salvandoNome}
+                    onClick={() => void confirmarRenomeio()}
+                    title="Salvar nome"
+                    className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-navy text-white hover:bg-navy-2 disabled:opacity-50"
+                  >
+                    {salvandoNome ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Check className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={salvandoNome}
+                    onClick={() => void cancelarRenomeio()}
+                    title="Cancelar"
+                    className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-slate-500 hover:bg-secondary hover:text-navy"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ) : isOwner && onSalvarNovoNome ? (
+                <button
+                  type="button"
+                  onClick={() => void iniciarRenomeio()}
+                  title="Clique para renomear a vistoria"
+                  className="group/title inline-flex max-w-full items-center gap-1.5 text-left"
+                >
+                  <h3 className="truncate text-base font-extrabold text-foreground group-hover/title:text-accent transition-colors">
+                    {item.idFiscalizacao}
+                  </h3>
+                  <Pencil className="h-3.5 w-3.5 shrink-0 text-slate-400 opacity-0 group-hover/title:opacity-100 transition-opacity" />
+                </button>
+              ) : (
+                <h3 className="truncate text-base font-extrabold text-foreground">
+                  {item.idFiscalizacao}
+                </h3>
+              )}
               {item.localOuTrecho && (
                 <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
                   <MapPin className="h-3.5 w-3.5 shrink-0 text-slate-blue" />
@@ -219,14 +330,34 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
             {podePuxarNuvem && (
               <button
                 type="button"
-                disabled={isBusy}
+                disabled={isBusy || emEdicaoPorOutro}
                 onClick={() => onPuxarParaLocal(item)}
+                title={
+                  emEdicaoPorOutro
+                    ? "Em edição pelo proprietário"
+                    : "Puxar para sua pasta local (remove da nuvem)"
+                }
                 className="btn-ghost-navy !py-2 !px-3 !text-xs"
               >
                 <CloudDownload className="h-3.5 w-3.5 text-ok" />
                 <span>Puxar p/ Pasta Local</span>
               </button>
             )}
+
+            <button
+              type="button"
+              disabled={isBusy || emEdicaoPorOutro}
+              onClick={() => onCopiarParaLocal(item)}
+              title={
+                emEdicaoPorOutro
+                  ? "Em edição pelo proprietário"
+                  : "Copiar para sua pasta local como cópia editável"
+              }
+              className="btn-ghost-navy !py-2 !px-3 !text-xs"
+            >
+              <Copy className="h-3.5 w-3.5 text-navy" />
+              <span>Copiar</span>
+            </button>
 
             {item.origemTipo === "nuvem" && isAdm && (
               <button
@@ -245,14 +376,15 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
                 type="button"
                 disabled={isBusy}
                 onClick={() => onRemover(item)}
-                className="btn-danger-tactile !py-2 !px-3 !text-xs"
+                className="p-1.5 text-[#071d36] transition-colors hover:text-red-600 disabled:opacity-40"
                 title={
                   item.origemTipo === "local"
                     ? "Apagar vistoria da pasta local"
                     : "Remover vistoria da nuvem"
                 }
+                aria-label="Apagar vistoria"
               >
-                <Trash2 className="h-3.5 w-3.5" />
+                <Trash2 className="h-4 w-4" />
               </button>
             )}
           </div>

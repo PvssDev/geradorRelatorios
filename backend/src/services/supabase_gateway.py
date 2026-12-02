@@ -499,6 +499,93 @@ class HttpSupabaseGateway:
                 }
         return mapa
 
+    def upsert_push_token(self, user_id: str, expo_push_token: str, plataforma: str = "android") -> None:
+        self._require_configured()
+        res = self._client.post(
+            f"{self.base_url}/rest/v1/push_tokens",
+            headers=self._admin_headers(prefer="resolution=merge-duplicates"),
+            json={
+                "user_id": user_id,
+                "expo_push_token": expo_push_token,
+                "plataforma": plataforma,
+                "atualizado_em": datetime.now(timezone.utc).isoformat(),
+            },
+            timeout=6.0,
+        )
+        if res.status_code not in (200, 201, 204):
+            raise SupabaseGatewayError("Falha ao registrar token de notificação.", 400)
+
+    def list_push_tokens_by_roles(
+        self,
+        roles: Optional[List[str]] = None,
+        exclude_user_id: Optional[str] = None,
+    ) -> List[str]:
+        if not self.is_configured():
+            return []
+        try:
+            tokens_res = self._client.get(
+                f"{self.base_url}/rest/v1/push_tokens",
+                headers=self._admin_headers(),
+                params={"select": "user_id,expo_push_token"},
+                timeout=6.0,
+            )
+            if tokens_res.status_code != 200:
+                return []
+            rows = tokens_res.json()
+            if not rows:
+                return []
+
+            allowed_ids: Optional[set] = None
+            if roles:
+                mapa = self.list_perfis_mapa()
+                allowed_ids = {uid for uid, info in mapa.items() if info.get("role") in roles}
+
+            tokens: List[str] = []
+            for r in rows:
+                uid = str(r.get("user_id") or "")
+                tok = str(r.get("expo_push_token") or "").strip()
+                if not tok.startswith("ExponentPushToken["):
+                    continue
+                if exclude_user_id and uid == str(exclude_user_id):
+                    continue
+                if allowed_ids is not None and uid not in allowed_ids:
+                    continue
+                if tok not in tokens:
+                    tokens.append(tok)
+            return tokens
+        except httpx.HTTPError:
+            return []
+
+    def enviar_expo_push(
+        self,
+        tokens: List[str],
+        titulo: str,
+        corpo: str,
+        dados: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        if not tokens:
+            return
+        mensagens = [
+            {
+                "to": tok,
+                "sound": "default",
+                "title": titulo,
+                "body": corpo,
+                "data": dados or {},
+                "channelId": "arpe_alertas",
+            }
+            for tok in tokens[:100]
+        ]
+        try:
+            self._client.post(
+                "https://exp.host/--/api/v2/push/send",
+                headers={"Content-Type": "application/json", "Accept": "application/json"},
+                json=mensagens,
+                timeout=5.0,
+            )
+        except httpx.HTTPError:
+            pass
+
     def _normalize_storage_url(self, raw_path: str) -> str:
         if raw_path.startswith("http://") or raw_path.startswith("https://"):
             return raw_path
@@ -672,6 +759,26 @@ class HttpSupabaseGateway:
         if res.status_code not in (200, 204):
             raise SupabaseGatewayError("Falha ao remover vistoria da nuvem.", 502)
 
+    def claim_and_delete_vistoria_transito(self, vistoria_id: str) -> Optional[Dict[str, Any]]:
+        """Remove a vistoria atomicamente no PostgreSQL (RETURNING *) para evitar race condition."""
+        self._require_configured()
+        headers = {
+            **self._admin_headers(),
+            "Prefer": "return=representation",
+        }
+        res = self._client.delete(
+            f"{self.base_url}/rest/v1/vistorias_transito",
+            headers=headers,
+            params={"id": f"eq.{vistoria_id}"},
+            timeout=8.0,
+        )
+        if res.status_code not in (200, 204):
+            raise SupabaseGatewayError("Falha ao remover vistoria da nuvem.", 502)
+        if res.status_code == 204 or not res.content:
+            return None
+        rows = res.json()
+        return rows[0] if isinstance(rows, list) and rows else None
+
     def get_vistoria_transito(self, vistoria_id: str) -> Optional[Dict[str, Any]]:
         self._require_configured()
         res = self._client.get(
@@ -727,6 +834,28 @@ class HttpSupabaseGateway:
         )
         if res.status_code not in (200, 204):
             raise SupabaseGatewayError("Falha ao atualizar status da vistoria.", 502)
+
+    def update_vistoria_nome(
+        self,
+        vistoria_id: str,
+        novo_id_fiscalizacao: str,
+        payload_json: Dict[str, Any],
+    ) -> None:
+        self._require_configured()
+        res = self._client.patch(
+            f"{self.base_url}/rest/v1/vistorias_transito",
+            headers=self._admin_headers(),
+            params={"id": f"eq.{vistoria_id}"},
+            json={
+                "id_fiscalizacao": novo_id_fiscalizacao,
+                "payload_json": payload_json,
+                "status_handoff": "aguardando_web",
+                "atualizado_em": datetime.now(timezone.utc).isoformat(),
+            },
+            timeout=8.0,
+        )
+        if res.status_code not in (200, 204):
+            raise SupabaseGatewayError("Falha ao renomear vistoria na nuvem.", 502)
 
     def delete_fotos_temp_by_vistoria(self, vistoria_id: str) -> None:
         self._require_configured()

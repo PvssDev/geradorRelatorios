@@ -17,6 +17,7 @@ interface VistoriasColunaListaProps {
   itens: VistoriaUnificadaItem[];
   modoVisualizacao: VistoriaModoVisualizacao;
   currentUserId?: string;
+  currentUsername?: string;
   currentUserRole?: UserRole;
   busyKey: string | null;
   onGerarRelatorio: (item: VistoriaUnificadaItem) => void;
@@ -24,14 +25,22 @@ interface VistoriasColunaListaProps {
   onAbrirNoGerador: (item: VistoriaUnificadaItem) => void;
   onEnviarNuvem: (item: VistoriaUnificadaItem) => void;
   onPuxarParaLocal: (item: VistoriaUnificadaItem) => void;
+  onCopiarParaLocal: (item: VistoriaUnificadaItem) => void;
   onAlterarAutor: (item: VistoriaUnificadaItem) => void;
   onRemover: (item: VistoriaUnificadaItem) => void;
+  onIniciarEdicaoNome?: (item: VistoriaUnificadaItem) => Promise<void> | void;
+  onCancelarEdicaoNome?: (item: VistoriaUnificadaItem) => Promise<void> | void;
+  onSalvarNovoNome?: (
+    item: VistoriaUnificadaItem,
+    novoNome: string
+  ) => Promise<void>;
 }
 
 export const VistoriasColunaLista: React.FC<VistoriasColunaListaProps> = ({
   itens,
   modoVisualizacao,
   currentUserId,
+  currentUsername,
   currentUserRole,
   busyKey,
   onGerarRelatorio,
@@ -39,8 +48,12 @@ export const VistoriasColunaLista: React.FC<VistoriasColunaListaProps> = ({
   onAbrirNoGerador,
   onEnviarNuvem,
   onPuxarParaLocal,
+  onCopiarParaLocal,
   onAlterarAutor,
   onRemover,
+  onIniciarEdicaoNome,
+  onCancelarEdicaoNome,
+  onSalvarNovoNome,
 }) => {
   const isPerf = isPerformanceModeActive();
   const [fechados, setFechados] = useState<Record<string, boolean>>({});
@@ -65,6 +78,7 @@ export const VistoriasColunaLista: React.FC<VistoriasColunaListaProps> = ({
             key={item.key}
             item={item}
             currentUserId={currentUserId}
+            currentUsername={currentUsername}
             currentUserRole={currentUserRole}
             busyKey={busyKey}
             onGerarRelatorio={onGerarRelatorio}
@@ -72,8 +86,12 @@ export const VistoriasColunaLista: React.FC<VistoriasColunaListaProps> = ({
             onAbrirNoGerador={onAbrirNoGerador}
             onEnviarNuvem={onEnviarNuvem}
             onPuxarParaLocal={onPuxarParaLocal}
+            onCopiarParaLocal={onCopiarParaLocal}
             onAlterarAutor={onAlterarAutor}
             onRemover={onRemover}
+            onIniciarEdicaoNome={onIniciarEdicaoNome}
+            onCancelarEdicaoNome={onCancelarEdicaoNome}
+            onSalvarNovoNome={onSalvarNovoNome}
           />
         ))}
       </>
@@ -164,6 +182,7 @@ export const VistoriasColunaLista: React.FC<VistoriasColunaListaProps> = ({
                                 key={item.key}
                                 item={item}
                                 currentUserId={currentUserId}
+                                currentUsername={currentUsername}
                                 currentUserRole={currentUserRole}
                                 busyKey={busyKey}
                                 softShadow
@@ -172,8 +191,12 @@ export const VistoriasColunaLista: React.FC<VistoriasColunaListaProps> = ({
                                 onAbrirNoGerador={onAbrirNoGerador}
                                 onEnviarNuvem={onEnviarNuvem}
                                 onPuxarParaLocal={onPuxarParaLocal}
+                                onCopiarParaLocal={onCopiarParaLocal}
                                 onAlterarAutor={onAlterarAutor}
                                 onRemover={onRemover}
+                                onIniciarEdicaoNome={onIniciarEdicaoNome}
+                                onCancelarEdicaoNome={onCancelarEdicaoNome}
+                                onSalvarNovoNome={onSalvarNovoNome}
                               />
                             ))}
                           </div>

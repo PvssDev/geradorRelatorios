@@ -19,15 +19,22 @@ import {
   carregarVistoriaLocalCompleta,
   listarVistoriasLocaisUsuario,
   removerVistoriaLocalUsuario,
+  renomearVistoriaLocalUsuario,
+  resolverNomeUnicoLocal,
   salvarVistoriaLocalUsuario,
   VistoriaLocalCompleta,
 } from "../../services/vistoriasLocalStorage";
+import { AuthApiError } from "../../services/authApi";
 import {
+  bloquearEdicaoVistoriaNuvemApi,
+  desbloquearEdicaoVistoriaNuvemApi,
   enviarVistoriaParaNuvemApi,
   listarVistoriasNuvemApi,
+  obterVistoriaNuvemSomenteLeituraApi,
   puxarVistoriaDaNuvemApi,
   reatribuirAutorVistoriaApi,
   removerVistoriaNuvemApi,
+  renomearVistoriaNuvemApi,
 } from "../../services/vistoriasCloudApi";
 import { useAuthStore } from "../../store/useAuthStore";
 import { useReportStore } from "../../store/useReportStore";
@@ -226,11 +233,21 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
       });
     }
 
-    const puxada = await puxarVistoriaDaNuvemApi(item.id);
+    const nuvemDados = await obterVistoriaNuvemSomenteLeituraApi(item.id);
     return {
-      cabecalho: puxada.cabecalho,
-      snapshot: puxada.snapshot,
+      cabecalho: nuvemDados.cabecalho,
+      snapshot: nuvemDados.snapshot,
     };
+  };
+
+  const limparSeRemovidaDaNuvem = (item: VistoriaUnificadaItem, err: unknown) => {
+    if (
+      item.origemTipo === "nuvem" &&
+      err instanceof AuthApiError &&
+      err.status === 404
+    ) {
+      setNuvem((prev) => prev.filter((v) => v.id !== item.id));
+    }
   };
 
   const handleGerarRelatorio = async (item: VistoriaUnificadaItem) => {
@@ -270,6 +287,7 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
         `Relatório de ${item.idFiscalizacao} gerado e baixado (${res.relatorios.length} arquivo)!`
       );
     } catch (err) {
+      limparSeRemovidaDaNuvem(item, err);
       toast.error(
         err instanceof Error ? err.message : "Falha ao gerar relatório."
       );
@@ -319,7 +337,24 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
         cabecalho: dados.cabecalho,
         snapshot: dados.snapshot,
       });
-      toast.success(`Vistoria ${item.idFiscalizacao} enviada para a nuvem!`);
+      if (item.origemTipo === "local" && perfil?.usuario && item.pastaId) {
+        try {
+          const handle = await solicitarPastaGeradorBD(false);
+          await removerVistoriaLocalUsuario({
+            dirHandle: handle,
+            usuario: perfil.usuario,
+            tipo: item.concessao,
+            categoria: item.modalidade,
+            pastaId: item.pastaId,
+          });
+          setLocais((prev) => prev.filter((l) => l.key !== item.key));
+        } catch {
+          // remoção local opcional caso o usuário não autorize novamente
+        }
+      }
+      toast.success(
+        `Vistoria ${item.idFiscalizacao} enviada para a nuvem e removida do armazenamento local!`
+      );
       await carregarTudo(true);
     } catch (err) {
       toast.error(
@@ -327,6 +362,137 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
       );
     } finally {
       setBusyKey(null);
+    }
+  };
+
+  const handleCopiarParaLocal = async (item: VistoriaUnificadaItem) => {
+    if (!perfil?.usuario) return;
+    setBusyKey(item.key);
+    try {
+      const handle = await solicitarPastaGeradorBD(false);
+      setPastaLocalStatus(true, handle.name);
+
+      const dados =
+        item.origemTipo === "nuvem"
+          ? await obterVistoriaNuvemSomenteLeituraApi(item.id, true)
+          : await obterDadosCompletosVistoria(item);
+
+      const novoNome = resolverNomeUnicoLocal(
+        item.idFiscalizacao,
+        locais.map((l) => l.idFiscalizacao)
+      );
+      const novoCabecalho = {
+        ...dados.cabecalho,
+        "ID da Fiscalização": novoNome,
+        "Responsável Técnico": perfil.nome_completo || perfil.usuario,
+      };
+      const novosRegistros = dados.snapshot.registrosNc.map((r) => ({
+        ...r,
+        "ID da Fiscalização": novoNome,
+      }));
+
+      await salvarVistoriaLocalUsuario({
+        dirHandle: handle,
+        usuario: perfil.usuario,
+        autorNome: perfil.nome_completo,
+        tipo: item.concessao,
+        categoria: item.modalidade,
+        cabecalho: novoCabecalho,
+        snapshot: { ...dados.snapshot, registrosNc: novosRegistros },
+        origem: "local",
+      });
+      toast.success(
+        `Cópia "${novoNome}" salva na sua pasta local (${handle.name})!`
+      );
+      await carregarLocais(true);
+    } catch (err) {
+      limparSeRemovidaDaNuvem(item, err);
+      if (err instanceof Error && err.name !== "AbortError") {
+        toast.error(err.message);
+      }
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleIniciarEdicaoNome = async (item: VistoriaUnificadaItem) => {
+    if (item.origemTipo !== "nuvem") return;
+    try {
+      await bloquearEdicaoVistoriaNuvemApi(item.id);
+      setNuvem((prev) =>
+        prev.map((v) =>
+          v.id === item.id ? { ...v, statusHandoff: "em_revisao" } : v
+        )
+      );
+    } catch (err) {
+      limparSeRemovidaDaNuvem(item, err);
+      toast.error(
+        err instanceof Error ? err.message : "Não foi possível entrar em modo edição."
+      );
+      throw err;
+    }
+  };
+
+  const handleCancelarEdicaoNome = async (item: VistoriaUnificadaItem) => {
+    if (item.origemTipo !== "nuvem") return;
+    try {
+      await desbloquearEdicaoVistoriaNuvemApi(item.id);
+      setNuvem((prev) =>
+        prev.map((v) =>
+          v.id === item.id ? { ...v, statusHandoff: "aguardando_web" } : v
+        )
+      );
+    } catch {
+      // ignora erro ao cancelar
+    }
+  };
+
+  const handleSalvarNovoNome = async (
+    item: VistoriaUnificadaItem,
+    novoNome: string
+  ) => {
+    try {
+      if (item.origemTipo === "local") {
+        if (!perfil?.usuario || !item.pastaId) return;
+        const handle = await solicitarPastaGeradorBD(false);
+        const metaAtualizada = await renomearVistoriaLocalUsuario({
+          dirHandle: handle,
+          usuario: perfil.usuario,
+          autorNome: perfil.nome_completo,
+          tipo: item.concessao,
+          categoria: item.modalidade,
+          pastaId: item.pastaId,
+          novoNome,
+        });
+        setLocais((prev) =>
+          prev.map((l) =>
+            l.key === item.key
+              ? { ...l, idFiscalizacao: metaAtualizada.idFiscalizacao }
+              : l
+          )
+        );
+        toast.success(`Vistoria renomeada para "${metaAtualizada.idFiscalizacao}".`);
+      } else {
+        const res = await renomearVistoriaNuvemApi(item.id, novoNome);
+        setNuvem((prev) =>
+          prev.map((v) =>
+            v.id === item.id
+              ? {
+                ...v,
+                idFiscalizacao: res.id_fiscalizacao,
+                statusHandoff: "aguardando_web",
+              }
+              : v
+          )
+        );
+        toast.success(`Vistoria renomeada para "${res.id_fiscalizacao}".`);
+      }
+    } catch (err) {
+      limparSeRemovidaDaNuvem(item, err);
+      toast.error(
+        err instanceof Error ? err.message : "Falha ao renomear vistoria."
+      );
+      throw err;
     }
   };
 
@@ -348,11 +514,13 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
         origem: "nuvem_puxada",
         vistoriaIdExterno: item.id,
       });
+      setNuvem((prev) => prev.filter((v) => v.id !== item.id));
       toast.success(
-        `Vistoria ${item.idFiscalizacao} salva na sua pasta local (${handle.name})!`
+        `Vistoria ${item.idFiscalizacao} salva na sua pasta local (${handle.name}) e removida da nuvem!`
       );
       await carregarTudo(true);
     } catch (err) {
+      limparSeRemovidaDaNuvem(item, err);
       if (err instanceof Error && err.name !== "AbortError") {
         toast.error(err.message);
       }
@@ -377,10 +545,12 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
         toast.success(`Vistoria local ${item.idFiscalizacao} removida.`);
       } else {
         await removerVistoriaNuvemApi(item.id);
+        setNuvem((prev) => prev.filter((v) => v.id !== item.id));
         toast.success(`Vistoria ${item.idFiscalizacao} removida da nuvem.`);
       }
       await carregarTudo(true);
     } catch (err) {
+      limparSeRemovidaDaNuvem(item, err);
       toast.error(err instanceof Error ? err.message : "Falha ao remover vistoria.");
     } finally {
       setBusyKey(null);
@@ -556,6 +726,7 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
                   itens={locaisFiltrados}
                   modoVisualizacao={modoVisualizacao}
                   currentUserId={perfil?.id}
+                  currentUsername={perfil?.usuario}
                   currentUserRole={perfil?.role}
                   busyKey={busyKey}
                   onGerarRelatorio={(v) => void handleGerarRelatorio(v)}
@@ -563,8 +734,12 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
                   onAbrirNoGerador={(v) => void handleAbrirNoGerador(v)}
                   onEnviarNuvem={(v) => void handleEnviarParaNuvem(v)}
                   onPuxarParaLocal={(v) => void handlePuxarParaLocal(v)}
+                  onCopiarParaLocal={(v) => void handleCopiarParaLocal(v)}
                   onAlterarAutor={(v) => setReatribuirTarget(v)}
                   onRemover={(v) => void handleRemover(v)}
+                  onIniciarEdicaoNome={handleIniciarEdicaoNome}
+                  onCancelarEdicaoNome={handleCancelarEdicaoNome}
+                  onSalvarNovoNome={handleSalvarNovoNome}
                 />
 
                 {locaisFiltrados.length === 0 && (
@@ -660,6 +835,7 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
                   itens={nuvemFiltrados}
                   modoVisualizacao={modoVisualizacao}
                   currentUserId={perfil?.id}
+                  currentUsername={perfil?.usuario}
                   currentUserRole={perfil?.role}
                   busyKey={busyKey}
                   onGerarRelatorio={(v) => void handleGerarRelatorio(v)}
@@ -667,8 +843,12 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
                   onAbrirNoGerador={(v) => void handleAbrirNoGerador(v)}
                   onEnviarNuvem={(v) => void handleEnviarParaNuvem(v)}
                   onPuxarParaLocal={(v) => void handlePuxarParaLocal(v)}
+                  onCopiarParaLocal={(v) => void handleCopiarParaLocal(v)}
                   onAlterarAutor={(v) => setReatribuirTarget(v)}
                   onRemover={(v) => void handleRemover(v)}
+                  onIniciarEdicaoNome={handleIniciarEdicaoNome}
+                  onCancelarEdicaoNome={handleCancelarEdicaoNome}
+                  onSalvarNovoNome={handleSalvarNovoNome}
                 />
 
                 {nuvemFiltrados.length === 0 && (

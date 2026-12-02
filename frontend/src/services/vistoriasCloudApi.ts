@@ -173,22 +173,14 @@ export async function enviarVistoriaParaNuvemApi(params: {
   }>(syncRes, "Falha ao registrar vistoria na nuvem.");
 }
 
-export async function puxarVistoriaDaNuvemApi(vistoriaId: string): Promise<{
+async function hidratarVistoriaNuvem(
+  v: VistoriaNuvemItem,
+  fotosList: FotoNuvemDownloadItem[]
+): Promise<{
   vistoria: VistoriaNuvemItem;
   cabecalho: FiscalizacaoItem;
   snapshot: InspectionSessionSnapshot;
 }> {
-  const res = await authFetch(
-    `${SYNC_ENDPOINTS.vistorias}/${encodeURIComponent(vistoriaId)}/puxar`,
-    { method: "POST" },
-    15_000
-  );
-  const data = await parseJsonOrThrow<{
-    vistoria: VistoriaNuvemItem;
-    fotos: FotoNuvemDownloadItem[];
-  }>(res, "Não foi possível puxar a vistoria da nuvem.");
-
-  const v = data.vistoria;
   const payload = v.payload_json || {};
 
   const cabecalho: FiscalizacaoItem =
@@ -209,26 +201,26 @@ export async function puxarVistoriaDaNuvemApi(vistoriaId: string): Promise<{
     ? payload.registros_nc
     : Array.isArray(payload.ocorrencias)
       ? payload.ocorrencias.map((oc, idx) => ({
-          "ID da Fiscalização": cabecalho["ID da Fiscalização"] || v.id_fiscalizacao,
-          "Nº": String(oc.numero ?? idx + 1),
-          "Não Conformidade": String(oc.nao_conformidade || ""),
-          "Ponto de Atenção": String(oc.ponto_atencao || ""),
-          Observações: String(oc.observacoes || ""),
-          Trecho: String(oc.trecho || ""),
-          "Sub-Trecho": String(oc.subtrecho || ""),
-          "Estaca/KM": String(oc.estaca_km || ""),
-          Pista: String(oc.pista || ""),
-          Faixa: String(oc.faixa || ""),
-          Foto: String(oc.foto_nome || ""),
-          Situação: String(oc.situacao || ""),
-          "Prazo (dias)": String(oc.prazo_dias || ""),
-          Origem: String(oc.origem || "Campo Mobile"),
-        }))
+        "ID da Fiscalização": cabecalho["ID da Fiscalização"] || v.id_fiscalizacao,
+        "Nº": String(oc.numero ?? idx + 1),
+        "Não Conformidade": String(oc.nao_conformidade || ""),
+        "Ponto de Atenção": String(oc.ponto_atencao || ""),
+        Observações: String(oc.observacoes || ""),
+        Trecho: String(oc.trecho || ""),
+        "Sub-Trecho": String(oc.subtrecho || ""),
+        "Estaca/KM": String(oc.estaca_km || ""),
+        Pista: String(oc.pista || ""),
+        Faixa: String(oc.faixa || ""),
+        Foto: String(oc.foto_nome || ""),
+        Situação: String(oc.situacao || ""),
+        "Prazo (dias)": String(oc.prazo_dias || ""),
+        Origem: String(oc.origem || "Campo Mobile"),
+      }))
       : [];
 
   const photos: UploadedPhotoItem[] = [];
-  for (let i = 0; i < (data.fotos || []).length; i++) {
-    const f = data.fotos[i];
+  for (let i = 0; i < fotosList.length; i++) {
+    const f = fotosList[i];
     if (!f.download_url) continue;
     try {
       const imgRes = await fetch(f.download_url);
@@ -267,6 +259,57 @@ export async function puxarVistoriaDaNuvemApi(vistoriaId: string): Promise<{
   return { vistoria: v, cabecalho, snapshot };
 }
 
+export async function obterVistoriaNuvemSomenteLeituraApi(
+  vistoriaId: string,
+  paraCopia = false
+): Promise<{
+  vistoria: VistoriaNuvemItem;
+  cabecalho: FiscalizacaoItem;
+  snapshot: InspectionSessionSnapshot;
+}> {
+  const encodedId = encodeURIComponent(vistoriaId);
+  const qs = paraCopia ? "?para_copia=true" : "";
+  const res = await authFetch(
+    `${SYNC_ENDPOINTS.vistorias}/${encodedId}${qs}`,
+    { method: "GET" },
+    15_000
+  );
+  const data = await parseJsonOrThrow<{ vistoria: VistoriaNuvemItem }>(
+    res,
+    "Vistoria não encontrada ou indisponível na nuvem."
+  );
+
+  const fotosRes = await authFetch(
+    `${SYNC_ENDPOINTS.vistorias}/${encodedId}/fotos-urls${qs}`,
+    { method: "GET" },
+    15_000
+  );
+  const fotosData = await parseJsonOrThrow<{ fotos?: FotoNuvemDownloadItem[] }>(
+    fotosRes,
+    "Não foi possível obter as fotos da vistoria na nuvem."
+  );
+
+  return hidratarVistoriaNuvem(data.vistoria, fotosData.fotos || []);
+}
+
+export async function puxarVistoriaDaNuvemApi(vistoriaId: string): Promise<{
+  vistoria: VistoriaNuvemItem;
+  cabecalho: FiscalizacaoItem;
+  snapshot: InspectionSessionSnapshot;
+}> {
+  const res = await authFetch(
+    `${SYNC_ENDPOINTS.vistorias}/${encodeURIComponent(vistoriaId)}/puxar`,
+    { method: "POST" },
+    15_000
+  );
+  const data = await parseJsonOrThrow<{
+    vistoria: VistoriaNuvemItem;
+    fotos: FotoNuvemDownloadItem[];
+  }>(res, "Não foi possível puxar a vistoria da nuvem.");
+
+  return hidratarVistoriaNuvem(data.vistoria, data.fotos || []);
+}
+
 export async function reatribuirAutorVistoriaApi(
   vistoriaId: string,
   novoAutorId: string
@@ -292,5 +335,48 @@ export async function removerVistoriaNuvemApi(vistoriaId: string): Promise<void>
   await parseJsonOrThrow<{ ok: boolean }>(
     res,
     "Não foi possível remover a vistoria da nuvem."
+  );
+}
+
+export async function bloquearEdicaoVistoriaNuvemApi(
+  vistoriaId: string
+): Promise<void> {
+  const res = await authFetch(
+    `${SYNC_ENDPOINTS.vistorias}/${encodeURIComponent(vistoriaId)}/lock`,
+    { method: "POST" }
+  );
+  await parseJsonOrThrow<{ ok: boolean }>(
+    res,
+    "Não foi possível bloquear a vistoria para edição."
+  );
+}
+
+export async function desbloquearEdicaoVistoriaNuvemApi(
+  vistoriaId: string
+): Promise<void> {
+  const res = await authFetch(
+    `${SYNC_ENDPOINTS.vistorias}/${encodeURIComponent(vistoriaId)}/unlock`,
+    { method: "POST" }
+  );
+  await parseJsonOrThrow<{ ok: boolean }>(
+    res,
+    "Não foi possível desbloquear a vistoria."
+  );
+}
+
+export async function renomearVistoriaNuvemApi(
+  vistoriaId: string,
+  novoNome: string
+): Promise<{ id_fiscalizacao: string }> {
+  const res = await authFetch(
+    `${SYNC_ENDPOINTS.vistorias}/${encodeURIComponent(vistoriaId)}/renomear`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ novo_id_fiscalizacao: novoNome }),
+    }
+  );
+  return parseJsonOrThrow<{ id_fiscalizacao: string }>(
+    res,
+    "Não foi possível renomear a vistoria na nuvem."
   );
 }
