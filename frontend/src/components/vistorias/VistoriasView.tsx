@@ -22,9 +22,11 @@ import {
   salvarVistoriaLocalUsuario,
   VistoriaLocalCompleta,
 } from "../../services/vistoriasLocalStorage";
+import { AuthApiError } from "../../services/authApi";
 import {
   enviarVistoriaParaNuvemApi,
   listarVistoriasNuvemApi,
+  obterVistoriaNuvemSomenteLeituraApi,
   puxarVistoriaDaNuvemApi,
   reatribuirAutorVistoriaApi,
   removerVistoriaNuvemApi,
@@ -226,11 +228,21 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
       });
     }
 
-    const puxada = await puxarVistoriaDaNuvemApi(item.id);
+    const nuvemDados = await obterVistoriaNuvemSomenteLeituraApi(item.id);
     return {
-      cabecalho: puxada.cabecalho,
-      snapshot: puxada.snapshot,
+      cabecalho: nuvemDados.cabecalho,
+      snapshot: nuvemDados.snapshot,
     };
+  };
+
+  const limparSeRemovidaDaNuvem = (item: VistoriaUnificadaItem, err: unknown) => {
+    if (
+      item.origemTipo === "nuvem" &&
+      err instanceof AuthApiError &&
+      err.status === 404
+    ) {
+      setNuvem((prev) => prev.filter((v) => v.id !== item.id));
+    }
   };
 
   const handleGerarRelatorio = async (item: VistoriaUnificadaItem) => {
@@ -270,6 +282,7 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
         `Relatório de ${item.idFiscalizacao} gerado e baixado (${res.relatorios.length} arquivo)!`
       );
     } catch (err) {
+      limparSeRemovidaDaNuvem(item, err);
       toast.error(
         err instanceof Error ? err.message : "Falha ao gerar relatório."
       );
@@ -348,11 +361,13 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
         origem: "nuvem_puxada",
         vistoriaIdExterno: item.id,
       });
+      setNuvem((prev) => prev.filter((v) => v.id !== item.id));
       toast.success(
-        `Vistoria ${item.idFiscalizacao} salva na sua pasta local (${handle.name})!`
+        `Vistoria ${item.idFiscalizacao} salva na sua pasta local (${handle.name}) e removida da nuvem!`
       );
       await carregarTudo(true);
     } catch (err) {
+      limparSeRemovidaDaNuvem(item, err);
       if (err instanceof Error && err.name !== "AbortError") {
         toast.error(err.message);
       }
@@ -377,10 +392,12 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
         toast.success(`Vistoria local ${item.idFiscalizacao} removida.`);
       } else {
         await removerVistoriaNuvemApi(item.id);
+        setNuvem((prev) => prev.filter((v) => v.id !== item.id));
         toast.success(`Vistoria ${item.idFiscalizacao} removida da nuvem.`);
       }
       await carregarTudo(true);
     } catch (err) {
+      limparSeRemovidaDaNuvem(item, err);
       toast.error(err instanceof Error ? err.message : "Falha ao remover vistoria.");
     } finally {
       setBusyKey(null);

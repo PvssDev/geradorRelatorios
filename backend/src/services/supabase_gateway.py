@@ -672,6 +672,26 @@ class HttpSupabaseGateway:
         if res.status_code not in (200, 204):
             raise SupabaseGatewayError("Falha ao remover vistoria da nuvem.", 502)
 
+    def claim_and_delete_vistoria_transito(self, vistoria_id: str) -> Optional[Dict[str, Any]]:
+        """Remove a vistoria atomicamente no PostgreSQL (RETURNING *) para evitar race condition."""
+        self._require_configured()
+        headers = {
+            **self._admin_headers(),
+            "Prefer": "return=representation",
+        }
+        res = self._client.delete(
+            f"{self.base_url}/rest/v1/vistorias_transito",
+            headers=headers,
+            params={"id": f"eq.{vistoria_id}"},
+            timeout=8.0,
+        )
+        if res.status_code not in (200, 204):
+            raise SupabaseGatewayError("Falha ao remover vistoria da nuvem.", 502)
+        if res.status_code == 204 or not res.content:
+            return None
+        rows = res.json()
+        return rows[0] if isinstance(rows, list) and rows else None
+
     def get_vistoria_transito(self, vistoria_id: str) -> Optional[Dict[str, Any]]:
         self._require_configured()
         res = self._client.get(

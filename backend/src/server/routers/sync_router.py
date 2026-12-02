@@ -294,7 +294,10 @@ def remover_vistoria_sincronizada(
     try:
         vistoria = gateway.get_vistoria_transito(vistoria_id)
         if not vistoria:
-            return {"ok": True, "removida": False}
+            raise HTTPException(
+                status_code=404,
+                detail="Vistoria não encontrada ou já removida/puxada da nuvem.",
+            )
         is_adm = caller["role"] == "adm"
         is_owner = str(vistoria.get("autor_id")) == str(caller["id"])
         if not is_adm and not is_owner:
@@ -302,10 +305,17 @@ def remover_vistoria_sincronizada(
 
         fotos = gateway.list_fotos_temp_by_vistoria(vistoria_id)
         storage_keys = [str(f.get("storage_key", "")) for f in fotos if f.get("storage_key")]
+
+        deleted = gateway.claim_and_delete_vistoria_transito(vistoria_id)
+        if not deleted:
+            raise HTTPException(
+                status_code=404,
+                detail="Vistoria já foi puxada ou removida da nuvem por outro usuário.",
+            )
+
         if storage_keys:
             gateway.delete_storage_objects(storage_keys)
 
-        gateway.delete_vistoria_transito(vistoria_id)
         gateway.insert_audit_log(
             ator_id=str(caller["id"]),
             acao="VISTORIA_REMOVIDA_NUVEM",
@@ -341,10 +351,6 @@ def puxar_vistoria_da_nuvem(
         if not pode_puxar:
             raise HTTPException(status_code=403, detail="Sem permissão para puxar esta vistoria.")
 
-        if not is_owner:
-            gateway.update_vistoria_autor(vistoria_id, str(caller["id"]))
-            vistoria["autor_id"] = str(caller["id"])
-
         fotos = gateway.list_fotos_temp_by_vistoria(vistoria_id)
         fotos_urls = [
             {
@@ -359,12 +365,21 @@ def puxar_vistoria_da_nuvem(
             }
             for f in fotos
         ]
+
+        # Remove atomicamente da nuvem para impedir que outro usuário puxe, altere ou baixe (race condition)
+        deleted = gateway.claim_and_delete_vistoria_transito(vistoria_id)
+        if not deleted:
+            raise HTTPException(
+                status_code=404,
+                detail="Vistoria já foi puxada ou removida da nuvem por outro usuário.",
+            )
+
         gateway.insert_audit_log(
             ator_id=str(caller["id"]),
             acao="VISTORIA_PUXADA_NUVEM",
             alvo=vistoria_id,
             ip=_client_ip(request),
-            detalhes={"autor_anterior_role": autor_role},
+            detalhes={"autor_anterior_role": autor_role, "removida_da_nuvem": True},
         )
         return {"vistoria": vistoria, "fotos": fotos_urls}
     except SupabaseGatewayError as exc:

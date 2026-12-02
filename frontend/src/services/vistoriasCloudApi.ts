@@ -173,22 +173,14 @@ export async function enviarVistoriaParaNuvemApi(params: {
   }>(syncRes, "Falha ao registrar vistoria na nuvem.");
 }
 
-export async function puxarVistoriaDaNuvemApi(vistoriaId: string): Promise<{
+async function hidratarVistoriaNuvem(
+  v: VistoriaNuvemItem,
+  fotosList: FotoNuvemDownloadItem[]
+): Promise<{
   vistoria: VistoriaNuvemItem;
   cabecalho: FiscalizacaoItem;
   snapshot: InspectionSessionSnapshot;
 }> {
-  const res = await authFetch(
-    `${SYNC_ENDPOINTS.vistorias}/${encodeURIComponent(vistoriaId)}/puxar`,
-    { method: "POST" },
-    15_000
-  );
-  const data = await parseJsonOrThrow<{
-    vistoria: VistoriaNuvemItem;
-    fotos: FotoNuvemDownloadItem[];
-  }>(res, "Não foi possível puxar a vistoria da nuvem.");
-
-  const v = data.vistoria;
   const payload = v.payload_json || {};
 
   const cabecalho: FiscalizacaoItem =
@@ -227,8 +219,8 @@ export async function puxarVistoriaDaNuvemApi(vistoriaId: string): Promise<{
       : [];
 
   const photos: UploadedPhotoItem[] = [];
-  for (let i = 0; i < (data.fotos || []).length; i++) {
-    const f = data.fotos[i];
+  for (let i = 0; i < fotosList.length; i++) {
+    const f = fotosList[i];
     if (!f.download_url) continue;
     try {
       const imgRes = await fetch(f.download_url);
@@ -265,6 +257,55 @@ export async function puxarVistoriaDaNuvemApi(vistoriaId: string): Promise<{
   };
 
   return { vistoria: v, cabecalho, snapshot };
+}
+
+export async function obterVistoriaNuvemSomenteLeituraApi(
+  vistoriaId: string
+): Promise<{
+  vistoria: VistoriaNuvemItem;
+  cabecalho: FiscalizacaoItem;
+  snapshot: InspectionSessionSnapshot;
+}> {
+  const encodedId = encodeURIComponent(vistoriaId);
+  const res = await authFetch(
+    `${SYNC_ENDPOINTS.vistorias}/${encodedId}`,
+    { method: "GET" },
+    15_000
+  );
+  const data = await parseJsonOrThrow<{ vistoria: VistoriaNuvemItem }>(
+    res,
+    "Vistoria não encontrada ou já removida da nuvem."
+  );
+
+  const fotosRes = await authFetch(
+    `${SYNC_ENDPOINTS.vistorias}/${encodedId}/fotos-urls`,
+    { method: "GET" },
+    15_000
+  );
+  const fotosData = await parseJsonOrThrow<{ fotos?: FotoNuvemDownloadItem[] }>(
+    fotosRes,
+    "Não foi possível obter as fotos da vistoria na nuvem."
+  );
+
+  return hidratarVistoriaNuvem(data.vistoria, fotosData.fotos || []);
+}
+
+export async function puxarVistoriaDaNuvemApi(vistoriaId: string): Promise<{
+  vistoria: VistoriaNuvemItem;
+  cabecalho: FiscalizacaoItem;
+  snapshot: InspectionSessionSnapshot;
+}> {
+  const res = await authFetch(
+    `${SYNC_ENDPOINTS.vistorias}/${encodeURIComponent(vistoriaId)}/puxar`,
+    { method: "POST" },
+    15_000
+  );
+  const data = await parseJsonOrThrow<{
+    vistoria: VistoriaNuvemItem;
+    fotos: FotoNuvemDownloadItem[];
+  }>(res, "Não foi possível puxar a vistoria da nuvem.");
+
+  return hidratarVistoriaNuvem(data.vistoria, data.fotos || []);
 }
 
 export async function reatribuirAutorVistoriaApi(
