@@ -1,6 +1,9 @@
 import {
   FiscalizacaoItem,
+  MonitoramentoAnteriorItem,
+  MonitoramentoAnteriorMeta,
   RegistroNcItem,
+  SituacaoNC,
   UploadedPhotoItem,
 } from "../../types/report.types";
 import { getStateKey } from "../domain/reportCodingRules";
@@ -93,37 +96,136 @@ export function buildAutoFillPatch(state: ReportStore) {
   const nextNcs: RegistroNcItem[] = [];
   let nextPhotos = ws.photos;
   const nextPhotosByFisc = { ...(ws.photosByFiscalizacao || {}) };
+  let nextOldPhotos = ws.oldPhotosToMatch;
+  let nextDocAnteriorFile = ws.documentoAnteriorFile;
+  let nextDocAnteriorMeta = ws.documentoAnteriorMeta;
 
-  if (isMon && ws.oldPhotosToMatch.length > 0) {
-    ws.oldPhotosToMatch.forEach((item, idx) => {
-      const fotoNova =
-        ws.photos.length > 0 ? ws.photos[idx % ws.photos.length].name : "";
-      const posLabel =
-        tipoRel === "SOCICAM"
-          ? "=INFORMAÇÃO SOCICAM="
-          : tipoRel === "CRA"
-          ? "=POSICIONAMENTO CRA="
-          : "=POSICIONAMENTO CRC=";
+  if (isMon) {
+    // Garante 3 fotos repetidas da capa para as 3 comparações de Monitoramento
+    if (nextPhotos.length < 3) {
+      const geradas = criarFotosTesteDaCapa(3);
+      const existentesNomes = new Set(nextPhotos.map((p) => p.name));
+      const extras = geradas.filter((g) => !existentesNomes.has(g.name));
+      nextPhotos = [...nextPhotos, ...extras].slice(0, Math.max(3, nextPhotos.length));
+      nextPhotosByFisc[idVinculo] = nextPhotos;
+    }
+
+    // Se não houver documento anterior carregado, cria 1 monitoramento fake com 3 comparações
+    if (nextOldPhotos.length === 0) {
+      const anoAnt = year - 1;
+      const prefixCod =
+        tipoRel === "CRA"
+          ? `CRA.ST601.2794-2834/${anoAnt}`
+          : tipoRel === "CRC"
+          ? `CRC.SH015.0646+0648/${anoAnt}`
+          : `SOCICAM/${anoAnt}`;
+
+      const itensFake: MonitoramentoAnteriorItem[] = [
+        {
+          id_nc: `${prefixCod}.001`,
+          pista: tipoRel === "SOCICAM" ? "" : "Sul",
+          trecho: tipoRel === "SOCICAM" ? "" : "KM 29,08",
+          constatacao:
+            tipoRel === "SOCICAM"
+              ? "Extintores vencidos ou ausentes."
+              : "Fissuras e trincas no revestimento asfáltico.",
+          old_photo_path: demoCapaDataUrl,
+          old_photo_b64: demoCapaDataUrl,
+          old_legend: "Registro anterior 01 (teste)",
+          display_label: `${prefixCod}.001 - Registro anterior 01`,
+        },
+        {
+          id_nc: `${prefixCod}.002`,
+          pista: tipoRel === "SOCICAM" ? "" : "Norte",
+          trecho: tipoRel === "SOCICAM" ? "" : "KM 31,40",
+          constatacao:
+            tipoRel === "SOCICAM"
+              ? "Corrosão em estruturas metálicas."
+              : "Desgaste acentuado na sinalização horizontal.",
+          old_photo_path: demoCapaDataUrl,
+          old_photo_b64: demoCapaDataUrl,
+          old_legend: "Registro anterior 02 (teste)",
+          display_label: `${prefixCod}.002 - Registro anterior 02`,
+        },
+        {
+          id_nc: `${prefixCod}.003`,
+          pista: tipoRel === "SOCICAM" ? "" : "Sul",
+          trecho: tipoRel === "SOCICAM" ? "" : "KM 34,12",
+          constatacao:
+            tipoRel === "SOCICAM"
+              ? "Telha estrutura com trinca ou quebrada."
+              : "Buracos decorrentes da desagregação do pavimento.",
+          old_photo_path: demoCapaDataUrl,
+          old_photo_b64: demoCapaDataUrl,
+          old_legend: "Registro anterior 03 (teste)",
+          display_label: `${prefixCod}.003 - Registro anterior 03`,
+        },
+      ];
+      nextOldPhotos = itensFake;
+    }
+
+    if (!nextDocAnteriorFile) {
+      nextDocAnteriorFile = new File(
+        ["Relatório Anterior Demo ARPE"],
+        `relatorio_anterior_${tipoRel.toLowerCase()}_demo.docx`,
+        {
+          type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        }
+      );
+    }
+
+    if (!nextDocAnteriorMeta) {
+      const metaFake: MonitoramentoAnteriorMeta = {
+        processo_sei: `00001-000123/${year - 1}-01`,
+        oficio_arpe: `Ofício ARPE nº 042/${year - 1}`,
+        carta_concessionaria: `Carta ${tipoRel} nº 108/${year - 1}`,
+        vistoria_anterior_num: "1ª",
+        vistoria_atual_num: "2ª",
+        total_nao_conformidades: nextOldPhotos.length,
+        fonte_texto: "Monitoramento demo gerado pelo Auto preenchimento",
+      };
+      nextDocAnteriorMeta = metaFake;
+    }
+
+    const situacoesExemplo: readonly SituacaoNC[] = [
+      "Pendente",
+      "Sanada",
+      "Parcialmente Sanada",
+    ];
+    const posLabel =
+      tipoRel === "SOCICAM"
+        ? "Concessionária informou execução parcial dos reparos."
+        : `Concessionária ${tipoRel} informou programação de manutenção.`;
+
+    nextOldPhotos.forEach((item, idx) => {
+      const fotoNova = nextPhotos[idx % nextPhotos.length]?.name || "";
+      const situacao = situacoesExemplo[idx % situacoesExemplo.length];
+      const analiseExemplo =
+        situacao === "Sanada"
+          ? "Em vistoria in loco, constatou-se o saneamento integral da não conformidade."
+          : situacao === "Parcialmente Sanada"
+          ? "Constatou-se execução parcial do reparo, permanecendo pendência residual."
+          : "Não conformidade permanece pendente de saneamento pela concessionária.";
 
       nextNcs.push({
         "ID da Fiscalização": idVinculo,
         "Nº": idx + 1,
         Terminal: terminalNc,
-        Pista: item.pista || (tipoRel === "SOCICAM" ? "" : "=Pista="),
-        Trecho: item.trecho || (tipoRel === "SOCICAM" ? "" : "=Trecho="),
-        "Não Conformidade": item.id_nc || `=Identificação ${idx + 1}=`,
+        Pista: tipoRel === "SOCICAM" ? "" : item.pista || "Sul",
+        Trecho: tipoRel === "SOCICAM" ? "" : item.trecho || "KM 29,08",
+        "Não Conformidade": item.id_nc || `NC-${idx + 1}`,
         "Ponto de Atenção": "",
         Foto: fotoNova,
         "Foto Anterior": item.old_photo_path || "",
         "Legenda Anterior": item.old_legend || "",
-        "Legenda da Foto": "=legenda da foto atual=",
-        Observações: item.constatacao || "=CONSTATAÇÃO=",
-        Identificação: item.id_nc || `=Identificação ${idx + 1}=`,
+        "Legenda da Foto": `Registro atual ${String(idx + 1).padStart(2, "0")} (${situacao})`,
+        Observações: item.constatacao || "Constatação registrada na vistoria.",
+        Identificação: item.id_nc || `NC-${idx + 1}`,
         "Direção (faixa)": "",
         "Fundamento da infração": "",
         Determinação: posLabel,
-        Situação: "Pendente",
-        "Análise ARPE": "=ANÁLISE ARPE=",
+        Situação: situacao,
+        "Análise ARPE": analiseExemplo,
         is_relacionado: false,
         grupo_relacao: `grp_auto_${idx + 1}`,
       });
@@ -250,6 +352,9 @@ export function buildAutoFillPatch(state: ReportStore) {
         fiscalizacoes: nextFisc,
         photos: nextPhotos,
         photosByFiscalizacao: nextPhotosByFisc,
+        oldPhotosToMatch: nextOldPhotos,
+        documentoAnteriorFile: nextDocAnteriorFile,
+        documentoAnteriorMeta: nextDocAnteriorMeta,
         registrosNc: nextNcs,
         relatoriosGerados: [],
       },
