@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useReportStore } from "../store/useReportStore";
+import { useAuthStore } from "../store/useAuthStore";
 import { CategoriaRelatorio, TipoRelatorio } from "../types/report.types";
 import { getConcessionTheme } from "../utils/concessionTheme";
 import { useSmartHeader } from "../hooks/useSmartHeader";
@@ -134,6 +135,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
     setPastaLocalStatus,
   } = useReportStore();
   const ws = getActiveWorkspace();
+  const usuarioAtivo = useAuthStore((s) => s.perfil?.usuario);
 
   const [storageOpen, setStorageOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -148,10 +150,10 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   useClickOutside(storageRef, () => setStorageOpen(false), storageOpen);
 
   useEffect(() => {
-    verificarStatusConexaoPasta().then(({ conectado, nomePasta }) => {
+    verificarStatusConexaoPasta(usuarioAtivo).then(({ conectado, nomePasta }) => {
       setPastaLocalStatus(conectado, nomePasta);
     });
-  }, [setPastaLocalStatus]);
+  }, [setPastaLocalStatus, usuarioAtivo]);
 
   const handleSalvar = async () => {
     if (isSaving || isLoading) return;
@@ -335,37 +337,86 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
                   aria-expanded={storageOpen}
                   title={
                     pastaLocalConectada
-                      ? `geradorBD conectado (${nomePastaLocal || "ativo"})`
-                      : "Armazenamento Local (geradorBD)"
+                      ? `Pasta conectada (${nomePastaLocal || "ativa"})`
+                      : "Sincronização manual necessária"
                   }
-                  className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[#071d36] hover:bg-[#edf4fb] transition"
+                  className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-left transition ${
+                    pastaLocalConectada
+                      ? "text-[#071d36] hover:bg-[#edf4fb]"
+                      : "text-orange-700 hover:bg-orange-50"
+                  }`}
                 >
-                  <span className="relative grid h-7 w-7 place-items-center text-[#1e3a5a]">
+                  <span
+                    className={`relative grid h-7 w-7 place-items-center ${
+                      pastaLocalConectada ? "text-[#1e3a5a]" : "text-orange-600"
+                    }`}
+                  >
                     <HardDrive className="h-4 w-4" />
                     <span
                       className={`absolute top-0.5 right-0.5 h-2 w-2 rounded-full ${pastaLocalConectada
                         ? "bg-emerald-500 shadow-[0_0_5px_rgba(16,185,129,0.8)]"
-                        : "bg-amber-500 shadow-[0_0_5px_rgba(245,158,11,0.8)]"
+                        : "bg-orange-500 shadow-[0_0_6px_rgba(249,115,22,0.9)]"
                         }`}
                     />
                   </span>
                   <div className="leading-tight">
-                    <div className="text-xs font-bold text-[#071d36]">
+                    <div
+                      className={`text-xs font-bold ${
+                        pastaLocalConectada ? "text-[#071d36]" : "text-orange-700"
+                      }`}
+                    >
                       Armazenamento Local
                     </div>
-                    <div className="text-[10px] text-[#52606d]">
-                      {pastaLocalConectada ? "geradorBD conectado" : "Não vinculado"}
+                    <div
+                      className={`text-[10px] ${
+                        pastaLocalConectada ? "text-[#52606d]" : "font-semibold text-orange-600"
+                      }`}
+                    >
+                      {pastaLocalConectada
+                        ? `${nomePastaLocal || "Pasta"} conectada`
+                        : nomePastaLocal
+                        ? `Sincronizar (${nomePastaLocal})`
+                        : "Sincronização manual"}
                     </div>
                   </div>
                   <ChevronDown
-                    className={`h-3.5 w-3.5 text-[#52606d] transition-transform duration-200 ${storageOpen ? "rotate-180 text-[#071d36]" : ""
-                      }`}
+                    className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                      pastaLocalConectada ? "text-[#52606d]" : "text-orange-600"
+                    } ${storageOpen ? "rotate-180" : ""}`}
                   />
                 </button>
 
                 {storageOpen && (
-                  <div className="absolute right-0 top-full mt-2 w-52 rounded-2xl border border-[#d6e5f5] bg-white p-2 shadow-xl z-40 space-y-1">
-                    {pastaLocalConectada && (
+                  <div className="absolute right-0 top-full mt-2 w-56 rounded-2xl border border-[#d6e5f5] bg-white p-2 shadow-xl z-40 space-y-1">
+                    {!pastaLocalConectada ? (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            const h = await solicitarPastaGeradorBD(
+                              false,
+                              usuarioAtivo
+                            );
+                            setPastaLocalStatus(true, h.name);
+                            toast.success(`Pasta "${h.name}" sincronizada!`);
+                            setStorageOpen(false);
+                          } catch (err: any) {
+                            if (err?.name !== "AbortError") {
+                              toast.error(err?.message || "Erro ao sincronizar pasta.");
+                            }
+                          }
+                        }}
+                        disabled={isSaving || isLoading}
+                        className="flex w-full items-center gap-2 rounded-xl bg-orange-50 px-3 py-2 text-xs font-bold text-orange-700 hover:bg-orange-100 disabled:opacity-50 transition"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5 text-orange-600" />
+                        <span>
+                          {nomePastaLocal
+                            ? `Sincronizar (${nomePastaLocal})`
+                            : "Sincronizar pasta"}
+                        </span>
+                      </button>
+                    ) : (
                       <button
                         type="button"
                         onClick={() => void handleTrocarPasta()}
@@ -373,7 +424,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
                         className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-[#334e68] hover:bg-[#edf4fb] disabled:opacity-50 transition"
                       >
                         <RefreshCw className="h-3.5 w-3.5 text-[#52606d]" />
-                        <span>Trocar pasta ({nomePastaLocal || "geradorBD"})</span>
+                        <span>Trocar pasta ({nomePastaLocal || "ativa"})</span>
                       </button>
                     )}
                     <button

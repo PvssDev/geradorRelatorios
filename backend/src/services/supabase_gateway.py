@@ -653,6 +653,33 @@ class HttpSupabaseGateway:
         if res.status_code not in (200, 201, 204):
             raise SupabaseGatewayError("Falha ao registrar metadados das fotos temporárias.", 400)
 
+    def get_vistorias_transito_versao(
+        self, autor_id_filter: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """Consulta leve (sem payload_json) para detecção de mudanças em tempo real."""
+        self._require_configured()
+        params: Dict[str, str] = {
+            "status_handoff": "in.(aguardando_web,em_revisao)",
+            "select": "id,id_fiscalizacao,status_handoff,atualizado_em,autor_id",
+            "order": "atualizado_em.desc",
+        }
+        if autor_id_filter:
+            params["autor_id"] = f"eq.{autor_id_filter}"
+        res = self._client.get(
+            f"{self.base_url}/rest/v1/vistorias_transito",
+            headers=self._admin_headers(),
+            params=params,
+            timeout=6.0,
+        )
+        if res.status_code != 200:
+            raise SupabaseGatewayError("Erro ao verificar versão das vistorias.", 502)
+        rows = res.json() or []
+        assinatura = "|".join(
+            f"{r.get('id')}:{r.get('id_fiscalizacao')}:{r.get('status_handoff')}:{r.get('atualizado_em')}:{r.get('autor_id')}"
+            for r in rows
+        )
+        return {"total": len(rows), "assinatura": assinatura}
+
     def list_vistorias_transito(self, autor_id_filter: Optional[str] = None) -> List[Dict[str, Any]]:
         self._require_configured()
         base_select = "id,id_fiscalizacao,autor_id,concessao,modalidade,status_handoff,payload_json,total_fotos,atualizado_em"

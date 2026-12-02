@@ -218,6 +218,18 @@ def listar_vistorias_sincronizadas(
         raise HTTPException(status_code=exc.status_code, detail=str(exc))
 
 
+@router.get("/vistorias/versao")
+def verificar_versao_vistorias_sincronizadas(
+    caller: Dict[str, Any] = Depends(get_authenticated_perfil),
+    gateway: HttpSupabaseGateway = Depends(get_supabase_gateway),
+):
+    try:
+        autor_filter = None if pode_aprovar_acessos(caller["role"]) else str(caller["id"])
+        return gateway.get_vistorias_transito_versao(autor_id_filter=autor_filter)
+    except SupabaseGatewayError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc))
+
+
 @router.get("/vistorias/{vistoria_id}")
 def obter_vistoria_para_editor(
     vistoria_id: str,

@@ -18,6 +18,7 @@ import {
   StaffManagerModal,
 } from "./components/Modals";
 import { fetchBootstrapConfig } from "./services/api";
+import { verificarStatusConexaoPasta } from "./services/localDirectoryStorage";
 import { useReportStore } from "./store/useReportStore";
 import { getConcessionTheme } from "./utils/concessionTheme";
 import { ErrorBoundary } from "./components/ErrorBoundary";
@@ -162,6 +163,14 @@ const AppContent: React.FC = () => {
         // Mantém listas padrão da ARPE pré-carregadas silenciosamente
       });
   }, [hydrateBootstrapConfig]);
+
+  // Busca automática da pasta rastreada do usuário (.arpe-tracker.json) ao logar
+  useEffect(() => {
+    if (!perfil?.usuario) return;
+    verificarStatusConexaoPasta(perfil.usuario).then(({ conectado, nomePasta }) => {
+      useReportStore.getState().setPastaLocalStatus(conectado, nomePasta);
+    });
+  }, [perfil?.usuario]);
 
   return (
     <div
