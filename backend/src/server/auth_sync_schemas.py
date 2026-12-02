@@ -146,3 +146,12 @@ class VistoriaSyncRequestSchema(StrictBaseModel):
 
 class AtribuirVistoriaRequestSchema(StrictBaseModel):
     novo_autor_id: str = Field(..., min_length=3, max_length=80)
+
+
+class RenomearVistoriaRequestSchema(StrictBaseModel):
+    novo_id_fiscalizacao: str = Field(..., min_length=2, max_length=80)
+
+
+class PushTokenRequestSchema(StrictBaseModel):
+    expo_push_token: str = Field(..., min_length=15, max_length=255)
+    plataforma: str = Field(default="android", max_length=20)

@@ -507,3 +507,59 @@ export async function removerVistoriaLocalUsuario(params: {
     await (modDir as any).removeEntry(params.pastaId, { recursive: true });
   }
 }
+
+export function resolverNomeUnicoLocal(
+  nomeBase: string,
+  nomesExistentes: string[]
+): string {
+  const base = (nomeBase || "").trim() || "VISTORIA";
+  const ocupados = new Set(
+    nomesExistentes.map((n) => n.trim().toLowerCase()).filter(Boolean)
+  );
+  let indice = 1;
+  while (true) {
+    const candidato = `${base} (${indice})`;
+    if (!ocupados.has(candidato.toLowerCase())) return candidato;
+    indice++;
+  }
+}
+
+export async function renomearVistoriaLocalUsuario(params: {
+  dirHandle: FileSystemDirectoryHandle;
+  usuario: string;
+  autorNome: string;
+  tipo: TipoRelatorio;
+  categoria: CategoriaRelatorio;
+  pastaId: string;
+  novoNome: string;
+}): Promise<VistoriaLocalMeta> {
+  const carregada = await carregarVistoriaLocalCompleta({
+    dirHandle: params.dirHandle,
+    usuario: params.usuario,
+    tipo: params.tipo,
+    categoria: params.categoria,
+    pastaId: params.pastaId,
+  });
+
+  const nomeLimpo = params.novoNome.trim() || carregada.meta.idFiscalizacao;
+  const novoCabecalho: FiscalizacaoItem = {
+    ...carregada.cabecalho,
+    "ID da Fiscalização": nomeLimpo,
+  };
+  const novosRegistros = carregada.snapshot.registrosNc.map((r) => ({
+    ...r,
+    "ID da Fiscalização": nomeLimpo,
+  }));
+
+  return salvarVistoriaLocalUsuario({
+    dirHandle: params.dirHandle,
+    usuario: params.usuario,
+    autorNome: params.autorNome,
+    tipo: params.tipo,
+    categoria: params.categoria,
+    cabecalho: novoCabecalho,
+    snapshot: { ...carregada.snapshot, registrosNc: novosRegistros },
+    origem: carregada.meta.origem,
+    vistoriaIdExterno: params.pastaId,
+  });
+}

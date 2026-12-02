@@ -24,6 +24,8 @@ from server.auth_sync_schemas import (
     ModalidadeLiteral,
     PresignUploadRequestSchema,
     PresignUploadResponseSchema,
+    PushTokenRequestSchema,
+    RenomearVistoriaRequestSchema,
     VistoriaSyncRequestSchema,
 )
 from server.dependencies.auth_deps import get_authenticated_perfil, verificar_origem_confiavel
@@ -177,6 +179,16 @@ def sincronizar_vistoria_finalizada(
                 "total_fotos": len(payload.fotos),
             },
         )
+        list_tokens = getattr(gateway, "list_push_tokens_by_roles", None)
+        enviar_push = getattr(gateway, "enviar_expo_push", None)
+        if callable(list_tokens) and callable(enviar_push):
+            tokens = list_tokens(exclude_user_id=str(caller["id"]))
+            enviar_push(
+                tokens,
+                "Nova vistoria na nuvem",
+                f"@{caller.get('usuario', 'usuário')} enviou {payload.concessao} · {payload.modalidade} ({id_fiscalizacao_final})",
+                {"tipo": "vistoria", "vistoria_id": payload.id},
+            )
         return {
             "ok": True,
             "vistoria_id": saved.get("id", payload.id),
@@ -210,6 +222,7 @@ def listar_vistorias_sincronizadas(
 def obter_vistoria_para_editor(
     vistoria_id: str,
     marcar_revisao: bool = Query(default=False),
+    para_copia: bool = Query(default=False),
     caller: Dict[str, Any] = Depends(get_authenticated_perfil),
     gateway: HttpSupabaseGateway = Depends(get_supabase_gateway),
 ):
@@ -217,7 +230,14 @@ def obter_vistoria_para_editor(
         vistoria = gateway.get_vistoria_transito(vistoria_id)
         if not vistoria:
             raise HTTPException(status_code=404, detail="Vistoria não encontrada.")
-        if str(vistoria.get("autor_id")) != str(caller["id"]) and not pode_aprovar_acessos(caller["role"]):
+        is_owner = str(vistoria.get("autor_id")) == str(caller["id"])
+        if para_copia:
+            if vistoria.get("status_handoff") == "em_revisao" and not is_owner:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Vistoria está em edição no momento e não pode ser copiada.",
+                )
+        elif not is_owner and not pode_aprovar_acessos(caller["role"]):
             raise HTTPException(status_code=403, detail="Sem permissão para abrir esta vistoria.")
 
         if marcar_revisao and vistoria.get("status_handoff") == "aguardando_web":
@@ -343,6 +363,11 @@ def puxar_vistoria_da_nuvem(
         autor_atual = gateway.get_perfil_by_id(str(vistoria.get("autor_id")))
         autor_role = str(autor_atual.get("role", "analista")) if autor_atual else "analista"
         is_owner = str(vistoria.get("autor_id")) == str(caller["id"])
+        if vistoria.get("status_handoff") == "em_revisao" and not is_owner:
+            raise HTTPException(
+                status_code=409,
+                detail="Vistoria está em edição pelo proprietário e não pode ser puxada.",
+            )
         pode_puxar = (
             caller["role"] == "adm"
             or is_owner
@@ -426,8 +451,8 @@ def redirecionar_vistoria_adm(
         raise HTTPException(status_code=exc.status_code, detail=str(exc))
 
 
-@router.get("/vistorias/{vistoria_id}/fotos-urls")
-def obter_urls_assinadas_vistoria(
+@router.post("/vistorias/{vistoria_id}/lock")
+def bloquear_vistoria_edicao(
     vistoria_id: str,
     caller: Dict[str, Any] = Depends(get_authenticated_perfil),
     gateway: HttpSupabaseGateway = Depends(get_supabase_gateway),
@@ -436,7 +461,93 @@ def obter_urls_assinadas_vistoria(
         vistoria = gateway.get_vistoria_transito(vistoria_id)
         if not vistoria:
             raise HTTPException(status_code=404, detail="Vistoria não encontrada.")
-        if str(vistoria.get("autor_id")) != str(caller["id"]) and not pode_aprovar_acessos(caller["role"]):
+        if str(vistoria.get("autor_id")) != str(caller["id"]) and caller["role"] != "adm":
+            raise HTTPException(status_code=403, detail="Apenas o dono da vistoria pode editá-la.")
+        gateway.update_vistoria_status(vistoria_id, "em_revisao")
+        return {"ok": True, "status_handoff": "em_revisao"}
+    except SupabaseGatewayError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc))
+
+
+@router.post("/vistorias/{vistoria_id}/unlock")
+def desbloquear_vistoria_edicao(
+    vistoria_id: str,
+    caller: Dict[str, Any] = Depends(get_authenticated_perfil),
+    gateway: HttpSupabaseGateway = Depends(get_supabase_gateway),
+):
+    try:
+        vistoria = gateway.get_vistoria_transito(vistoria_id)
+        if not vistoria:
+            raise HTTPException(status_code=404, detail="Vistoria não encontrada.")
+        if str(vistoria.get("autor_id")) != str(caller["id"]) and caller["role"] != "adm":
+            raise HTTPException(status_code=403, detail="Sem permissão para desbloquear esta vistoria.")
+        gateway.update_vistoria_status(vistoria_id, "aguardando_web")
+        return {"ok": True, "status_handoff": "aguardando_web"}
+    except SupabaseGatewayError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc))
+
+
+@router.patch("/vistorias/{vistoria_id}/renomear")
+def renomear_vistoria_nuvem(
+    vistoria_id: str,
+    payload: RenomearVistoriaRequestSchema,
+    caller: Dict[str, Any] = Depends(get_authenticated_perfil),
+    gateway: HttpSupabaseGateway = Depends(get_supabase_gateway),
+):
+    try:
+        vistoria = gateway.get_vistoria_transito(vistoria_id)
+        if not vistoria:
+            raise HTTPException(status_code=404, detail="Vistoria não encontrada.")
+        if str(vistoria.get("autor_id")) != str(caller["id"]) and caller["role"] != "adm":
+            raise HTTPException(status_code=403, detail="Apenas o dono da vistoria pode renomeá-la.")
+
+        todas_nuvem = gateway.list_vistorias_transito()
+        nomes_outros = [
+            str(item.get("id_fiscalizacao", ""))
+            for item in todas_nuvem
+            if str(item.get("id")) != vistoria_id
+        ]
+        nome_final = resolver_nome_unico_vistoria(payload.novo_id_fiscalizacao, nomes_outros)
+
+        payload_json = dict(vistoria.get("payload_json") or {})
+        cab = payload_json.get("cabecalho")
+        if isinstance(cab, dict):
+            payload_json["cabecalho"] = {**cab, "ID da Fiscalização": nome_final}
+        fiscs = payload_json.get("fiscalizacoes")
+        if isinstance(fiscs, list) and fiscs and isinstance(fiscs[0], dict):
+            payload_json["fiscalizacoes"] = [{**fiscs[0], "ID da Fiscalização": nome_final}, *fiscs[1:]]
+        recs = payload_json.get("registros_nc")
+        if isinstance(recs, list):
+            payload_json["registros_nc"] = [
+                {**r, "ID da Fiscalização": nome_final} if isinstance(r, dict) else r
+                for r in recs
+            ]
+
+        gateway.update_vistoria_nome(vistoria_id, nome_final, payload_json)
+        return {"ok": True, "id_fiscalizacao": nome_final, "status_handoff": "aguardando_web"}
+    except SupabaseGatewayError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc))
+
+
+@router.get("/vistorias/{vistoria_id}/fotos-urls")
+def obter_urls_assinadas_vistoria(
+    vistoria_id: str,
+    para_copia: bool = Query(default=False),
+    caller: Dict[str, Any] = Depends(get_authenticated_perfil),
+    gateway: HttpSupabaseGateway = Depends(get_supabase_gateway),
+):
+    try:
+        vistoria = gateway.get_vistoria_transito(vistoria_id)
+        if not vistoria:
+            raise HTTPException(status_code=404, detail="Vistoria não encontrada.")
+        is_owner = str(vistoria.get("autor_id")) == str(caller["id"])
+        if para_copia:
+            if vistoria.get("status_handoff") == "em_revisao" and not is_owner:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Vistoria está em edição no momento e não pode ser copiada.",
+                )
+        elif not is_owner and not pode_aprovar_acessos(caller["role"]):
             raise HTTPException(status_code=403, detail="Sem permissão para acessar as fotos desta vistoria.")
 
         fotos = gateway.list_fotos_temp_by_vistoria(vistoria_id)
@@ -476,6 +587,23 @@ def listar_notificacoes_app(
             caller_role=str(caller["role"]),
         )
         return {"notificacoes": itens}
+    except SupabaseGatewayError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc))
+
+
+@router.post("/push-token")
+def registrar_push_token(
+    payload: PushTokenRequestSchema,
+    caller: Dict[str, Any] = Depends(get_authenticated_perfil),
+    gateway: HttpSupabaseGateway = Depends(get_supabase_gateway),
+):
+    try:
+        gateway.upsert_push_token(
+            user_id=str(caller["id"]),
+            expo_push_token=payload.expo_push_token.strip(),
+            plataforma=payload.plataforma.strip() or "android",
+        )
+        return {"ok": True}
     except SupabaseGatewayError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc))
 

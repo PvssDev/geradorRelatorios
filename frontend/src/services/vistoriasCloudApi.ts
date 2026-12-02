@@ -201,21 +201,21 @@ async function hidratarVistoriaNuvem(
     ? payload.registros_nc
     : Array.isArray(payload.ocorrencias)
       ? payload.ocorrencias.map((oc, idx) => ({
-          "ID da Fiscalização": cabecalho["ID da Fiscalização"] || v.id_fiscalizacao,
-          "Nº": String(oc.numero ?? idx + 1),
-          "Não Conformidade": String(oc.nao_conformidade || ""),
-          "Ponto de Atenção": String(oc.ponto_atencao || ""),
-          Observações: String(oc.observacoes || ""),
-          Trecho: String(oc.trecho || ""),
-          "Sub-Trecho": String(oc.subtrecho || ""),
-          "Estaca/KM": String(oc.estaca_km || ""),
-          Pista: String(oc.pista || ""),
-          Faixa: String(oc.faixa || ""),
-          Foto: String(oc.foto_nome || ""),
-          Situação: String(oc.situacao || ""),
-          "Prazo (dias)": String(oc.prazo_dias || ""),
-          Origem: String(oc.origem || "Campo Mobile"),
-        }))
+        "ID da Fiscalização": cabecalho["ID da Fiscalização"] || v.id_fiscalizacao,
+        "Nº": String(oc.numero ?? idx + 1),
+        "Não Conformidade": String(oc.nao_conformidade || ""),
+        "Ponto de Atenção": String(oc.ponto_atencao || ""),
+        Observações: String(oc.observacoes || ""),
+        Trecho: String(oc.trecho || ""),
+        "Sub-Trecho": String(oc.subtrecho || ""),
+        "Estaca/KM": String(oc.estaca_km || ""),
+        Pista: String(oc.pista || ""),
+        Faixa: String(oc.faixa || ""),
+        Foto: String(oc.foto_nome || ""),
+        Situação: String(oc.situacao || ""),
+        "Prazo (dias)": String(oc.prazo_dias || ""),
+        Origem: String(oc.origem || "Campo Mobile"),
+      }))
       : [];
 
   const photos: UploadedPhotoItem[] = [];
@@ -260,25 +260,27 @@ async function hidratarVistoriaNuvem(
 }
 
 export async function obterVistoriaNuvemSomenteLeituraApi(
-  vistoriaId: string
+  vistoriaId: string,
+  paraCopia = false
 ): Promise<{
   vistoria: VistoriaNuvemItem;
   cabecalho: FiscalizacaoItem;
   snapshot: InspectionSessionSnapshot;
 }> {
   const encodedId = encodeURIComponent(vistoriaId);
+  const qs = paraCopia ? "?para_copia=true" : "";
   const res = await authFetch(
-    `${SYNC_ENDPOINTS.vistorias}/${encodedId}`,
+    `${SYNC_ENDPOINTS.vistorias}/${encodedId}${qs}`,
     { method: "GET" },
     15_000
   );
   const data = await parseJsonOrThrow<{ vistoria: VistoriaNuvemItem }>(
     res,
-    "Vistoria não encontrada ou já removida da nuvem."
+    "Vistoria não encontrada ou indisponível na nuvem."
   );
 
   const fotosRes = await authFetch(
-    `${SYNC_ENDPOINTS.vistorias}/${encodedId}/fotos-urls`,
+    `${SYNC_ENDPOINTS.vistorias}/${encodedId}/fotos-urls${qs}`,
     { method: "GET" },
     15_000
   );
@@ -333,5 +335,48 @@ export async function removerVistoriaNuvemApi(vistoriaId: string): Promise<void>
   await parseJsonOrThrow<{ ok: boolean }>(
     res,
     "Não foi possível remover a vistoria da nuvem."
+  );
+}
+
+export async function bloquearEdicaoVistoriaNuvemApi(
+  vistoriaId: string
+): Promise<void> {
+  const res = await authFetch(
+    `${SYNC_ENDPOINTS.vistorias}/${encodeURIComponent(vistoriaId)}/lock`,
+    { method: "POST" }
+  );
+  await parseJsonOrThrow<{ ok: boolean }>(
+    res,
+    "Não foi possível bloquear a vistoria para edição."
+  );
+}
+
+export async function desbloquearEdicaoVistoriaNuvemApi(
+  vistoriaId: string
+): Promise<void> {
+  const res = await authFetch(
+    `${SYNC_ENDPOINTS.vistorias}/${encodeURIComponent(vistoriaId)}/unlock`,
+    { method: "POST" }
+  );
+  await parseJsonOrThrow<{ ok: boolean }>(
+    res,
+    "Não foi possível desbloquear a vistoria."
+  );
+}
+
+export async function renomearVistoriaNuvemApi(
+  vistoriaId: string,
+  novoNome: string
+): Promise<{ id_fiscalizacao: string }> {
+  const res = await authFetch(
+    `${SYNC_ENDPOINTS.vistorias}/${encodeURIComponent(vistoriaId)}/renomear`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ novo_id_fiscalizacao: novoNome }),
+    }
+  );
+  return parseJsonOrThrow<{ id_fiscalizacao: string }>(
+    res,
+    "Não foi possível renomear a vistoria na nuvem."
   );
 }

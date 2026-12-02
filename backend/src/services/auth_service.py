@@ -99,6 +99,20 @@ class AuthService:
         else:
             fn(*args, **kwargs)
 
+    def _notificar_push_roles(
+        self,
+        roles: List[str],
+        titulo: str,
+        corpo: str,
+        dados: Dict[str, Any],
+        exclude_user_id: Optional[str] = None,
+    ) -> None:
+        list_tokens = getattr(self._gw, "list_push_tokens_by_roles", None)
+        enviar_push = getattr(self._gw, "enviar_expo_push", None)
+        if callable(list_tokens) and callable(enviar_push):
+            tokens = list_tokens(roles=roles, exclude_user_id=exclude_user_id)
+            enviar_push(tokens, titulo, corpo, dados)
+
     def login(
         self,
         usuario_raw: str,
@@ -147,6 +161,16 @@ class AuthService:
             alvo=usuario,
             ip=ip,
             detalhes={"client_type": client_type},
+        )
+        canal_txt = "Site/Web" if client_type == "web" else "App Mobile"
+        self._despachar(
+            defer,
+            self._notificar_push_roles,
+            ["adm"],
+            f"Usuário online no {canal_txt}",
+            f"@{usuario} ficou online no {canal_txt}.",
+            {"tipo": "online"},
+            str(perfil["id"]),
         )
         return SessaoAutenticada(
             perfil=serializar_perfil_publico(perfil),
@@ -247,6 +271,16 @@ class AuthService:
             ip=ip,
             detalhes={"role_solicitado": role_solicitado},
         )
+        list_tokens = getattr(self._gw, "list_push_tokens_by_roles", None)
+        enviar_push = getattr(self._gw, "enviar_expo_push", None)
+        if callable(list_tokens) and callable(enviar_push):
+            tokens = list_tokens(roles=["adm", "coordenador"])
+            enviar_push(
+                tokens,
+                "Solicitação de nova conta",
+                f"@{usuario} pediu acesso como {role_solicitado}.",
+                {"tipo": "solicitacao"},
+            )
         return str(criada.get("id"))
 
     def listar_solicitacoes(self, caller: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -424,6 +458,13 @@ class AuthService:
             ip=ip,
             detalhes={"role": role, "ativo": ativo, "senha_alterada": bool(nova_senha)},
         )
+        self._notificar_push_roles(
+            ["adm"],
+            "Usuário atualizado",
+            f"@{adm.get('usuario', 'adm')} alterou dados de @{alvo['usuario']}.",
+            {"tipo": "usuario"},
+            str(adm["id"]),
+        )
         return serializar_perfil_publico({**alvo, **atualizado})
 
     def deletar_usuario(self, adm: Dict[str, Any], user_id: str, senha_confirmacao: str, ip: str) -> str:
@@ -453,6 +494,13 @@ class AuthService:
             alvo=str(alvo["usuario"]),
             ip=ip,
             detalhes={"role_alvo": alvo["role"]},
+        )
+        self._notificar_push_roles(
+            ["adm"],
+            "Senha de usuário alterada",
+            f"@{adm.get('usuario', 'adm')} redefiniu a senha de @{alvo['usuario']}.",
+            {"tipo": "usuario"},
+            str(adm["id"]),
         )
         return str(alvo["usuario"])
 

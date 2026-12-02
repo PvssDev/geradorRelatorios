@@ -111,8 +111,9 @@ export const SummaryAndActionsPanel: React.FC<SummaryAndActionsPanelProps> = ({
         cabecalho: activeFisc,
         snapshot,
       });
+      reiniciarModalidadeAtual();
       toast.success(
-        `Vistoria "${res.id_fiscalizacao}" enviada para a nuvem (${res.total_fotos} foto(s))!`
+        `Vistoria "${res.id_fiscalizacao}" enviada para a nuvem (${res.total_fotos} foto(s))! Gerador reiniciado.`
       );
     } catch (err: unknown) {
       toast.error(
