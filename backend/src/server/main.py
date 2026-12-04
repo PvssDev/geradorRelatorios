@@ -7,7 +7,7 @@ import sys
 import tempfile
 from typing import Dict, List, Optional
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 
@@ -92,6 +92,12 @@ app.include_router(sync_router)
 app.include_router(historico_router)
 
 
+@app.get("/api/health")
+def health_check():
+    """Rota leve para health check do Render e ping keep-alive de 10 minutos."""
+    return {"status": "ok"}
+
+
 @app.middleware("http")
 async def add_owasp_security_headers(request, call_next):
     response = await call_next(request)
@@ -99,10 +105,6 @@ async def add_owasp_security_headers(request, call_next):
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     return response
-
-
-app.include_router(auth_router)
-app.include_router(sync_router)
 
 
 def _sincronizar_map_siglas_global(
@@ -230,12 +232,21 @@ def _salvar_data_url_em_disco(data_url_or_b64: str, dest_path: str) -> None:
 
 
 @app.post("/api/relatorios/gerar")
-async def gerar_relatorios_endpoint(
-    payload_json: str = Form(...),
-    fotos_atuais: List[UploadFile] = File(default=[]),
-    documento_anterior: Optional[UploadFile] = File(default=None),
-    planilha_elegibilidade: Optional[UploadFile] = File(default=None),
-):
+async def gerar_relatorios_endpoint(request: Request):
+    form_data = await request.form(max_part_size=50 * 1024 * 1024)
+    payload_raw = form_data.get("payload_json")
+    if not isinstance(payload_raw, str):
+        raise HTTPException(status_code=422, detail="Campo payload_json é obrigatório.")
+    payload_json = payload_raw
+    fotos_atuais = [
+        item for item in form_data.getlist("fotos_atuais")
+        if hasattr(item, "filename")
+    ]
+    doc_ant_raw = form_data.get("documento_anterior")
+    documento_anterior = doc_ant_raw if hasattr(doc_ant_raw, "filename") else None
+    planilha_raw = form_data.get("planilha_elegibilidade")
+    planilha_elegibilidade = planilha_raw if hasattr(planilha_raw, "filename") else None
+
     try:
         payload = GerarRelatorioPayloadSchema.model_validate_json(payload_json)
     except Exception as exc:

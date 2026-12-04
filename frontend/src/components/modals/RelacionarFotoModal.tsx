@@ -9,6 +9,8 @@ import {
   contrairCodificacoes,
   resolverSiglaFaixaCombinada,
 } from "../../utils/reportFormatting";
+import { getConcessionTheme } from "../../utils/concessionTheme";
+import { SocicamSubgruposSelector } from "../common/SocicamSubgruposSelector";
 
 export const RelacionarFotoModal: React.FC<{
   initialPhotoName?: string;
@@ -24,6 +26,7 @@ export const RelacionarFotoModal: React.FC<{
   } = useReportStore();
 
   const optionsNc = getNcOptionsForCurrent();
+  const theme = getConcessionTheme(tipoRelatorio, categoriaRelatorio);
   const isCraFisc = tipoRelatorio === "CRA" && categoriaRelatorio === "Fiscalização";
 
   const ws = getActiveWorkspace();
@@ -542,43 +545,65 @@ export const RelacionarFotoModal: React.FC<{
                 </div>
               </div>
 
-              {/* Seleção de Siglas da 2ª Foto */}
+              {/* Seleção de Siglas / Irregularidades da 2ª Foto */}
               {!isMonitoring && (
                 <div className="rounded-xl border border-border bg-secondary/30 p-4 space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-semibold uppercase tracking-wide text-slate-blue">
-                      Siglas da 2ª Foto ({tipoRelatorio})
+                      {tipoRelatorio === "SOCICAM"
+                        ? "Irregularidades da 2ª Foto (SOCICAM)"
+                        : `Siglas da 2ª Foto (${tipoRelatorio})`}
                     </span>
                     <span className="text-[11px] text-muted-foreground font-mono">
                       {siglas2.length} selecionada(s)
                     </span>
                   </div>
-                  <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto p-1">
-                    {optionsNc.map((s) => {
-                      const d = mapSiglas[s] || s;
-                      const isSel = siglas2.includes(s);
-                      return (
-                        <button
-                          key={s}
-                          type="button"
-                          title={d}
-                          onClick={() =>
-                            setSiglas2((prev) =>
-                              prev.includes(s)
-                                ? prev.filter((x) => x !== s)
-                                : [...prev, s]
-                            )
-                          }
-                          className={modalPill(isSel)}
-                        >
-                          <b>{s}</b>
-                        </button>
-                      );
-                    })}
-                  </div>
+                  {tipoRelatorio === "SOCICAM" ? (
+                    <SocicamSubgruposSelector
+                      siglas={siglas2}
+                      themePrimary={theme.primary}
+                      onToggleSigla={(s) =>
+                        setSiglas2((prev) =>
+                          prev.includes(s)
+                            ? prev.filter((x) => x !== s)
+                            : [...prev, s]
+                        )
+                      }
+                    />
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto p-1">
+                      {optionsNc.map((s) => {
+                        const d = mapSiglas[s] || s;
+                        const isSel = siglas2.includes(s);
+                        return (
+                          <button
+                            key={s}
+                            type="button"
+                            title={d}
+                            onClick={() =>
+                              setSiglas2((prev) =>
+                                prev.includes(s)
+                                  ? prev.filter((x) => x !== s)
+                                  : [...prev, s]
+                              )
+                            }
+                            className={modalPill(isSel)}
+                          >
+                            <b>{s}</b>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                   {siglas2.length > 0 && (
                     <div className="text-[11px] text-muted-foreground italic bg-card/60 p-2 rounded-lg border border-border/60">
-                      {siglas2.map((s) => `${s}: ${mapSiglas[s] || s}`).join(" · ")}
+                      {siglas2
+                        .map((s) =>
+                          mapSiglas[s] && mapSiglas[s] !== s
+                            ? `${s}: ${mapSiglas[s]}`
+                            : s
+                        )
+                        .join(" · ")}
                     </div>
                   )}
                 </div>

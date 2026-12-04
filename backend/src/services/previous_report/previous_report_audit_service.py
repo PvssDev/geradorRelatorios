@@ -252,13 +252,14 @@ def extrair_linhas_quadro1_anterior(documento_anterior: Any) -> List[Quadro1Item
                 continue
             txt0 = cells[col_id].text.strip()
             txt1 = cells[col_desc].text.strip()
-            if not txt0 or any(h in txt0.upper() for h in ["REFERÊNCIA", "REFERENCIA", "IDENTIFICAÇÃO", "IDENTIFICACAO", "ID.NC", "TOTAL", "QUADRO"]):
+            txt0_upper = txt0.upper()
+            if not txt0 or any(h in txt0_upper for h in ["REFERÊNCIA", "REFERENCIA", "IDENTIFICAÇÃO", "IDENTIFICACAO", "ID.NC", "TOTAL", "QUADRO", "PISTA SENTIDO", "PISTA ÚNICA", "PISTA UNICA"]):
+                continue
+            # Linhas mescladas de cabeçalho/seção (ex: sentido da pista) repetem o mesmo texto em todas as células
+            if txt0 == txt1:
                 continue
 
-            if txt0 != txt1:
-                ncs.append(Quadro1ItemAnterior(id_nc=txt0, info_ou_constatacao=txt1))
-            elif len(cells) > 1 and txt0:
-                ncs.append(Quadro1ItemAnterior(id_nc=txt0, info_ou_constatacao=cells[1].text.strip()))
+            ncs.append(Quadro1ItemAnterior(id_nc=txt0, info_ou_constatacao=txt1))
 
     except Exception:
         pass

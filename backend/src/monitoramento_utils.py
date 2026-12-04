@@ -122,6 +122,7 @@ _QUADRO_HEADER_TOKENS = (
     'CODIFICAÇÃO', 'CODIFICACAO', 'ID.NC', 'ID NC', 'ID_NC',
     'TOTAL', 'QUADRO', 'NÃO CONFORMIDADE', 'NAO CONFORMIDADE',
     'PONTO DE ATENÇÃO', 'PONTO DE ATENCAO', 'EVIDÊNCIA', 'EVIDENCIA',
+    'PISTA SENTIDO', 'PISTA ÚNICA', 'PISTA UNICA',
 )
 
 
@@ -152,16 +153,12 @@ def _extrair_linhas_tabela_quadro(table):
         txt0_upper = txt0.upper()
         if not txt0 or any(h in txt0_upper for h in _QUADRO_HEADER_TOKENS):
             continue
-        if txt0 != txt1:
-            itens.append({
-                "id_nc": txt0,
-                "info_ou_constatacao": txt1
-            })
-        elif len(cells) > 1 and txt0:
-            itens.append({
-                "id_nc": txt0,
-                "info_ou_constatacao": cells[1].text.strip()
-            })
+        if txt0 == txt1:
+            continue
+        itens.append({
+            "id_nc": txt0,
+            "info_ou_constatacao": txt1
+        })
     return itens
 
 
@@ -230,6 +227,11 @@ def criar_tabela_quadro1_monitoramento(doc, headers, ncs_from_prev, ncs_reais, c
     from docx.enum.text import WD_ALIGN_PARAGRAPH
     from docx.enum.table import WD_TABLE_ALIGNMENT, WD_CELL_VERTICAL_ALIGNMENT
     from sections.quadros.quadros import set_cell_shading, set_cell_margins, set_table_borders
+
+    ncs_from_prev = [
+        item for item in (ncs_from_prev or [])
+        if isinstance(item, dict) and item.get("type") != "section" and item.get("id_nc")
+    ]
 
     if not ncs_from_prev:
         if ncs_reais is None or ncs_reais.empty:

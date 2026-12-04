@@ -3,6 +3,7 @@ from docx.shared import Pt, Inches, RGBColor
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.enum.table import WD_TABLE_ALIGNMENT
 import os
+import re
 import pandas as pd
 from datetime import datetime
 from utils import (
@@ -122,6 +123,7 @@ def criar_grade_fotos(doc, df_fotos, terminal_nc, fotos_dir, data_fisc, tipo_rel
             if p_str not in pistas_unicas:
                 pistas_unicas.append(p_str)
                 
+        global_idx = 0
         for idx_pista, pista_val in enumerate(pistas_unicas):
             # Filtra os itens desta pista
             mask = df_fotos["Pista"].apply(lambda x: (str(x).strip() if not pd.isna(x) else "") == (pista_val if pista_val != "Única" else ""))
@@ -130,7 +132,7 @@ def criar_grade_fotos(doc, df_fotos, terminal_nc, fotos_dir, data_fisc, tipo_rel
                 continue
                 
             records_pista = df_pista.to_dict('records')
-            for idx, rec in enumerate(records_pista):
+            for rec in records_pista:
                 # Título da NC (ex: NC_01_SH04 - KM 2 + 300 - Afundamento...)
                 p_nc_desc = doc.add_paragraph()
                 p_nc_desc.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
@@ -218,11 +220,20 @@ def criar_grade_fotos(doc, df_fotos, terminal_nc, fotos_dir, data_fisc, tipo_rel
                 p_caption_left.paragraph_format.space_before = Pt(4)
                 p_caption_left.paragraph_format.space_after = Pt(4)
                 
-                num_left = str(2 * idx + 1).zfill(2)
+                num_left = str(2 * global_idx + 1).zfill(2)
                 legenda_ant = str(rec.get("Legenda Anterior", "")).strip()
                 if legenda_ant:
-                    if not legenda_ant.lower().startswith("foto"):
-                        legenda_ant = f"Foto {num_left} – {legenda_ant}"
+                    legenda_ant_clean = re.sub(
+                        r"^foto\s*\d+\s*(?:[–\-:]\s*)?",
+                        "",
+                        legenda_ant,
+                        flags=re.IGNORECASE,
+                    ).strip()
+                    legenda_ant = (
+                        f"Foto {num_left} – {legenda_ant_clean}"
+                        if legenda_ant_clean
+                        else f"Foto {num_left}"
+                    )
                     run_caption_left = p_caption_left.add_run(legenda_ant)
                     run_caption_left.font.name = 'Aptos'
                     run_caption_left.font.size = Pt(10)
@@ -235,7 +246,7 @@ def criar_grade_fotos(doc, df_fotos, terminal_nc, fotos_dir, data_fisc, tipo_rel
                 p_caption_right.paragraph_format.space_before = Pt(4)
                 p_caption_right.paragraph_format.space_after = Pt(4)
                 
-                num_right = str(2 * idx + 2).zfill(2)
+                num_right = str(2 * global_idx + 2).zfill(2)
                 obs_text = str(rec.get("Observações") or rec.get("Legenda da Foto") or "").strip().rstrip(".")
                 data_foto_r = rec.get("Data da Foto")
                 if not data_foto_r or data_foto_r == "xx/xx/xxxx":
@@ -248,6 +259,7 @@ def criar_grade_fotos(doc, df_fotos, terminal_nc, fotos_dir, data_fisc, tipo_rel
                 run_caption_right.font.size = Pt(10)
                 
                 doc.add_paragraph() # Espaço entre tabelas
+                global_idx += 1
         return
 
     # Nova lógica unificada para todas as Fiscalizações (CRA, CRC, SOCICAM)

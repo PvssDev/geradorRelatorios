@@ -370,28 +370,13 @@ class CrcMonitoramentoReport(BaseMonitoramentoMixin, CrcReport, IReportContract)
         itens_prev = extrair_linhas_quadro1_anterior(getattr(self, "documento_anterior", None))
         ncs_from_prev = [{"id_nc": it.id_nc, "info_ou_constatacao": it.info_ou_constatacao} for it in itens_prev]
 
-        # Fallback caso não haja anterior
+        # Fallback caso não haja anterior: apenas Referência, Constatação e Situação (sem linhas de sentido/pista)
         if not ncs_from_prev and not ncs_reais.empty:
-            pistas_ncs = {}
-            if "Pista" in ncs_reais.columns:
-                for _, nc_row in ncs_reais.iterrows():
-                    p_val = str(nc_row.get("Pista", "")).strip() if not pd.isna(nc_row.get("Pista")) else ""
-                    p_key = p_val if p_val else "Única"
-                    pistas_ncs.setdefault(p_key, []).append(nc_row)
-            else:
-                pistas_ncs["Única"] = [r for _, r in ncs_reais.iterrows()]
-
-            for pista, items in pistas_ncs.items():
-                if pista != "Única":
-                    ncs_from_prev.append({
-                        "type": "section",
-                        "text": f"PE - 024, PISTA SENTIDO {pista.upper()}"
-                    })
-                for nc_row in items:
-                    ncs_from_prev.append({
-                        "id_nc": str(nc_row.get("Identificação", "")).strip(),
-                        "info_ou_constatacao": str(nc_row.get("Não Conformidade", "")).strip()
-                    })
+            for _, nc_row in ncs_reais.iterrows():
+                ncs_from_prev.append({
+                    "id_nc": str(nc_row.get("Identificação", "")).strip(),
+                    "info_ou_constatacao": str(nc_row.get("Não Conformidade", "")).strip()
+                })
 
         headers = get_crc_monitoramento_quadro1_headers(data_vistoria_atual)
         col_widths = CRC_MONITORAMENTO_QUADRO1_COL_WIDTHS

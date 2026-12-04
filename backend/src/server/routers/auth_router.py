@@ -58,15 +58,27 @@ def _executar(fn, *args, **kwargs):
         raise HTTPException(status_code=exc.status_code, detail=str(exc))
 
 
+def _cookie_security_flags(request: Request) -> tuple[bool, str]:
+    forwarded_proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+    is_https = (
+        request.url.scheme == "https"
+        or forwarded_proto == "https"
+        or os.environ.get("VERCEL", "") == "1"
+        or os.environ.get("RENDER", "").lower() == "true"
+    )
+    # Cross-origin (Vercel -> Render) em HTTPS exige SameSite=None; Secure.
+    return (True, "none") if is_https else (False, "lax")
+
+
 def _aplicar_cookies_sessao(request: Request, response: Response, sessao: SessaoAutenticada) -> None:
-    is_secure = os.environ.get("VERCEL", "") == "1" or request.url.scheme == "https"
+    is_secure, samesite_policy = _cookie_security_flags(request)
     response.set_cookie(
         key=ACCESS_COOKIE_NAME, value=sessao.access_token, httponly=True, secure=is_secure,
-        samesite="strict", max_age=ACCESS_COOKIE_MAX_AGE, path="/",
+        samesite=samesite_policy, max_age=ACCESS_COOKIE_MAX_AGE, path="/",
     )
     response.set_cookie(
         key=REFRESH_COOKIE_NAME, value=sessao.refresh_token, httponly=True, secure=is_secure,
-        samesite="strict", max_age=REFRESH_COOKIE_MAX_AGE, path="/api/auth",
+        samesite=samesite_policy, max_age=REFRESH_COOKIE_MAX_AGE, path="/api/auth",
     )
 
 
@@ -207,8 +219,9 @@ def logout_corporativo(
         except Exception:
             pass
 
-    response.delete_cookie(ACCESS_COOKIE_NAME, path="/")
-    response.delete_cookie(REFRESH_COOKIE_NAME, path="/api/auth")
+    is_secure, samesite_policy = _cookie_security_flags(request)
+    response.delete_cookie(ACCESS_COOKIE_NAME, path="/", secure=is_secure, samesite=samesite_policy)
+    response.delete_cookie(REFRESH_COOKIE_NAME, path="/api/auth", secure=is_secure, samesite=samesite_policy)
     return {"ok": True}
 
 

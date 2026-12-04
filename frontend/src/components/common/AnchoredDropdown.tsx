@@ -11,28 +11,61 @@ export function useAnchoredDropdown() {
   const anchorElRef = useRef<HTMLElement | null>(null);
   const [open, setOpen] = useState(false);
   const [rect, setRect] = useState<{
-    top: number;
+    top?: number;
+    bottom?: number;
     left: number;
     width: number;
+    maxHeight: number;
   } | null>(null);
 
   const updatePos = () => {
     const container = cardRef.current;
-    const anchor = anchorElRef.current || container;
+    const anchor =
+      anchorElRef.current &&
+      typeof anchorElRef.current.getBoundingClientRect === "function"
+        ? anchorElRef.current
+        : container;
     if (anchor) {
       const ar = anchor.getBoundingClientRect();
       const cr = container ? container.getBoundingClientRect() : ar;
-      setRect({ top: ar.bottom + 6, left: cr.left, width: cr.width });
+      const viewportMargin = 12;
+      const preferredMaxHeight = 256;
+      const spaceBelow = window.innerHeight - ar.bottom - viewportMargin;
+      const spaceAbove = ar.top - viewportMargin;
+      const openUpward = spaceBelow < 180 && spaceAbove > spaceBelow;
+
+      const width = Math.min(cr.width, window.innerWidth - 16);
+      const left = Math.max(8, Math.min(cr.left, window.innerWidth - width - 8));
+
+      if (openUpward) {
+        setRect({
+          bottom: window.innerHeight - ar.top + 6,
+          left,
+          width,
+          maxHeight: Math.min(preferredMaxHeight, Math.max(120, spaceAbove - 6)),
+        });
+      } else {
+        setRect({
+          top: ar.bottom + 6,
+          left,
+          width,
+          maxHeight: Math.min(preferredMaxHeight, Math.max(120, spaceBelow - 6)),
+        });
+      }
     }
   };
 
-  const openFor = (anchorEl?: HTMLElement | null) => {
-    anchorElRef.current = anchorEl || null;
+  const openFor = (anchorEl?: HTMLElement | React.SyntheticEvent | null) => {
+    anchorElRef.current =
+      anchorEl &&
+      typeof (anchorEl as HTMLElement).getBoundingClientRect === "function"
+        ? (anchorEl as HTMLElement)
+        : null;
     updatePos();
     setOpen(true);
   };
 
-  const toggle = (anchorEl?: HTMLElement | null) => {
+  const toggle = (anchorEl?: HTMLElement | React.SyntheticEvent | null) => {
     if (open) {
       setOpen(false);
       return;
@@ -78,12 +111,15 @@ export function AnchoredPortalMenu({
       <div
         style={{
           position: "fixed",
-          top: dropdown.rect.top,
+          ...(dropdown.rect.bottom !== undefined
+            ? { bottom: dropdown.rect.bottom }
+            : { top: dropdown.rect.top }),
           left: dropdown.rect.left,
           width: dropdown.rect.width,
+          maxHeight: dropdown.rect.maxHeight,
           zIndex: 9999,
         }}
-        className="max-h-64 overflow-y-auto rounded-2xl border border-border bg-white p-1.5 shadow-2xl"
+        className="overflow-y-auto rounded-2xl border border-border bg-white p-1.5 shadow-2xl"
       >
         <div className="flex flex-col gap-0.5">{children}</div>
       </div>
