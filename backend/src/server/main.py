@@ -92,7 +92,7 @@ app.include_router(sync_router)
 app.include_router(historico_router)
 
 
-@app.get("/api/health")
+@app.api_route("/api/health", methods=["GET", "HEAD"])
 def health_check():
     """Rota leve para health check do Render e ping keep-alive de 10 minutos."""
     return {"status": "ok"}

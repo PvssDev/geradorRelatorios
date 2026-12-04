@@ -1013,12 +1013,30 @@ class HttpSupabaseGateway:
         algum_online = any(s["status"] == "online" for s in servicos.values())
         status_geral = "online" if todos_online else ("degraded" if algum_online else "offline")
 
+        is_vercel = os.environ.get("VERCEL") == "1"
+        is_render = os.environ.get("RENDER", "").lower() == "true"
+        ambiente = (
+            os.environ.get("VERCEL_ENV")
+            or ("vercel" if is_vercel else ("render" if is_render else "local"))
+        )
+        regiao = (
+            os.environ.get("VERCEL_REGION")
+            or os.environ.get("RENDER_REGION")
+            or ("render" if is_render else "local")
+        )
+        commit_raw = (
+            os.environ.get("VERCEL_GIT_COMMIT_SHA")
+            or os.environ.get("RENDER_GIT_COMMIT")
+            or ""
+        )
+
         return {
             "status_geral": status_geral,
-            "hospedado_vercel": os.environ.get("VERCEL") == "1",
-            "ambiente": os.environ.get("VERCEL_ENV") or ("vercel" if os.environ.get("VERCEL") == "1" else "local"),
-            "regiao": os.environ.get("VERCEL_REGION") or "local",
-            "commit_sha": (os.environ.get("VERCEL_GIT_COMMIT_SHA") or "")[:7] or None,
+            "hospedado_vercel": is_vercel,
+            "hospedado_render": is_render,
+            "ambiente": ambiente,
+            "regiao": regiao,
+            "commit_sha": commit_raw[:7] or None,
             "python_versao": platform.python_version(),
             "latencia_total_ms": round((time.perf_counter() - t_ini) * 1000, 1),
             "timestamp_utc": datetime.now(timezone.utc).isoformat(),
