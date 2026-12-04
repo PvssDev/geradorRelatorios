@@ -6,7 +6,7 @@ import pytest
 from PIL import Image
 from fastapi.testclient import TestClient
 
-from api.index import app
+from server.main import app
 
 client = TestClient(app)
 
