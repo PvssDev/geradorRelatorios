@@ -55,6 +55,47 @@ export async function parseErrorDetail(res: Response, fallback: string): Promise
   return fallback;
 }
 
+const WEB_ACCESS_TOKEN_KEY = "arpe_web_access_token";
+const WEB_REFRESH_TOKEN_KEY = "arpe_web_refresh_token";
+
+function getStoredAccessToken(): string {
+  try {
+    return window.sessionStorage.getItem(WEB_ACCESS_TOKEN_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+function getStoredRefreshToken(): string {
+  try {
+    return window.sessionStorage.getItem(WEB_REFRESH_TOKEN_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+function saveStoredTokens(accessToken?: string, refreshToken?: string): void {
+  try {
+    if (accessToken) {
+      window.sessionStorage.setItem(WEB_ACCESS_TOKEN_KEY, accessToken);
+    }
+    if (refreshToken) {
+      window.sessionStorage.setItem(WEB_REFRESH_TOKEN_KEY, refreshToken);
+    }
+  } catch {
+    // Ignora falhas de sessionStorage em modos restritos
+  }
+}
+
+function clearStoredTokens(): void {
+  try {
+    window.sessionStorage.removeItem(WEB_ACCESS_TOKEN_KEY);
+    window.sessionStorage.removeItem(WEB_REFRESH_TOKEN_KEY);
+  } catch {
+    // Ignora falhas de sessionStorage
+  }
+}
+
 let refreshInFlight: Promise<PerfilUsuario | null> | null = null;
 
 async function tryRefreshOnce(): Promise<PerfilUsuario | null> {
@@ -86,6 +127,14 @@ export async function authFetch(
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), timeoutMs);
     try {
+      const storedAccess = getStoredAccessToken();
+      const baseHeaders: Record<string, string> = {
+        "Content-Type": "application/json",
+        "X-Requested-With": "XMLHttpRequest",
+      };
+      if (storedAccess) {
+        baseHeaders.Authorization = `Bearer ${storedAccess}`;
+      }
       return await fetch(url, {
         ...init,
         signal: controller.signal,
@@ -93,8 +142,7 @@ export async function authFetch(
         cache: "no-store",
         redirect: "error",
         headers: {
-          "Content-Type": "application/json",
-          "X-Requested-With": "XMLHttpRequest",
+          ...baseHeaders,
           ...(init.headers || {}),
         },
       });
@@ -132,13 +180,19 @@ export async function loginWebApi(payload: LoginPayload): Promise<PerfilUsuario>
       res.status
     );
   }
-  const data = (await res.json()) as { perfil: PerfilUsuario };
+  const data = (await res.json()) as {
+    perfil: PerfilUsuario;
+    access_token?: string;
+    refresh_token?: string;
+  };
+  saveStoredTokens(data.access_token, data.refresh_token);
   return data.perfil;
 }
 
 export async function fetchCurrentUserApi(): Promise<PerfilUsuario | null> {
   const res = await authFetch(AUTH_ENDPOINTS.me, { method: "GET" }, 3500);
   if (res.status === 401 || res.status === 403) {
+    clearStoredTokens();
     return null;
   }
   if (!res.ok) {
@@ -152,16 +206,32 @@ export async function fetchCurrentUserApi(): Promise<PerfilUsuario | null> {
 }
 
 export async function refreshSessionWebApi(): Promise<PerfilUsuario | null> {
-  const res = await authFetch(AUTH_ENDPOINTS.refresh, { method: "POST" });
+  const storedRefresh = getStoredRefreshToken();
+  const res = await authFetch(
+    AUTH_ENDPOINTS.refresh,
+    {
+      method: "POST",
+      ...(storedRefresh ? { body: JSON.stringify({ refresh_token: storedRefresh }) } : {}),
+    },
+    8000,
+    false
+  );
   if (!res.ok) {
+    clearStoredTokens();
     return null;
   }
-  const data = (await res.json()) as { perfil: PerfilUsuario };
+  const data = (await res.json()) as {
+    perfil: PerfilUsuario;
+    access_token?: string;
+    refresh_token?: string;
+  };
+  saveStoredTokens(data.access_token, data.refresh_token);
   return data.perfil;
 }
 
 export async function logoutWebApi(): Promise<void> {
   await authFetch(AUTH_ENDPOINTS.logout, { method: "POST" }).catch(() => {});
+  clearStoredTokens();
 }
 
 export async function sendHeartbeatWebApi(): Promise<void> {

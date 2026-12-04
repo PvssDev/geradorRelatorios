@@ -9,6 +9,7 @@ import os
 import threading
 import time
 from typing import Any, Dict, List, Optional
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, Header, HTTPException, Query, Request, Response
 
@@ -85,6 +86,15 @@ def _aplicar_cookies_sessao(request: Request, response: Response, sessao: Sessao
 def _resposta_sessao(request: Request, response: Response, sessao: SessaoAutenticada, client_type: str) -> Dict[str, Any]:
     if client_type == "web":
         _aplicar_cookies_sessao(request, response, sessao)
+        origin = (request.headers.get("origin") or "").strip()
+        host = (request.headers.get("host") or "").strip()
+        is_cross_origin = bool(origin and host and urlparse(origin).netloc != host)
+        if is_cross_origin:
+            return {
+                "perfil": sessao.perfil,
+                "access_token": sessao.access_token,
+                "refresh_token": sessao.refresh_token,
+            }
         return {"perfil": sessao.perfil}
     return {"access_token": sessao.access_token, "refresh_token": sessao.refresh_token, "perfil": sessao.perfil}
 
