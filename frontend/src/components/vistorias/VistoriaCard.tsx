@@ -78,7 +78,7 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
     item.origemTipo === "nuvem" &&
     item.statusHandoff === "em_revisao" &&
     !isOwner;
-  const podePuxarNuvem = item.origemTipo === "nuvem" && isAdm;
+  const podePuxarNuvem = item.origemTipo === "nuvem" && (isOwner || isAdm);
   const podeRemoverNuvem = item.origemTipo === "nuvem" && (isOwner || isAdm);
 
   const [editandoNome, setEditandoNome] = useState(false);

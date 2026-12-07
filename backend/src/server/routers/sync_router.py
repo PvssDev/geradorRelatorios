@@ -378,10 +378,10 @@ def puxar_vistoria_da_nuvem(
                 status_code=409,
                 detail="Vistoria está em edição pelo proprietário e não pode ser puxada.",
             )
-        if caller["role"] != "adm":
+        if caller["role"] != "adm" and not is_owner:
             raise HTTPException(
                 status_code=403,
-                detail="Apenas administradores podem puxar vistorias da nuvem para a pasta local.",
+                detail="Apenas o autor ou administradores podem puxar esta vistoria da nuvem.",
             )
 
         fotos = gateway.list_fotos_temp_by_vistoria(vistoria_id)
