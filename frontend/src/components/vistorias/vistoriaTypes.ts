@@ -221,15 +221,20 @@ export interface VistoriaSubgaveta {
   readonly itens: VistoriaSubgavetaItem[];
 }
 
-function formatarDataParaGaveta(raw: string): string {
-  const val = (raw || "").trim();
-  if (!val) return "Sem data";
-  if (/^\d{4}-\d{2}-\d{2}/.test(val)) {
-    const [y, m, d] = val.slice(0, 10).split("-");
-    return `${d}/${m}/${y}`;
-  }
-  if (/^\d{2}\/\d{2}\/\d{4}$/.test(val)) return val;
-  return val;
+function extrairAnoParaGavetaFiscalizacao(item: VistoriaUnificadaItem): string {
+  const idClean = (item.idFiscalizacao || "").trim();
+  const matchIdAno = idClean.match(/^(\d{4})(?:[-_\s]|$)/);
+  if (matchIdAno) return matchIdAno[1];
+
+  const dataRaw = (item.dataVistoria || "").trim();
+  if (/^\d{4}/.test(dataRaw)) return dataRaw.slice(0, 4);
+  const matchBr = dataRaw.match(/^\d{2}\/\d{2}\/(\d{4})/);
+  if (matchBr) return matchBr[1];
+
+  const updRaw = (item.atualizadoEm || "").trim();
+  if (/^\d{4}/.test(updRaw)) return updRaw.slice(0, 4);
+
+  return "Sem ano";
 }
 
 function extrairNumeroFiscalizacao(idFisc: string): string {
@@ -295,7 +300,7 @@ export function agruparItensDaModalidadeEmGavetas(
   for (const item of itens) {
     const titulo =
       modalidade === "Fiscalização"
-        ? formatarDataParaGaveta(item.dataVistoria)
+        ? extrairAnoParaGavetaFiscalizacao(item)
         : extrairFiscalizacaoOrigemMonitoramento(item);
     const lista = mapa.get(titulo);
     if (lista) {
