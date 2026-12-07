@@ -293,32 +293,76 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
             </div>
           </div>
 
-          {/* Direita: Contadores rápidos (Fotos, NCs, PAs) */}
-          <div className="flex items-center gap-2">
-            <div className="rounded-2xl border border-border bg-[#f8fbff] px-3 py-2 text-center">
-              <div className="flex items-center justify-center gap-1 text-xs font-extrabold text-navy">
+          {/* Direita: Contadores limpos (Fotos, NCs, PAs) + ícones de ação abaixo */}
+          <div className="flex flex-col items-end gap-1.5">
+            <div className="flex items-center gap-3 text-xs font-extrabold">
+              <span
+                className="inline-flex items-center gap-1 text-navy"
+                title={`${item.totalFotos} foto(s)`}
+              >
                 <Camera className="h-3.5 w-3.5 text-accent" />
                 <span>{item.totalFotos}</span>
-              </div>
-              <div className="text-[10px] font-semibold text-muted-foreground">
-                Fotos
-              </div>
-            </div>
+              </span>
 
-            <div className="rounded-2xl border border-nc/25 bg-nc-soft px-3 py-2 text-center">
-              <div className="flex items-center justify-center gap-1 text-xs font-extrabold text-nc">
+              <span
+                className="inline-flex items-center gap-1 text-nc"
+                title={`${item.totalNcs} Não Conformidade(s)`}
+              >
                 <ShieldAlert className="h-3.5 w-3.5" />
                 <span>{item.totalNcs}</span>
-              </div>
-              <div className="text-[10px] font-semibold text-nc/80">NCs</div>
-            </div>
+              </span>
 
-            <div className="rounded-2xl border border-pa/25 bg-pa-soft px-3 py-2 text-center">
-              <div className="flex items-center justify-center gap-1 text-xs font-extrabold text-pa">
+              <span
+                className="inline-flex items-center gap-1 text-pa"
+                title={`${item.totalPas} Ponto(s) de Atenção`}
+              >
                 <AlertTriangle className="h-3.5 w-3.5" />
                 <span>{item.totalPas}</span>
-              </div>
-              <div className="text-[10px] font-semibold text-pa/80">PAs</div>
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => onVerDetalhes(item)}
+                className="p-1.5 text-[#071d36] transition-colors hover:text-accent"
+                title="Ver detalhes"
+                aria-label="Ver detalhes"
+              >
+                <Eye className="h-4 w-4" />
+              </button>
+
+              <button
+                type="button"
+                disabled={isBusy || emEdicaoPorOutro}
+                onClick={() => onCopiarParaLocal(item)}
+                title={
+                  emEdicaoPorOutro
+                    ? "Em edição pelo proprietário"
+                    : "Copiar para sua pasta local como cópia editável"
+                }
+                aria-label="Copiar para pasta local"
+                className="p-1.5 text-[#071d36] transition-colors hover:text-accent disabled:opacity-40"
+              >
+                <Copy className="h-4 w-4" />
+              </button>
+
+              {(item.origemTipo === "local" || podeRemoverNuvem) && (
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => onRemover(item)}
+                  className="p-1.5 text-[#071d36] transition-colors hover:text-red-600 disabled:opacity-40"
+                  title={
+                    item.origemTipo === "local"
+                      ? "Apagar vistoria da pasta local"
+                      : "Remover vistoria da nuvem"
+                  }
+                  aria-label="Apagar vistoria"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -353,17 +397,6 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={() => onVerDetalhes(item)}
-              className="btn-ghost-navy !py-2 !px-3 !text-xs"
-            >
-              <Eye className="h-3.5 w-3.5" />
-              <span>Detalhes</span>
-            </button>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
             {item.origemTipo === "local" && (
               <button
                 type="button"
@@ -375,7 +408,9 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
                 <span>Enviar p/ Nuvem</span>
               </button>
             )}
+          </div>
 
+          <div className="ml-auto flex flex-wrap items-center gap-2">
             {podePuxarNuvem && (
               <button
                 type="button"
@@ -393,21 +428,6 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
               </button>
             )}
 
-            <button
-              type="button"
-              disabled={isBusy || emEdicaoPorOutro}
-              onClick={() => onCopiarParaLocal(item)}
-              title={
-                emEdicaoPorOutro
-                  ? "Em edição pelo proprietário"
-                  : "Copiar para sua pasta local como cópia editável"
-              }
-              className="btn-ghost-navy !py-2 !px-3 !text-xs"
-            >
-              <Copy className="h-3.5 w-3.5 text-navy" />
-              <span>Copiar</span>
-            </button>
-
             {item.origemTipo === "nuvem" && isAdm && (
               <button
                 type="button"
@@ -417,23 +437,6 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
               >
                 <UserCog className="h-3.5 w-3.5" />
                 <span>Alterar Autor</span>
-              </button>
-            )}
-
-            {(item.origemTipo === "local" || podeRemoverNuvem) && (
-              <button
-                type="button"
-                disabled={isBusy}
-                onClick={() => onRemover(item)}
-                className="p-1.5 text-[#071d36] transition-colors hover:text-red-600 disabled:opacity-40"
-                title={
-                  item.origemTipo === "local"
-                    ? "Apagar vistoria da pasta local"
-                    : "Remover vistoria da nuvem"
-                }
-                aria-label="Apagar vistoria"
-              >
-                <Trash2 className="h-4 w-4" />
               </button>
             )}
           </div>

@@ -136,13 +136,14 @@ function normalizarDataIsoCurta(raw: string): string {
 }
 
 function obterTimestampOrdenacao(item: VistoriaUnificadaItem): number {
-  const dataIso = normalizarDataIsoCurta(item.dataVistoria);
   const atualizadoMs = Date.parse(item.atualizadoEm || "");
+  if (Number.isFinite(atualizadoMs) && atualizadoMs > 0) return atualizadoMs;
+  const dataIso = normalizarDataIsoCurta(item.dataVistoria);
   if (dataIso) {
     const dataMs = Date.parse(`${dataIso}T12:00:00Z`);
     if (Number.isFinite(dataMs)) return dataMs;
   }
-  return Number.isFinite(atualizadoMs) ? atualizadoMs : 0;
+  return 0;
 }
 
 export function filtrarEOrdenarVistorias(
