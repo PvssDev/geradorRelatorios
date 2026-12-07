@@ -19,10 +19,10 @@ import { useClickOutside } from "../hooks/useClickOutside";
 import {
   carregarEstadoDeGeradorBD,
   PastaNaoEncontradaError,
-  salvarEstadoEmGeradorBD,
   solicitarPastaGeradorBD,
   verificarStatusConexaoPasta,
 } from "../services/localDirectoryStorage";
+import { executarSalvarVistoriaLocalUnificada } from "../services/salvarVistoriaLocalAction";
 import { PastaGeradorBDModal } from "./modals/PastaGeradorBDModal";
 import logoIcone from "../assets/logo/logo_icone.png";
 
@@ -160,23 +160,9 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
     setIsSaving(true);
     setLastPendingAction("salvar");
     try {
-      const dirHandle = await solicitarPastaGeradorBD(false);
-      const res = await salvarEstadoEmGeradorBD(
-        dirHandle,
-        tipoRelatorio,
-        categoriaRelatorio,
-        ws,
-        useReportStore.getState().monitoringNewPhotoName
-      );
-      setPastaLocalStatus(true, dirHandle.name);
-      const extras = [
-        `${res.totalSessoes} relatório(s)`,
-        `${res.totalFotos} fotos`,
-        `${res.totalNcs} ocorrências`,
-      ];
-      if (res.totalArquivos > 0) extras.push(`${res.totalArquivos} anexo(s)`);
+      const { meta, dirName } = await executarSalvarVistoriaLocalUnificada();
       toast.success(
-        `Estado salvo com sucesso em ${dirHandle.name}! (${extras.join(", ")})`
+        `Vistoria "${meta.idFiscalizacao}" salva localmente em ${dirName} (${meta.totalFotos} foto(s), ${meta.totalNcs} NC(s), ${meta.totalPas} PA(s)).`
       );
       setStorageOpen(false);
     } catch (err: any) {

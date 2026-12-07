@@ -16,6 +16,7 @@ export {
   calcularCodificacaoCra,
   combinarFaixasRelacionadas,
   derivarProximaCodificacao,
+  getStateKey,
   obterProximoSequencialCra,
 } from "./domain/reportCodingRules";
 

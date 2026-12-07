@@ -84,6 +84,9 @@ export function createEmptyWorkspace(): ModalityWorkspaceState {
     activeFiscalizacaoIndex: 0,
     photosByFiscalizacao: {},
     sessionsById: {},
+    editingLocalPastaId: null,
+    editingCloudId: null,
+    editingOrigemTipo: null,
     ...createEmptySessionSnapshot(),
   };
 }

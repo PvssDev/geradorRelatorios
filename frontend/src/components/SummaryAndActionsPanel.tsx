@@ -10,7 +10,8 @@ import { toast } from "sonner";
 import { Card } from "./Card";
 import { ConfirmDeleteModal } from "./Modals";
 import { PastaNaoEncontradaError, solicitarPastaGeradorBD } from "../services/localDirectoryStorage";
-import { salvarWorkspaceAtivoComoVistoriaLocal } from "../services/vistoriasLocalStorage";
+import { removerVistoriaLocalUsuario } from "../services/vistoriasLocalStorage";
+import { executarSalvarVistoriaLocalUnificada } from "../services/salvarVistoriaLocalAction";
 import { enviarVistoriaParaNuvemApi } from "../services/vistoriasCloudApi";
 import { useAuthStore } from "../store/useAuthStore";
 import { extractActiveSessionSnapshot, useReportStore } from "../store/useReportStore";
@@ -56,27 +57,9 @@ export const SummaryAndActionsPanel: React.FC<SummaryAndActionsPanelProps> = ({
   const [sendingCloud, setSendingCloud] = useState(false);
 
   const handleSalvarVistoriaLocal = async () => {
-    if (!activeFisc || !activeFiscId) {
-      toast.error("Preencha os Dados Gerais (ID da Fiscalização) antes de salvar.");
-      return;
-    }
-    if (!perfil?.usuario) {
-      toast.error("Sessão de usuário inválida.");
-      return;
-    }
-
     setSavingLocal(true);
     try {
-      const dirHandle = await solicitarPastaGeradorBD(false);
-      setPastaLocalStatus(true, dirHandle.name);
-      const meta = await salvarWorkspaceAtivoComoVistoriaLocal({
-        dirHandle,
-        usuario: perfil.usuario,
-        autorNome: perfil.nome_completo,
-        tipo: tipoRelatorio,
-        categoria: categoriaRelatorio,
-        workspace: ws,
-      });
+      const { meta } = await executarSalvarVistoriaLocalUnificada();
       toast.success(
         `Vistoria "${meta.idFiscalizacao}" salva localmente (${meta.totalFotos} foto(s), ${meta.totalNcs} NC(s), ${meta.totalPas} PA(s)). Gere o relatório na aba Vistorias!`
       );
@@ -104,13 +87,27 @@ export const SummaryAndActionsPanel: React.FC<SummaryAndActionsPanelProps> = ({
     try {
       const snapshot = extractActiveSessionSnapshot(ws);
       const res = await enviarVistoriaParaNuvemApi({
-        id: activeFiscId,
+        id: ws.editingCloudId || ws.editingLocalPastaId || activeFiscId,
         idFiscalizacao: activeFiscId,
         tipo: tipoRelatorio,
         categoria: categoriaRelatorio,
         cabecalho: activeFisc,
         snapshot,
       });
+      if (ws.editingLocalPastaId && perfil?.usuario) {
+        try {
+          const dirHandle = await solicitarPastaGeradorBD(false);
+          await removerVistoriaLocalUsuario({
+            dirHandle,
+            usuario: perfil.usuario,
+            tipo: tipoRelatorio,
+            categoria: categoriaRelatorio,
+            pastaId: ws.editingLocalPastaId,
+          });
+        } catch {
+          // remoção local opcional caso pasta não esteja autorizada
+        }
+      }
       reiniciarModalidadeAtual();
       toast.success(
         `Vistoria "${res.id_fiscalizacao}" enviada para a nuvem (${res.total_fotos} foto(s))! Gerador reiniciado.`

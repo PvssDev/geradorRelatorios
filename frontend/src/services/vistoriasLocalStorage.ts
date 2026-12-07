@@ -205,6 +205,7 @@ export async function salvarWorkspaceAtivoComoVistoriaLocal(params: {
   tipo: TipoRelatorio;
   categoria: CategoriaRelatorio;
   workspace: ModalityWorkspaceState;
+  vistoriaIdExterno?: string;
 }): Promise<VistoriaLocalMeta> {
   const { workspace } = params;
   const idx = Math.max(
@@ -225,6 +226,7 @@ export async function salvarWorkspaceAtivoComoVistoriaLocal(params: {
     cabecalho,
     snapshot,
     origem: "local",
+    vistoriaIdExterno: params.vistoriaIdExterno,
   });
 }
 

@@ -14,7 +14,10 @@ import {
 import { toast } from "sonner";
 import { Card } from "./Card";
 import { ConfirmDeleteModal } from "./Modals";
+import { useAuthStore } from "../store/useAuthStore";
 import { useReportStore } from "../store/useReportStore";
+import { obterHandleSalvoIndexedDB } from "../services/localDirectoryStorage";
+import { listarVistoriasLocaisUsuario } from "../services/vistoriasLocalStorage";
 import { FiscalizacaoItem } from "../types/report.types";
 import { getConcessionTheme, isPerformanceModeActive } from "../utils/concessionTheme";
 import {
@@ -87,9 +90,14 @@ export const FiscalizacaoForm: React.FC<FiscalizacaoFormProps> = ({
     addFiscalizacao,
     upsertActiveFiscalizacao,
     deleteFiscalizacoesBulk,
+    pastaLocalConectada,
   } = useReportStore();
+  const usuarioAtivo = useAuthStore((s) => s.perfil?.usuario);
 
   const [fiscIndexToDelete, setFiscIndexToDelete] = useState<number | null>(null);
+  const [localExistingItems, setLocalExistingItems] = useState<
+    Array<{ pastaId: string; idFiscalizacao: string }>
+  >([]);
 
   const ws = getActiveWorkspace();
   const theme = getConcessionTheme(tipoRelatorio, categoriaRelatorio);
@@ -148,6 +156,71 @@ export const FiscalizacaoForm: React.FC<FiscalizacaoFormProps> = ({
     coordenadores.find((c) => c.nome === coord) ||
     coordenadores[0] ||
     null;
+
+  useEffect(() => {
+    let cancelled = false;
+    const carregarIdsLocais = async () => {
+      if (!usuarioAtivo) {
+        if (!cancelled) setLocalExistingItems([]);
+        return;
+      }
+      try {
+        const handle = await obterHandleSalvoIndexedDB(usuarioAtivo);
+        if (!handle) {
+          if (!cancelled) setLocalExistingItems([]);
+          return;
+        }
+        const lista = await listarVistoriasLocaisUsuario(handle, usuarioAtivo);
+        if (!cancelled) {
+          setLocalExistingItems(
+            lista
+              .filter(
+                (i) =>
+                  i.concessao === tipoRelatorio &&
+                  i.modalidade === categoriaRelatorio
+              )
+              .map((i) => ({
+                pastaId: i.pastaId,
+                idFiscalizacao: i.idFiscalizacao,
+              }))
+          );
+        }
+      } catch {
+        if (!cancelled) setLocalExistingItems([]);
+      }
+    };
+    void carregarIdsLocais();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    usuarioAtivo,
+    tipoRelatorio,
+    categoriaRelatorio,
+    pastaLocalConectada,
+    ws.editingLocalPastaId,
+  ]);
+
+  const isIdDuplicado = (rawId: string): boolean => {
+    const norm = rawId.trim().toLowerCase();
+    if (!norm) return false;
+    const inLocal = localExistingItems.some(
+      (e) =>
+        e.idFiscalizacao.trim().toLowerCase() === norm &&
+        e.pastaId !== ws.editingLocalPastaId
+    );
+    const inOtherActive = ws.fiscalizacoes.some(
+      (f, i) =>
+        i !== activeIdx &&
+        (f["ID da Fiscalização"] || "").trim().toLowerCase() === norm
+    );
+    return inLocal || inOtherActive;
+  };
+
+  const idDuplicadoLocal = useMemo(
+    () => isIdDuplicado(idFisc),
+    [idFisc, localExistingItems, ws.editingLocalPastaId, ws.fiscalizacoes, activeIdx]
+  );
 
   // Sincroniza quando alterna modalidade, índice ativo ou quando "Auto preenchimento" hidrata o workspace
   useEffect(() => {
@@ -319,16 +392,17 @@ export const FiscalizacaoForm: React.FC<FiscalizacaoFormProps> = ({
   const handleAddNewHeader = () => {
     const prefix = isMonitoring ? "MON" : "FISC";
     const year = dataIso.slice(0, 4) || String(new Date().getFullYear());
-    let seq = ws.fiscalizacoes.length + 1;
+    let seq = 1;
     let candidateId = `${prefix}-${tipoRelatorio}-${year}-${String(seq).padStart(
       3,
       "0"
     )}`;
-    const existingIds = new Set(
-      ws.fiscalizacoes.map((f) =>
+    const existingIds = new Set([
+      ...ws.fiscalizacoes.map((f) =>
         (f["ID da Fiscalização"] || "").trim().toLowerCase()
-      )
-    );
+      ),
+      ...localExistingItems.map((e) => e.idFiscalizacao.trim().toLowerCase()),
+    ]);
     while (existingIds.has(candidateId.toLowerCase())) {
       seq += 1;
       candidateId = `${prefix}-${tipoRelatorio}-${year}-${String(seq).padStart(
@@ -639,16 +713,28 @@ export const FiscalizacaoForm: React.FC<FiscalizacaoFormProps> = ({
             label={isMonitoring ? "ID do Monitoramento" : "ID da Fiscalização"}
           >
             <input
-              className={inputCls}
+              className={`${inputCls} ${
+                idDuplicadoLocal
+                  ? "!border-red-500 !bg-red-50/70 focus:!border-red-600 focus:!ring-red-200"
+                  : ""
+              }`}
               placeholder={`${
                 isMonitoring ? "MON" : "FISC"
               }-${tipoRelatorio}-${new Date().getFullYear()}-001`}
               value={idFisc}
               onChange={(e) => {
-                setIdFisc(e.target.value);
-                syncToStore({ id: e.target.value });
+                const nextId = e.target.value;
+                setIdFisc(nextId);
+                if (!isIdDuplicado(nextId)) {
+                  syncToStore({ id: nextId });
+                }
               }}
             />
+            {idDuplicadoLocal && (
+              <p className="mt-1 text-[11px] font-semibold text-red-600">
+                Já existe uma vistoria local com este ID. Informe outro nome.
+              </p>
+            )}
           </Field>
 
           <div

@@ -605,6 +605,21 @@ export const createSessionMediaSlice: StateCreator<
       };
     }),
 
+  setEditingOrigin: (origin) =>
+    set((state) => {
+      const key = getStateKey(state.tipoRelatorio, state.categoriaRelatorio);
+      const ws = state.workspaces[key];
+      return {
+        workspaces: {
+          ...state.workspaces,
+          [key]: {
+            ...ws,
+            ...origin,
+          },
+        },
+      };
+    }),
+
   importarEstadoModalidade: (tipo, categoria, dados) =>
     set((state) => {
       const key = getStateKey(tipo, categoria);
@@ -680,6 +695,9 @@ export const createSessionMediaSlice: StateCreator<
             activeFiscalizacaoIndex: activeIdx,
             photosByFiscalizacao: nextPhotosCache,
             sessionsById: nextSessions,
+            editingLocalPastaId: dados.editingLocalPastaId ?? null,
+            editingCloudId: dados.editingCloudId ?? null,
+            editingOrigemTipo: dados.editingOrigemTipo ?? null,
             ...applySessionSnapshot(activeSnapshot),
           },
         },

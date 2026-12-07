@@ -23,6 +23,7 @@ import {
   renomearVistoriaLocalUsuario,
   resolverNomeUnicoLocal,
   salvarVistoriaLocalUsuario,
+  salvarWorkspaceAtivoComoVistoriaLocal,
   VistoriaLocalCompleta,
 } from "../../services/vistoriasLocalStorage";
 import { AuthApiError } from "../../services/authApi";
@@ -39,7 +40,11 @@ import {
   verificarVersaoVistoriasNuvemApi,
 } from "../../services/vistoriasCloudApi";
 import { useAuthStore } from "../../store/useAuthStore";
-import { useReportStore } from "../../store/useReportStore";
+import {
+  getStateKey,
+  ModalityWorkspaceState,
+  useReportStore,
+} from "../../store/useReportStore";
 import {
   getConcessionTheme,
   isPerformanceModeActive,
@@ -104,6 +109,7 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
     setTipoRelatorio,
     setCategoriaRelatorio,
     importarEstadoModalidade,
+    workspaces,
   } = useReportStore();
 
   const theme = getConcessionTheme(tipoRelatorio, categoriaRelatorio);
@@ -128,6 +134,8 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
   const [reatribuirTarget, setReatribuirTarget] =
     useState<VistoriaUnificadaItem | null>(null);
   const [itemToDelete, setItemToDelete] =
+    useState<VistoriaUnificadaItem | null>(null);
+  const [pendingOpenItem, setPendingOpenItem] =
     useState<VistoriaUnificadaItem | null>(null);
 
   const carregarLocais = useCallback(
@@ -354,7 +362,28 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
     }
   };
 
-  const handleAbrirNoGerador = async (item: VistoriaUnificadaItem) => {
+  const workspaceTemEstadoEmAndamento = (
+    targetWs?: ModalityWorkspaceState
+  ): boolean => {
+    if (!targetWs) return false;
+    if (
+      targetWs.photos.length > 0 ||
+      targetWs.registrosNc.length > 0 ||
+      targetWs.oldPhotosToMatch.length > 0 ||
+      Boolean(targetWs.documentoAnteriorFile)
+    ) {
+      return true;
+    }
+    return targetWs.fiscalizacoes.some((f) =>
+      Boolean(
+        (f["ID da Fiscalização"] || "").trim() ||
+          (f.Data || "").trim() ||
+          (f.Cidade || "").trim()
+      )
+    );
+  };
+
+  const executarAbrirNoGerador = async (item: VistoriaUnificadaItem) => {
     setBusyKey(item.key);
     try {
       const dados = await obterDadosCompletosVistoria(item);
@@ -371,6 +400,11 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
         documentoAnteriorMeta: dados.snapshot.documentoAnteriorMeta,
         planilhaElegibilidadeFile: dados.snapshot.planilhaElegibilidadeFile,
         oldPhotosToMatch: dados.snapshot.oldPhotosToMatch,
+        editingLocalPastaId:
+          item.origemTipo === "local" ? item.pastaId || null : null,
+        editingCloudId:
+          item.origemTipo === "nuvem" ? item.id : item.rawLocal?.id || null,
+        editingOrigemTipo: item.origemTipo,
       });
       toast.success(`Vistoria ${item.idFiscalizacao} aberta no Gerador.`);
       onOpenInGenerator();
@@ -381,6 +415,58 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
     } finally {
       setBusyKey(null);
     }
+  };
+
+  const handleAbrirNoGerador = async (item: VistoriaUnificadaItem) => {
+    const latestWorkspaces = useReportStore.getState().workspaces;
+    const targetWs = latestWorkspaces[getStateKey(item.concessao, item.modalidade)];
+    if (workspaceTemEstadoEmAndamento(targetWs)) {
+      setPendingOpenItem(item);
+      return;
+    }
+    await executarAbrirNoGerador(item);
+  };
+
+  const handleSalvarExistenteEAbrirNova = async () => {
+    if (!pendingOpenItem) return;
+    const item = pendingOpenItem;
+    const targetWs =
+      useReportStore.getState().workspaces[
+        getStateKey(item.concessao, item.modalidade)
+      ];
+    setPendingOpenItem(null);
+
+    if (targetWs && perfil?.usuario) {
+      setBusyKey(item.key);
+      try {
+        const dirHandle = await solicitarPastaGeradorBD(false);
+        setPastaLocalStatus(true, dirHandle.name);
+        await salvarWorkspaceAtivoComoVistoriaLocal({
+          dirHandle,
+          usuario: perfil.usuario,
+          autorNome: perfil.nome_completo,
+          tipo: item.concessao,
+          categoria: item.modalidade,
+          workspace: targetWs,
+          vistoriaIdExterno: targetWs.editingLocalPastaId || undefined,
+        });
+        toast.success("Estado anterior salvo localmente.");
+      } catch (err) {
+        if (err instanceof Error && err.name === "AbortError") {
+          setBusyKey(null);
+          return;
+        }
+        toast.error(
+          err instanceof Error
+            ? err.message
+            : "Não foi possível salvar o estado em andamento."
+        );
+        setBusyKey(null);
+        return;
+      }
+    }
+
+    await executarAbrirNoGerador(item);
   };
 
   const handleEnviarParaNuvem = async (item: VistoriaUnificadaItem) => {
@@ -1026,6 +1112,72 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
           onClose={() => setItemToDelete(null)}
         />
       )}
+
+      {pendingOpenItem && (() => {
+        const targetWs =
+          workspaces[
+            getStateKey(pendingOpenItem.concessao, pendingOpenItem.modalidade)
+          ];
+        const existingIdx = Math.max(
+          0,
+          Math.min(
+            targetWs?.activeFiscalizacaoIndex ?? 0,
+            Math.max(0, (targetWs?.fiscalizacoes.length ?? 1) - 1)
+          )
+        );
+        const existingId =
+          targetWs?.fiscalizacoes[existingIdx]?.["ID da Fiscalização"]?.trim() ||
+          "Sem ID definido";
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
+            <div className="w-full max-w-md rounded-2xl border border-border bg-white p-6 shadow-2xl space-y-4">
+              <div className="space-y-1.5">
+                <h3 className="text-base font-extrabold text-navy">
+                  Vistoria em andamento no Gerador
+                </h3>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  Já existe um preenchimento em andamento em{" "}
+                  <strong>
+                    {pendingOpenItem.concessao} · {pendingOpenItem.modalidade}
+                  </strong>{" "}
+                  ({existingId} · {targetWs?.photos.length ?? 0} foto(s),{" "}
+                  {targetWs?.registrosNc.length ?? 0} ocorrência(s)). Deseja salvar
+                  esse estado antes de abrir{" "}
+                  <strong>{pendingOpenItem.idFiscalizacao}</strong>?
+                </p>
+              </div>
+              <div className="flex flex-col gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => void handleSalvarExistenteEAbrirNova()}
+                  className="btn-tactile-navy w-full justify-center !py-2.5 !text-xs"
+                >
+                  Salvar existente localmente e abrir nova
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = pendingOpenItem;
+                    setPendingOpenItem(null);
+                    void executarAbrirNoGerador(target);
+                  }}
+                  className="w-full rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-bold text-amber-800 hover:bg-amber-100 transition"
+                >
+                  Descartar existente e abrir nova
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPendingOpenItem(null)}
+                  className="btn-ghost-navy w-full justify-center !py-2 !text-xs"
+                >
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

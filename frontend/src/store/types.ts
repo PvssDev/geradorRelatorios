@@ -28,6 +28,9 @@ export interface InspectionSessionSnapshot {
   planilhaElegibilidadeFile: File | null;
   oldPhotosToMatch: MonitoramentoAnteriorItem[];
   relatoriosGerados: RelatorioGeradoItem[];
+  editingLocalPastaId?: string | null;
+  editingCloudId?: string | null;
+  editingOrigemTipo?: "local" | "nuvem" | null;
 }
 
 export interface ModalityWorkspaceState {
@@ -46,6 +49,9 @@ export interface ModalityWorkspaceState {
   planilhaElegibilidadeFile: File | null;
   oldPhotosToMatch: MonitoramentoAnteriorItem[];
   relatoriosGerados: RelatorioGeradoItem[];
+  editingLocalPastaId?: string | null;
+  editingCloudId?: string | null;
+  editingOrigemTipo?: "local" | "nuvem" | null;
 }
 
 export interface RelacionarFotoParams {
@@ -124,6 +130,11 @@ export interface SessionMediaSlice {
   deleteFiscalizacoesBulk: (ids: string[]) => void;
   reiniciarModalidadeAtual: () => void;
   setRelatoriosGerados: (items: RelatorioGeradoItem[]) => void;
+  setEditingOrigin: (origin: {
+    editingLocalPastaId?: string | null;
+    editingCloudId?: string | null;
+    editingOrigemTipo?: "local" | "nuvem" | null;
+  }) => void;
   importarEstadoModalidade: (
     tipo: TipoRelatorio,
     categoria: CategoriaRelatorio,
@@ -139,6 +150,9 @@ export interface SessionMediaSlice {
       documentoAnteriorMeta?: MonitoramentoAnteriorMeta | null;
       planilhaElegibilidadeFile?: File | null;
       oldPhotosToMatch?: MonitoramentoAnteriorItem[];
+      editingLocalPastaId?: string | null;
+      editingCloudId?: string | null;
+      editingOrigemTipo?: "local" | "nuvem" | null;
     }
   ) => void;
 }

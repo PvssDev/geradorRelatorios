@@ -47,7 +47,17 @@ export function buildAutoFillPatch(state: ReportStore) {
 
   const todayBr = new Date().toLocaleDateString("pt-BR");
   const year = new Date().getFullYear();
-  const idPadrao = `${isMon ? "MON" : "FISC"}-${tipoRel}-${year}-001`;
+  const existingIds = new Set(
+    ws.fiscalizacoes.map((f) =>
+      (f["ID da Fiscalização"] || "").trim().toLowerCase()
+    )
+  );
+  let seqAuto = 1;
+  let idPadrao = `${isMon ? "MON" : "FISC"}-${tipoRel}-${year}-${String(seqAuto).padStart(3, "0")}`;
+  while (existingIds.has(idPadrao.toLowerCase())) {
+    seqAuto += 1;
+    idPadrao = `${isMon ? "MON" : "FISC"}-${tipoRel}-${year}-${String(seqAuto).padStart(3, "0")}`;
+  }
   const cidadePadrao =
     tipoRel === "CRA"
       ? "Cabo de Santo Agostinho / Ipojuca"
