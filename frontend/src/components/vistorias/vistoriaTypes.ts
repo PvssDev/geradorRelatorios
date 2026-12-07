@@ -210,6 +210,124 @@ const ORDEM_MODALIDADES: readonly CategoriaRelatorio[] = [
   "Monitoramento",
 ];
 
+export interface VistoriaSubgavetaItem {
+  readonly item: VistoriaUnificadaItem;
+  readonly labelCompacto: string;
+}
+
+export interface VistoriaSubgaveta {
+  readonly chave: string;
+  readonly titulo: string;
+  readonly itens: VistoriaSubgavetaItem[];
+}
+
+function formatarDataParaGaveta(raw: string): string {
+  const val = (raw || "").trim();
+  if (!val) return "Sem data";
+  if (/^\d{4}-\d{2}-\d{2}/.test(val)) {
+    const [y, m, d] = val.slice(0, 10).split("-");
+    return `${d}/${m}/${y}`;
+  }
+  if (/^\d{2}\/\d{2}\/\d{4}$/.test(val)) return val;
+  return val;
+}
+
+function extrairNumeroFiscalizacao(idFisc: string): string {
+  const clean = (idFisc || "").trim();
+  const matchDataNum = clean.match(/^\d{4}(?:-\d{2}-\d{2})?[-_](\d+(?:\s*\(\d+\))?)$/);
+  if (matchDataNum) return matchDataNum[1];
+  const matchSufixoNum = clean.match(/^.+?[-_](\d+(?:\s*\(\d+\))?)$/);
+  if (matchSufixoNum) return matchSufixoNum[1];
+  return clean || "01";
+}
+
+function extrairFiscalizacaoOrigemMonitoramento(item: VistoriaUnificadaItem): string {
+  const meta = item.rawNuvem?.payload_json?.documento_anterior_meta as
+    | Record<string, unknown>
+    | undefined;
+  const metaFisc =
+    (typeof meta?.id_fiscalizacao === "string" && meta.id_fiscalizacao.trim()) ||
+    (typeof meta?.fiscalizacao_origem === "string" && meta.fiscalizacao_origem.trim()) ||
+    "";
+  if (metaFisc) return metaFisc;
+
+  const idClean = (item.idFiscalizacao || "").trim();
+  const matchAnoSeq = idClean.match(/\b(\d{4}-\d{2,3})\b/);
+  if (matchAnoSeq) return matchAnoSeq[1];
+
+  const semPrefixoMon = idClean
+    .replace(/^\d+\s*[º°]?\s*monitoramento\s*[-–:]?\s*/i, "")
+    .replace(/\s*\(\d+\)\s*$/, "")
+    .trim();
+  return semPrefixoMon || idClean || "Sem referência";
+}
+
+function extrairLabelMonitoramento(item: VistoriaUnificadaItem, fallbackIdx: number): string {
+  const idClean = (item.idFiscalizacao || "").trim();
+  const copiaSuffix = idClean.match(/(\s*\(\d+\))$/)?.[1] || "";
+
+  const meta = item.rawNuvem?.payload_json?.documento_anterior_meta as
+    | Record<string, unknown>
+    | undefined;
+  const nCurrRaw = meta?.N_curr;
+  const nCurr =
+    typeof nCurrRaw === "number" || (typeof nCurrRaw === "string" && /^\d+$/.test(nCurrRaw.trim()))
+      ? Number(nCurrRaw)
+      : null;
+  if (nCurr && nCurr > 0) {
+    return `${nCurr}º Monitoramento${copiaSuffix}`;
+  }
+
+  const matchOrdinal = idClean.match(/(\d+)\s*[º°]\s*monitoramento/i);
+  if (matchOrdinal) {
+    return `${matchOrdinal[1]}º Monitoramento${copiaSuffix}`;
+  }
+
+  return `${fallbackIdx + 1}º Monitoramento${copiaSuffix}`;
+}
+
+export function agruparItensDaModalidadeEmGavetas(
+  modalidade: CategoriaRelatorio,
+  itens: VistoriaUnificadaItem[]
+): VistoriaSubgaveta[] {
+  const mapa = new Map<string, VistoriaUnificadaItem[]>();
+
+  for (const item of itens) {
+    const titulo =
+      modalidade === "Fiscalização"
+        ? formatarDataParaGaveta(item.dataVistoria)
+        : extrairFiscalizacaoOrigemMonitoramento(item);
+    const lista = mapa.get(titulo);
+    if (lista) {
+      lista.push(item);
+    } else {
+      mapa.set(titulo, [item]);
+    }
+  }
+
+  const gavetas: VistoriaSubgaveta[] = [];
+  for (const [titulo, lista] of mapa.entries()) {
+    const ordenados =
+      modalidade === "Monitoramento"
+        ? [...lista].sort((a, b) => obterTimestampOrdenacao(a) - obterTimestampOrdenacao(b))
+        : lista;
+
+    gavetas.push({
+      chave: `${modalidade}:${titulo}`,
+      titulo,
+      itens: ordenados.map((item, idx) => ({
+        item,
+        labelCompacto:
+          modalidade === "Fiscalização"
+            ? extrairNumeroFiscalizacao(item.idFiscalizacao)
+            : extrairLabelMonitoramento(item, idx),
+      })),
+    });
+  }
+
+  return gavetas;
+}
+
 export function agruparVistoriasPorConcessaoEModalidade(
   itens: VistoriaUnificadaItem[]
 ): VistoriaGrupoConcessao[] {

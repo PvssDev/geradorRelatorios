@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Camera,
   Check,
+  ChevronUp,
   CloudDownload,
   CloudUpload,
   Copy,
@@ -31,6 +32,8 @@ interface VistoriaCardProps {
   currentUserRole?: UserRole;
   busyKey: string | null;
   softShadow?: boolean;
+  compactDefault?: boolean;
+  compactLabel?: string;
   onGerarRelatorio: (item: VistoriaUnificadaItem) => void;
   onVerDetalhes: (item: VistoriaUnificadaItem) => void;
   onAbrirNoGerador: (item: VistoriaUnificadaItem) => void;
@@ -54,6 +57,8 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
   currentUserRole,
   busyKey,
   softShadow = false,
+  compactDefault = false,
+  compactLabel,
   onGerarRelatorio,
   onVerDetalhes,
   onAbrirNoGerador,
@@ -84,6 +89,7 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
   const [editandoNome, setEditandoNome] = useState(false);
   const [rascunhoNome, setRascunhoNome] = useState(item.idFiscalizacao);
   const [salvandoNome, setSalvandoNome] = useState(false);
+  const [expanded, setExpanded] = useState(!compactDefault);
 
   const iniciarRenomeio = async () => {
     if (!isOwner || isBusy || editandoNome) return;
@@ -117,9 +123,24 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
     }
   };
 
+  if (compactDefault && !expanded) {
+    return (
+      <button
+        type="button"
+        onClick={() => setExpanded(true)}
+        style={{ backgroundColor: theme.primary }}
+        title={`${item.idFiscalizacao} · Clique para expandir`}
+        className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold text-white shadow-sm transition-all duration-150 hover:brightness-110 active:scale-[0.98]"
+      >
+        <span>{compactLabel || item.idFiscalizacao}</span>
+        {emEdicaoPorOutro && <Lock className="h-3 w-3 opacity-90" />}
+      </button>
+    );
+  }
+
   return (
     <article
-      className={`group relative overflow-hidden rounded-3xl ${GENERATOR_CARD_CLS} ${softShadow
+      className={`group relative w-full overflow-hidden rounded-3xl ${GENERATOR_CARD_CLS} ${softShadow
           ? "!shadow-[0_2px_8px_-3px_rgba(7,29,54,0.06)]"
           : "shadow-[0_10px_28px_-10px_rgba(7,29,54,0.14)]"
         }`}
@@ -149,6 +170,18 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
                 <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-ok-soft px-2.5 py-0.5 text-[10px] font-bold text-ok">
                   Emitida
                 </span>
+              )}
+
+              {compactDefault && (
+                <button
+                  type="button"
+                  onClick={() => setExpanded(false)}
+                  title="Recolher cartão"
+                  className="ml-auto inline-flex items-center gap-1 rounded-lg border border-border bg-white px-2 py-0.5 text-[10px] font-bold text-slate-600 hover:bg-secondary hover:text-navy transition"
+                >
+                  <ChevronUp className="h-3 w-3" />
+                  <span>Recolher</span>
+                </button>
               )}
             </div>
 
