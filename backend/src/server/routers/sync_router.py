@@ -207,8 +207,7 @@ def listar_vistorias_sincronizadas(
     gateway: HttpSupabaseGateway = Depends(get_supabase_gateway),
 ):
     try:
-        autor_filter = None if pode_aprovar_acessos(caller["role"]) else str(caller["id"])
-        rows = gateway.list_vistorias_transito(autor_id_filter=autor_filter)
+        rows = gateway.list_vistorias_transito(autor_id_filter=None)
         if concessao:
             rows = [r for r in rows if r.get("concessao") == concessao]
         if modalidade:
@@ -224,8 +223,7 @@ def verificar_versao_vistorias_sincronizadas(
     gateway: HttpSupabaseGateway = Depends(get_supabase_gateway),
 ):
     try:
-        autor_filter = None if pode_aprovar_acessos(caller["role"]) else str(caller["id"])
-        return gateway.get_vistorias_transito_versao(autor_id_filter=autor_filter)
+        return gateway.get_vistorias_transito_versao(autor_id_filter=None)
     except SupabaseGatewayError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc))
 
@@ -380,13 +378,11 @@ def puxar_vistoria_da_nuvem(
                 status_code=409,
                 detail="Vistoria está em edição pelo proprietário e não pode ser puxada.",
             )
-        pode_puxar = (
-            caller["role"] == "adm"
-            or is_owner
-            or (caller["role"] == "coordenador" and autor_role in ("analista", "coordenador"))
-        )
-        if not pode_puxar:
-            raise HTTPException(status_code=403, detail="Sem permissão para puxar esta vistoria.")
+        if caller["role"] != "adm":
+            raise HTTPException(
+                status_code=403,
+                detail="Apenas administradores podem puxar vistorias da nuvem para a pasta local.",
+            )
 
         fotos = gateway.list_fotos_temp_by_vistoria(vistoria_id)
         fotos_urls = [

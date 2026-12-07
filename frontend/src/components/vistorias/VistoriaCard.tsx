@@ -74,12 +74,11 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
       item.autorUsuario.toLowerCase() === currentUsername.toLowerCase()
       : Boolean(currentUserId && item.autorId === currentUserId);
   const isAdm = currentUserRole === "adm";
-  const isCoord = currentUserRole === "coordenador";
   const emEdicaoPorOutro =
     item.origemTipo === "nuvem" &&
     item.statusHandoff === "em_revisao" &&
     !isOwner;
-  const podePuxarNuvem = item.origemTipo === "nuvem" && (isOwner || isAdm || isCoord);
+  const podePuxarNuvem = item.origemTipo === "nuvem" && isAdm;
   const podeRemoverNuvem = item.origemTipo === "nuvem" && (isOwner || isAdm);
 
   const [editandoNome, setEditandoNome] = useState(false);

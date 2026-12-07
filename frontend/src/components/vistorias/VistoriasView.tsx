@@ -288,7 +288,7 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
       });
     }
 
-    const nuvemDados = await obterVistoriaNuvemSomenteLeituraApi(item.id);
+    const nuvemDados = await obterVistoriaNuvemSomenteLeituraApi(item.id, true);
     return {
       cabecalho: nuvemDados.cabecalho,
       snapshot: nuvemDados.snapshot,
