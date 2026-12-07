@@ -10,6 +10,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { toast } from "sonner";
+import { ConfirmDeleteModal } from "../Modals";
 import { gerarRelatoriosApi } from "../../services/api";
 import {
   solicitarPastaGeradorBD,
@@ -125,6 +126,8 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
   const [detalheItem, setDetalheItem] = useState<VistoriaUnificadaItem | null>(null);
   const [detalheLocal, setDetalheLocal] = useState<VistoriaLocalCompleta | null>(null);
   const [reatribuirTarget, setReatribuirTarget] =
+    useState<VistoriaUnificadaItem | null>(null);
+  const [itemToDelete, setItemToDelete] =
     useState<VistoriaUnificadaItem | null>(null);
 
   const carregarLocais = useCallback(
@@ -821,7 +824,7 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
                   onPuxarParaLocal={(v) => void handlePuxarParaLocal(v)}
                   onCopiarParaLocal={(v) => void handleCopiarParaLocal(v)}
                   onAlterarAutor={(v) => setReatribuirTarget(v)}
-                  onRemover={(v) => void handleRemover(v)}
+                  onRemover={(v) => setItemToDelete(v)}
                   onIniciarEdicaoNome={handleIniciarEdicaoNome}
                   onCancelarEdicaoNome={handleCancelarEdicaoNome}
                   onSalvarNovoNome={handleSalvarNovoNome}
@@ -936,7 +939,7 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
                   onPuxarParaLocal={(v) => void handlePuxarParaLocal(v)}
                   onCopiarParaLocal={(v) => void handleCopiarParaLocal(v)}
                   onAlterarAutor={(v) => setReatribuirTarget(v)}
-                  onRemover={(v) => void handleRemover(v)}
+                  onRemover={(v) => setItemToDelete(v)}
                   onIniciarEdicaoNome={handleIniciarEdicaoNome}
                   onCancelarEdicaoNome={handleCancelarEdicaoNome}
                   onSalvarNovoNome={handleSalvarNovoNome}
@@ -994,6 +997,33 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
             await carregarTudo(true);
           }}
           onClose={() => setReatribuirTarget(null)}
+        />
+      )}
+
+      {itemToDelete && (
+        <ConfirmDeleteModal
+          title={
+            itemToDelete.origemTipo === "nuvem"
+              ? "Excluir Vistoria da Nuvem"
+              : "Excluir Vistoria Local"
+          }
+          description={`Tem certeza de que deseja excluir a vistoria "${itemToDelete.idFiscalizacao}"? ${
+            itemToDelete.origemTipo === "nuvem"
+              ? "Ela será removida permanentemente da nuvem para todos os usuários."
+              : "Os dados e fotos salvos na sua pasta local serão removidos permanentemente."
+          }`}
+          itemsPreview={[
+            `Identificação: ${itemToDelete.idFiscalizacao}`,
+            `Concessão / Modalidade: ${itemToDelete.concessao} · ${itemToDelete.modalidade}`,
+            `Origem: ${itemToDelete.origemTipo === "nuvem" ? "Nuvem" : "Pasta Local"}`,
+            ...(itemToDelete.autorNome ? [`Autor: ${itemToDelete.autorNome}`] : []),
+          ]}
+          onConfirm={() => {
+            const target = itemToDelete;
+            setItemToDelete(null);
+            void handleRemover(target);
+          }}
+          onClose={() => setItemToDelete(null)}
         />
       )}
     </div>
