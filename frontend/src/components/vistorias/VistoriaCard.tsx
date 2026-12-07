@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { motion } from "framer-motion";
 import {
   AlertTriangle,
   Camera,
@@ -21,7 +22,7 @@ import {
 } from "lucide-react";
 import { UserAvatar } from "../auth/UserAvatar";
 import { GENERATOR_CARD_CLS, formatarDataHoraPt } from "../admin/adminFormatters";
-import { getConcessionTheme } from "../../utils/concessionTheme";
+import { getConcessionTheme, isPerformanceModeActive } from "../../utils/concessionTheme";
 import { UserRole } from "../../types/auth.types";
 import { VistoriaUnificadaItem } from "./vistoriaTypes";
 
@@ -123,26 +124,42 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
     }
   };
 
+  const isPerf = isPerformanceModeActive();
+
   if (compactDefault && !expanded) {
     return (
-      <button
+      <motion.button
         type="button"
+        layout="position"
+        initial={isPerf ? false : { opacity: 0, scale: 0.92 }}
+        animate={{ opacity: 1, scale: 1 }}
+        whileHover={isPerf ? undefined : { y: -1, scale: 1.03 }}
+        whileTap={isPerf ? undefined : { scale: 0.96 }}
+        transition={isPerf ? { duration: 0 } : { duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
         onClick={() => setExpanded(true)}
         style={{ backgroundColor: theme.primary }}
         title={`${item.idFiscalizacao} · Clique para expandir`}
-        className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold text-white shadow-sm transition-all duration-150 hover:brightness-110 active:scale-[0.98]"
+        className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold text-white shadow-sm hover:brightness-110"
       >
         <span>{compactLabel || item.idFiscalizacao}</span>
         {emEdicaoPorOutro && <Lock className="h-3 w-3 opacity-90" />}
-      </button>
+      </motion.button>
     );
   }
 
   return (
-    <article
+    <motion.article
+      layout={compactDefault ? "position" : undefined}
+      initial={
+        compactDefault && !isPerf ? { opacity: 0, scale: 0.97, y: 4 } : false
+      }
+      animate={{ opacity: 1, scale: 1, y: 0 }}
+      transition={
+        isPerf ? { duration: 0 } : { duration: 0.2, ease: [0.22, 1, 0.36, 1] }
+      }
       className={`group relative w-full overflow-hidden rounded-3xl ${GENERATOR_CARD_CLS} ${softShadow
-          ? "!shadow-[0_2px_8px_-3px_rgba(7,29,54,0.06)]"
-          : "shadow-[0_10px_28px_-10px_rgba(7,29,54,0.14)]"
+        ? "!shadow-[0_2px_8px_-3px_rgba(7,29,54,0.06)]"
+        : "shadow-[0_10px_28px_-10px_rgba(7,29,54,0.14)]"
         }`}
     >
       {/* Barra lateral temática da concessão/modalidade */}
@@ -422,6 +439,6 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
           </div>
         </div>
       </div>
-    </article>
+    </motion.article>
   );
 };
