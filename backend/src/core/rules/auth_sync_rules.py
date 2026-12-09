@@ -614,7 +614,10 @@ def montar_acervo_monitoramento_nuvem(
             pa_txt = str(occ.get("Ponto de Atenção") or "").strip()
             nc_txt = str(occ.get("Não Conformidade") or "").strip()
             tipo_achado = str(occ.get("tipo_achado") or occ.get("tipoAchado") or "").upper()
-            if tipo_achado == "PA" or (pa_txt and not nc_txt):
+            pa_normalizado = pa_txt.lower()
+            pa_eh_neutro = pa_normalizado in ("", "-", "n/a", "na", "nao", "não", "false", "0", "nenhum", "nenhuma")
+            eh_pa_explicito = tipo_achado == "PA" or (not pa_eh_neutro and not nc_txt)
+            if eh_pa_explicito:
                 continue
 
             situacao = str(occ.get("Situação") or occ.get("situacao") or "Pendente")
