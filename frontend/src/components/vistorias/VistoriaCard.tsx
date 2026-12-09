@@ -334,6 +334,23 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
                 <Eye className="h-4 w-4" />
               </button>
 
+              {item.origemTipo === "nuvem" && onFecharVistoria && (
+                <button
+                  type="button"
+                  disabled={isBusy || emEdicaoPorOutro}
+                  onClick={() => onFecharVistoria(item)}
+                  title={
+                    emEdicaoPorOutro
+                      ? "Em edição pelo proprietário"
+                      : "Fechar vistoria"
+                  }
+                  aria-label="Fechar vistoria"
+                  className="p-1.5 text-[#071d36] transition-colors hover:text-amber-600 disabled:opacity-40"
+                >
+                  <Lock className="h-4 w-4" />
+                </button>
+              )}
+
               <button
                 type="button"
                 disabled={isBusy || emEdicaoPorOutro}
@@ -427,23 +444,6 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
               >
                 <CloudDownload className="h-3.5 w-3.5 text-ok" />
                 <span>Puxar p/ Pasta Local</span>
-              </button>
-            )}
-
-            {item.origemTipo === "nuvem" && onFecharVistoria && (
-              <button
-                type="button"
-                disabled={isBusy || emEdicaoPorOutro}
-                onClick={() => onFecharVistoria(item)}
-                title={
-                  emEdicaoPorOutro
-                    ? "Em edição pelo proprietário"
-                    : "Fechar vistoria e mover para Vistorias Fechadas"
-                }
-                className="btn-ghost-navy !py-2 !px-3 !text-xs"
-              >
-                <Lock className="h-3.5 w-3.5 text-navy" />
-                <span>Fechar Vistoria</span>
               </button>
             )}
 
