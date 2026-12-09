@@ -382,8 +382,8 @@ export const VistoriasFechadasView: React.FC<VistoriasFechadasViewProps> = ({
   };
 
   return (
-    <div className="min-h-screen w-full bg-[radial-gradient(circle_at_top_right,#f8fbff,#eef4fb_55%,#e8eff8)] pb-16">
-      <div className="sticky top-0 z-30 border-b border-border/70 bg-white/85 px-5 py-4 backdrop-blur-md lg:px-8">
+    <div className="min-h-screen w-full pb-16">
+      <div className="sticky top-0 z-30 border-b border-[#d8e5f2]/80 bg-white/95 px-5 py-4 backdrop-blur-md shadow-[0_6px_18px_-6px_rgba(7,29,54,0.10)] lg:px-8">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <button
