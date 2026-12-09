@@ -288,13 +288,38 @@ async function hidratarVistoriaNuvem(
       : [];
 
   const photos: UploadedPhotoItem[] = [];
+  let fotosComFalha = 0;
   for (let i = 0; i < fotosList.length; i++) {
     const f = fotosList[i];
-    if (!f.download_url) continue;
     try {
-      const imgRes = await fetch(f.download_url);
-      if (!imgRes.ok) continue;
-      const blob = await imgRes.blob();
+      let blob: Blob | null = null;
+      if (f.download_url) {
+        try {
+          const imgRes = await fetch(f.download_url);
+          if (imgRes.ok) {
+            blob = await imgRes.blob();
+          }
+        } catch {
+          // fallback via proxy do backend abaixo
+        }
+      }
+
+      if (!blob && f.id) {
+        const proxyRes = await authFetch(
+          `${SYNC_ENDPOINTS.vistorias}/${encodeURIComponent(v.id)}/fotos/${encodeURIComponent(f.id)}/conteudo?para_copia=true`,
+          { method: "GET" },
+          20_000
+        );
+        if (proxyRes.ok) {
+          blob = await proxyRes.blob();
+        }
+      }
+
+      if (!blob) {
+        fotosComFalha++;
+        continue;
+      }
+
       const file = new File([blob], f.nome_arquivo, {
         type: blob.type || "image/jpeg",
       });
@@ -306,8 +331,19 @@ async function hidratarVistoriaNuvem(
         uploadOrder: i + 1,
       });
     } catch {
-      // ignora foto inacessível
+      fotosComFalha++;
     }
+  }
+
+  if (fotosList.length > 0 && photos.length === 0) {
+    throw new Error(
+      `Não foi possível baixar nenhuma das ${fotosList.length} foto(s) da vistoria na nuvem.`
+    );
+  }
+  if (fotosComFalha > 0) {
+    console.warn(
+      `${fotosComFalha} foto(s) da vistoria ${v.id_fiscalizacao} falharam ao baixar.`
+    );
   }
 
   const snapshot: InspectionSessionSnapshot = {

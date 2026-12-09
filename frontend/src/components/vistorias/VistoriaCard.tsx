@@ -4,7 +4,6 @@ import {
   AlertTriangle,
   Camera,
   Check,
-  ChevronUp,
   CloudDownload,
   CloudUpload,
   Copy,
@@ -35,15 +34,20 @@ interface VistoriaCardProps {
   softShadow?: boolean;
   compactDefault?: boolean;
   compactLabel?: string;
+  fechadaMode?: boolean;
+  subLabel?: string | null;
+  compactAttention?: boolean;
+  extraAlertSlot?: React.ReactNode;
+  extraActionSlot?: React.ReactNode;
   onGerarRelatorio: (item: VistoriaUnificadaItem) => void;
-  onVerDetalhes: (item: VistoriaUnificadaItem) => void;
-  onAbrirNoGerador: (item: VistoriaUnificadaItem) => void;
-  onEnviarNuvem: (item: VistoriaUnificadaItem) => void;
-  onPuxarParaLocal: (item: VistoriaUnificadaItem) => void;
+  onVerDetalhes?: (item: VistoriaUnificadaItem) => void;
+  onAbrirNoGerador?: (item: VistoriaUnificadaItem) => void;
+  onEnviarNuvem?: (item: VistoriaUnificadaItem) => void;
+  onPuxarParaLocal?: (item: VistoriaUnificadaItem) => void;
   onCopiarParaLocal: (item: VistoriaUnificadaItem) => void;
-  onAlterarAutor: (item: VistoriaUnificadaItem) => void;
+  onAlterarAutor?: (item: VistoriaUnificadaItem) => void;
   onFecharVistoria?: (item: VistoriaUnificadaItem) => void;
-  onRemover: (item: VistoriaUnificadaItem) => void;
+  onRemover?: (item: VistoriaUnificadaItem) => void;
   onIniciarEdicaoNome?: (item: VistoriaUnificadaItem) => Promise<void> | void;
   onCancelarEdicaoNome?: (item: VistoriaUnificadaItem) => Promise<void> | void;
   onSalvarNovoNome?: (
@@ -61,6 +65,11 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
   softShadow = false,
   compactDefault = false,
   compactLabel,
+  fechadaMode = false,
+  subLabel,
+  compactAttention = false,
+  extraAlertSlot,
+  extraActionSlot,
   onGerarRelatorio,
   onVerDetalhes,
   onAbrirNoGerador,
@@ -141,10 +150,13 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
         onClick={() => setExpanded(true)}
         style={{ backgroundColor: theme.primary }}
         title={`${item.idFiscalizacao} · Clique para expandir`}
-        className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold text-white shadow-sm hover:brightness-110"
+        className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold text-white shadow-sm hover:brightness-110 ${
+          compactAttention ? "ring-2 ring-amber-400 ring-offset-1" : ""
+        }`}
       >
         <span>{compactLabel || item.idFiscalizacao}</span>
         {emEdicaoPorOutro && <Lock className="h-3 w-3 opacity-90" />}
+        {compactAttention && <AlertTriangle className="h-3.5 w-3.5 text-amber-200" />}
       </motion.button>
     );
   }
@@ -159,53 +171,106 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
       transition={
         isPerf ? { duration: 0 } : { duration: 0.2, ease: [0.22, 1, 0.36, 1] }
       }
-      className={`group relative w-full overflow-hidden rounded-3xl ${GENERATOR_CARD_CLS} ${softShadow
-        ? "!shadow-[0_2px_8px_-3px_rgba(7,29,54,0.06)]"
-        : "shadow-[0_10px_28px_-10px_rgba(7,29,54,0.14)]"
-        }`}
+      onClick={
+        compactDefault
+          ? (e) => {
+              if (
+                (e.target as HTMLElement).closest(
+                  "button, a, input, select, textarea"
+                )
+              ) {
+                return;
+              }
+              setExpanded(false);
+            }
+          : undefined
+      }
+      title={compactDefault ? "Clique no cartão para recolher" : undefined}
+      className={`group relative w-full overflow-hidden rounded-3xl ${
+        compactDefault ? "cursor-pointer " : ""
+      }${
+        compactAttention
+          ? "border border-amber-400 bg-amber-50/90 shadow-md ring-1 ring-amber-300"
+          : `${GENERATOR_CARD_CLS} ${softShadow
+              ? "!shadow-[0_2px_8px_-3px_rgba(7,29,54,0.06)]"
+              : "shadow-[0_10px_28px_-10px_rgba(7,29,54,0.14)]"
+            }`
+      }`}
     >
       {/* Barra lateral temática da concessão/modalidade */}
       <div
-        className="border-l-4 p-5"
+        className={fechadaMode ? "border-l-4 p-3.5" : "border-l-4 p-5"}
         style={{ borderLeftColor: theme.primary }}
       >
-        <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           {/* Esquerda: Identidade e Metadados */}
-          <div className="min-w-0 flex-1 space-y-2.5">
+          <div className={`min-w-0 flex-1 ${fechadaMode ? "space-y-1.5" : "space-y-2.5"}`}>
             <div className="flex flex-wrap items-center gap-2">
-              <span
-                className="rounded-lg px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white"
-                style={{ backgroundColor: theme.primary }}
-              >
-                {item.concessao} · {item.modalidade}
-              </span>
+              {fechadaMode && item.modalidade === "Monitoramento" && compactLabel ? (
+                <span className="text-sm font-extrabold text-navy">
+                  {compactLabel}
+                </span>
+              ) : (
+                <span
+                  className="rounded-lg px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white"
+                  style={{ backgroundColor: theme.primary }}
+                >
+                  {fechadaMode
+                    ? item.idFiscalizacao
+                    : `${item.concessao} · ${item.modalidade}`}
+                </span>
+              )}
 
-              {item.origemTipo === "nuvem" && item.statusHandoff === "em_revisao" && (
+              {fechadaMode && (
+                <div
+                  className="group/author inline-flex items-center rounded-full bg-slate-100/80 p-0.5 transition-all hover:pr-2"
+                  title={`${item.autorNome} (@${item.autorUsuario})`}
+                >
+                  <UserAvatar
+                    nomeCompleto={item.autorNome}
+                    usuario={item.autorUsuario}
+                    size={18}
+                  />
+                  <span className="max-w-0 overflow-hidden whitespace-nowrap text-[11px] font-semibold text-foreground opacity-0 transition-all duration-200 group-hover/author:ml-1.5 group-hover/author:max-w-[200px] group-hover/author:opacity-100">
+                    {item.autorNome}
+                  </span>
+                </div>
+              )}
+
+              {subLabel && (
+                <span className="rounded-full bg-secondary px-2.5 py-0.5 text-[10px] font-bold text-navy">
+                  {subLabel}
+                </span>
+              )}
+              {!fechadaMode && item.origemTipo === "nuvem" && item.statusHandoff === "em_revisao" && (
                 <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[10px] font-bold text-amber-700">
                   <Lock className="h-3 w-3" /> Em edição
                 </span>
               )}
-              {item.origemTipo === "nuvem" && item.statusHandoff === "emitida" && (
+              {!fechadaMode && item.origemTipo === "nuvem" && item.statusHandoff === "emitida" && (
                 <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-ok-soft px-2.5 py-0.5 text-[10px] font-bold text-ok">
                   Emitida
                 </span>
               )}
-
-              {compactDefault && (
-                <button
-                  type="button"
-                  onClick={() => setExpanded(false)}
-                  title="Recolher cartão"
-                  className="ml-auto inline-flex items-center gap-1 rounded-lg border border-border bg-white px-2 py-0.5 text-[10px] font-bold text-slate-600 hover:bg-secondary hover:text-navy transition"
-                >
-                  <ChevronUp className="h-3 w-3" />
-                  <span>Recolher</span>
-                </button>
-              )}
             </div>
 
-            <div>
-              {editandoNome ? (
+            {fechadaMode ? (
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] leading-tight text-muted-foreground">
+                {item.localOuTrecho && (
+                  <span className="inline-flex min-w-0 items-center gap-1 font-medium text-foreground/85">
+                    <MapPin className="h-3 w-3 shrink-0 text-slate-blue" />
+                    <span className="truncate">{item.localOuTrecho}</span>
+                  </span>
+                )}
+                <span className="font-mono text-[10px] text-muted-foreground">
+                  {item.localOuTrecho ? "· " : ""}
+                  {formatarDataHoraPt(item.atualizadoEm)}
+                </span>
+              </div>
+            ) : (
+              <>
+                <div>
+                  {editandoNome ? (
                 <div className="flex items-center gap-1.5">
                   <input
                     type="text"
@@ -293,6 +358,8 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
                 Atualizada {formatarDataHoraPt(item.atualizadoEm)}
               </span>
             </div>
+              </>
+            )}
           </div>
 
           {/* Direita: Contadores limpos (Fotos, NCs, PAs) + ícones de ação abaixo */}
@@ -323,78 +390,90 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
               </span>
             </div>
 
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => onVerDetalhes(item)}
-                className="p-1.5 text-[#071d36] transition-colors hover:text-accent"
-                title="Ver detalhes"
-                aria-label="Ver detalhes"
-              >
-                <Eye className="h-4 w-4" />
-              </button>
+            {!fechadaMode && (
+              <div className="flex items-center gap-1">
+                {onVerDetalhes && (
+                  <button
+                    type="button"
+                    onClick={() => onVerDetalhes(item)}
+                    className="p-1.5 text-[#071d36] transition-colors hover:text-accent"
+                    title="Ver detalhes"
+                    aria-label="Ver detalhes"
+                  >
+                    <Eye className="h-4 w-4" />
+                  </button>
+                )}
 
-              {item.origemTipo === "nuvem" && onFecharVistoria && (
+                {item.origemTipo === "nuvem" && onFecharVistoria && (
+                  <button
+                    type="button"
+                    disabled={isBusy || emEdicaoPorOutro}
+                    onClick={() => onFecharVistoria(item)}
+                    title={
+                      emEdicaoPorOutro
+                        ? "Em edição pelo proprietário"
+                        : "Fechar vistoria"
+                    }
+                    aria-label="Fechar vistoria"
+                    className="p-1.5 text-[#071d36] transition-colors hover:text-amber-600 disabled:opacity-40"
+                  >
+                    <Lock className="h-4 w-4" />
+                  </button>
+                )}
+
                 <button
                   type="button"
                   disabled={isBusy || emEdicaoPorOutro}
-                  onClick={() => onFecharVistoria(item)}
+                  onClick={() => onCopiarParaLocal(item)}
                   title={
                     emEdicaoPorOutro
                       ? "Em edição pelo proprietário"
-                      : "Fechar vistoria"
+                      : "Copiar para sua pasta local como cópia editável"
                   }
-                  aria-label="Fechar vistoria"
-                  className="p-1.5 text-[#071d36] transition-colors hover:text-amber-600 disabled:opacity-40"
+                  aria-label="Copiar para pasta local"
+                  className="p-1.5 text-[#071d36] transition-colors hover:text-accent disabled:opacity-40"
                 >
-                  <Lock className="h-4 w-4" />
+                  <Copy className="h-4 w-4" />
                 </button>
-              )}
 
-              <button
-                type="button"
-                disabled={isBusy || emEdicaoPorOutro}
-                onClick={() => onCopiarParaLocal(item)}
-                title={
-                  emEdicaoPorOutro
-                    ? "Em edição pelo proprietário"
-                    : "Copiar para sua pasta local como cópia editável"
-                }
-                aria-label="Copiar para pasta local"
-                className="p-1.5 text-[#071d36] transition-colors hover:text-accent disabled:opacity-40"
-              >
-                <Copy className="h-4 w-4" />
-              </button>
-
-              {(item.origemTipo === "local" || podeRemoverNuvem) && (
-                <button
-                  type="button"
-                  disabled={isBusy}
-                  onClick={() => onRemover(item)}
-                  className="p-1.5 text-[#071d36] transition-colors hover:text-red-600 disabled:opacity-40"
-                  title={
-                    item.origemTipo === "local"
-                      ? "Apagar vistoria da pasta local"
-                      : "Remover vistoria da nuvem"
-                  }
-                  aria-label="Apagar vistoria"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              )}
-            </div>
+                {onRemover && (item.origemTipo === "local" || podeRemoverNuvem) && (
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => onRemover(item)}
+                    className="p-1.5 text-[#071d36] transition-colors hover:text-red-600 disabled:opacity-40"
+                    title={
+                      item.origemTipo === "local"
+                        ? "Apagar vistoria da pasta local"
+                        : "Remover vistoria da nuvem"
+                    }
+                    aria-label="Apagar vistoria"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
+        {extraAlertSlot}
+
         {/* Barra de Ações */}
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-3">
-          <div className="flex flex-wrap items-center gap-2">
+        <div
+          className={`flex flex-wrap items-center justify-between gap-2 border-t border-border/70 ${
+            fechadaMode ? "mt-2.5 pt-2" : "mt-4 pt-3"
+          }`}
+        >
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               disabled={isBusy}
               onClick={() => onGerarRelatorio(item)}
               style={{ backgroundColor: theme.primary }}
-              className="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold text-white shadow-md transition-all duration-200 hover:brightness-110 active:translate-y-[1px] disabled:opacity-50"
+              className={`inline-flex items-center gap-1.5 rounded-xl font-bold text-white shadow-sm transition-all duration-200 hover:brightness-110 active:translate-y-[1px] disabled:opacity-50 ${
+                fechadaMode ? "px-3 py-1.5 text-xs" : "px-4 py-2 text-xs shadow-md"
+              }`}
             >
               {isBusy ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -404,7 +483,22 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
               <span>Gerar Relatório (.docx)</span>
             </button>
 
-            {item.origemTipo === "local" && (
+            {extraActionSlot}
+
+            {fechadaMode && (
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => onCopiarParaLocal(item)}
+                title="Duplicar para sua pasta local como cópia editável"
+                aria-label="Duplicar para pasta local"
+                className="p-1.5 text-[#071d36] transition-colors hover:text-accent disabled:opacity-40"
+              >
+                <Copy className="h-4 w-4" />
+              </button>
+            )}
+
+            {!fechadaMode && item.origemTipo === "local" && onAbrirNoGerador && (
               <button
                 type="button"
                 disabled={isBusy}
@@ -416,7 +510,7 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
               </button>
             )}
 
-            {item.origemTipo === "local" && (
+            {!fechadaMode && item.origemTipo === "local" && onEnviarNuvem && (
               <button
                 type="button"
                 disabled={isBusy}
@@ -429,36 +523,38 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
             )}
           </div>
 
-          <div className="ml-auto flex flex-wrap items-center gap-2">
-            {podePuxarNuvem && (
-              <button
-                type="button"
-                disabled={isBusy || emEdicaoPorOutro}
-                onClick={() => onPuxarParaLocal(item)}
-                title={
-                  emEdicaoPorOutro
-                    ? "Em edição pelo proprietário"
-                    : "Puxar para sua pasta local (remove da nuvem)"
-                }
-                className="btn-ghost-navy !py-2 !px-3 !text-xs"
-              >
-                <CloudDownload className="h-3.5 w-3.5 text-ok" />
-                <span>Puxar p/ Pasta Local</span>
-              </button>
-            )}
+          {!fechadaMode && (
+            <div className="ml-auto flex flex-wrap items-center gap-2">
+              {podePuxarNuvem && onPuxarParaLocal && (
+                <button
+                  type="button"
+                  disabled={isBusy || emEdicaoPorOutro}
+                  onClick={() => onPuxarParaLocal(item)}
+                  title={
+                    emEdicaoPorOutro
+                      ? "Em edição pelo proprietário"
+                      : "Puxar para sua pasta local (remove da nuvem)"
+                  }
+                  className="btn-ghost-navy !py-2 !px-3 !text-xs"
+                >
+                  <CloudDownload className="h-3.5 w-3.5 text-ok" />
+                  <span>Puxar p/ Pasta Local</span>
+                </button>
+              )}
 
-            {item.origemTipo === "nuvem" && isAdm && (
-              <button
-                type="button"
-                disabled={isBusy}
-                onClick={() => onAlterarAutor(item)}
-                className="btn-ghost-navy !py-2 !px-3 !text-xs"
-              >
-                <UserCog className="h-3.5 w-3.5" />
-                <span>Alterar Autor</span>
-              </button>
-            )}
-          </div>
+              {item.origemTipo === "nuvem" && isAdm && onAlterarAutor && (
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => onAlterarAutor(item)}
+                  className="btn-ghost-navy !py-2 !px-3 !text-xs"
+                >
+                  <UserCog className="h-3.5 w-3.5" />
+                  <span>Alterar Autor</span>
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </motion.article>

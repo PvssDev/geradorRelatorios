@@ -12,6 +12,7 @@ import {
 import { toast } from "sonner";
 import { ConfirmDeleteModal } from "../Modals";
 import { gerarRelatoriosApi } from "../../services/api";
+import { downloadBase64Docx } from "../../services/vistoriaActionsShared";
 import {
   solicitarPastaGeradorBD,
   verificarStatusConexaoPasta,
@@ -72,25 +73,6 @@ import {
 interface VistoriasViewProps {
   onToggleMobileMenu: () => void;
   onOpenInGenerator: () => void;
-}
-
-function downloadBase64Docx(rel: RelatorioGeradoItem): void {
-  const byteChars = atob(rel.base64);
-  const byteNumbers = new Array(byteChars.length);
-  for (let i = 0; i < byteChars.length; i++) {
-    byteNumbers[i] = byteChars.charCodeAt(i);
-  }
-  const blob = new Blob([new Uint8Array(byteNumbers)], {
-    type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = rel.nome;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export const VistoriasView: React.FC<VistoriasViewProps> = ({

@@ -1,26 +1,30 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  Activity,
   AlertTriangle,
-  Calendar,
-  Camera,
   Check,
   ChevronDown,
-  FolderKanban,
-  Lock,
+  ClipboardCheck,
   Menu,
   RefreshCw,
   ShieldAlert,
   Unlock,
   X,
 } from "lucide-react";
-import { useAuthStore } from "../../store/useAuthStore";
 import { toast } from "sonner";
+import { useAuthStore } from "../../store/useAuthStore";
+import { useReportStore } from "../../store/useReportStore";
+import {
+  copiarVistoriaNuvemParaPastaLocal,
+  gerarEBaixarRelatorioDeDados,
+} from "../../services/vistoriaActionsShared";
 import {
   VistoriaNuvemItem,
   decidirQuebraFechadaApi,
   decidirSubstituicaoFechadaApi,
   listarVistoriasFechadasApi,
+  obterVistoriaNuvemSomenteLeituraApi,
   quebrarVistoriaFechadaApi,
 } from "../../services/vistoriasCloudApi";
 import { TipoRelatorio } from "../../types/report.types";
@@ -28,8 +32,9 @@ import {
   getConcessionTheme,
   isPerformanceModeActive,
 } from "../../utils/concessionTheme";
-import { GENERATOR_CARD_CLS, formatarDataHoraPt } from "../admin/adminFormatters";
-import { UserAvatar } from "../auth/UserAvatar";
+import { GENERATOR_CARD_CLS } from "../admin/adminFormatters";
+import { VistoriaCard } from "./VistoriaCard";
+import { converterNuvemParaItem } from "./vistoriaTypes";
 
 interface VistoriasFechadasViewProps {
   onToggleMobileMenu: () => void;
@@ -57,6 +62,7 @@ export const VistoriasFechadasView: React.FC<VistoriasFechadasViewProps> = ({
   onToggleMobileMenu,
 }) => {
   const perfil = useAuthStore((s) => s.perfil);
+  const setPastaLocalStatus = useReportStore((s) => s.setPastaLocalStatus);
   const isAdm = perfil?.role === "adm";
   const isPerf = isPerformanceModeActive();
 
@@ -141,6 +147,53 @@ export const VistoriasFechadasView: React.FC<VistoriasFechadasViewProps> = ({
     setGruposFechados((prev) => ({ ...prev, [chave]: !prev[chave] }));
   };
 
+  const handleGerarRelatorio = async (v: VistoriaNuvemItem) => {
+    setBusyId(v.id);
+    try {
+      const dados = await obterVistoriaNuvemSomenteLeituraApi(v.id, true);
+      const qtd = await gerarEBaixarRelatorioDeDados({
+        concessao: v.concessao,
+        modalidade: v.modalidade,
+        cabecalho: dados.cabecalho,
+        snapshot: dados.snapshot,
+      });
+      toast.success(
+        `Relatório de ${v.id_fiscalizacao} gerado e baixado (${qtd} arquivo)!`
+      );
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Falha ao gerar relatório."
+      );
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleCopiarParaLocal = async (v: VistoriaNuvemItem) => {
+    if (!perfil?.usuario) return;
+    setBusyId(v.id);
+    try {
+      const { novoNome, nomePasta } = await copiarVistoriaNuvemParaPastaLocal({
+        vistoriaId: v.id,
+        idFiscalizacao: v.id_fiscalizacao,
+        concessao: v.concessao,
+        modalidade: v.modalidade,
+        usuario: perfil.usuario,
+        autorNome: perfil.nome_completo,
+      });
+      setPastaLocalStatus(true, nomePasta);
+      toast.success(
+        `Cópia "${novoNome}" salva na sua pasta local (${nomePasta})!`
+      );
+    } catch (err) {
+      if (err instanceof Error && err.name !== "AbortError") {
+        toast.error(err.message);
+      }
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const handleQuebrar = async (v: VistoriaNuvemItem) => {
     setBusyId(v.id);
     try {
@@ -188,7 +241,7 @@ export const VistoriasFechadasView: React.FC<VistoriasFechadasViewProps> = ({
       await decidirSubstituicaoFechadaApi(v.id, aceitar);
       toast.success(
         aceitar
-          ? `Substituição aceita! A vistoria antiga foi removida.`
+          ? "Substituição aceita! A vistoria antiga foi removida."
           : "Substituição recusada. A vistoria candidata voltou para Vistorias Abertas."
       );
       await carregar();
@@ -207,86 +260,20 @@ export const VistoriasFechadasView: React.FC<VistoriasFechadasViewProps> = ({
     const pendReplace = fech?.pending_replace;
     const temAtencao = Boolean(pendBreak || pendReplace);
     const isBusy = busyId === v.id;
-    const theme = getConcessionTheme(v.concessao, v.modalidade);
-    const localOuTrecho = String(
-      v.payload_json?.cabecalho?.Local ||
-        v.payload_json?.fiscalizacoes?.[0]?.Local ||
-        ""
-    );
     const podeDecidirBreak =
-      Boolean(pendBreak) &&
-      (isAdm || pendBreak?.solicitante_id !== perfil?.id);
+      Boolean(pendBreak) && (isAdm || pendBreak?.solicitante_id !== perfil?.id);
     const podeDecidirReplace =
-      Boolean(pendReplace) &&
-      (isAdm || pendReplace?.solicitante_id !== perfil?.id);
+      Boolean(pendReplace) && (isAdm || pendReplace?.solicitante_id !== perfil?.id);
 
-    const subLabelMon =
+    const compactLabelMon =
       v.modalidade === "Monitoramento"
-        ? `"${extrairOrigemMon(v)}" - ${extrairCicloMon(v)}° monitoramento`
-        : null;
+        ? `${extrairCicloMon(v)}° monitoramento`
+        : undefined;
 
-    return (
-      <motion.article
-        key={v.id}
-        layout
-        initial={isPerf ? false : { opacity: 0, y: 8 }}
-        animate={{ opacity: 1, y: 0 }}
-        className={`rounded-2xl border p-3.5 space-y-2.5 transition-all ${
-          temAtencao
-            ? "border-amber-400 bg-amber-50/90 shadow-md ring-1 ring-amber-300"
-            : "border-border/80 bg-white shadow-xs"
-        }`}
-      >
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span
-                className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-extrabold text-white"
-                style={{ backgroundColor: theme.primary }}
-              >
-                <Lock className="h-2.5 w-2.5" />
-                Fechada
-              </span>
-              {subLabelMon && (
-                <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-bold text-navy">
-                  {subLabelMon}
-                </span>
-              )}
-            </div>
-            <h4 className="mt-1 truncate font-mono text-sm font-extrabold text-navy">
-              {v.id_fiscalizacao}
-            </h4>
-            {localOuTrecho && (
-              <p className="truncate text-[11px] text-muted-foreground">
-                {localOuTrecho}
-              </p>
-            )}
-          </div>
-
-          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-navy shrink-0">
-            <Camera className="h-3 w-3 text-accent" />
-            {v.total_fotos ?? 0}
-          </span>
-        </div>
-
-        <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <UserAvatar
-              nomeCompleto={v.autor_nome}
-              usuario={v.autor_usuario}
-              size={22}
-            />
-            <span className="truncate font-semibold text-foreground">
-              {v.autor_nome || v.autor_usuario}
-            </span>
-          </div>
-          <span className="font-mono text-[10px] shrink-0">
-            {formatarDataHoraPt(v.atualizado_em)}
-          </span>
-        </div>
-
+    const extraAlertSlot = temAtencao ? (
+      <>
         {pendBreak && (
-          <div className="rounded-xl border border-amber-300 bg-white/90 p-2.5 space-y-2 text-[11px] text-amber-950">
+          <div className="mt-3 rounded-xl border border-amber-300 bg-white/90 p-3 space-y-2 text-[11px] text-amber-950">
             <p className="font-bold flex items-center gap-1.5 text-amber-800">
               <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" />
               Atenção: Quebra solicitada por {pendBreak.solicitante_nome}
@@ -325,15 +312,15 @@ export const VistoriasFechadasView: React.FC<VistoriasFechadasViewProps> = ({
         )}
 
         {pendReplace && (
-          <div className="rounded-xl border border-rose-300 bg-white/90 p-2.5 space-y-2 text-[11px] text-rose-950">
+          <div className="mt-3 rounded-xl border border-rose-300 bg-white/90 p-3 space-y-2 text-[11px] text-rose-950">
             <p className="font-bold flex items-center gap-1.5 text-rose-800">
               <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-rose-600" />
               Substituição solicitada por {pendReplace.solicitante_nome}
             </p>
             <p className="leading-snug text-rose-900">
               Candidata: <strong>{pendReplace.nova_id_fiscalizacao}</strong>.
-              Atenção: ao aceitar a substituição, esta vistoria antiga irá
-              sumir definitivamente.
+              Atenção: ao aceitar a substituição, esta vistoria antiga irá sumir
+              definitivamente.
             </p>
             {podeDecidirReplace ? (
               <div className="flex items-center gap-2 pt-1">
@@ -363,21 +350,39 @@ export const VistoriasFechadasView: React.FC<VistoriasFechadasViewProps> = ({
             )}
           </div>
         )}
+      </>
+    ) : undefined;
 
-        {!pendBreak && !pendReplace && (
-          <div className="pt-1 flex justify-end">
-            <button
-              type="button"
-              disabled={isBusy}
-              onClick={() => void handleQuebrar(v)}
-              className="btn-ghost-navy !py-1.5 !px-3 !text-[11px]"
-            >
-              <Unlock className="h-3 w-3 text-amber-600" />
-              <span>{isAdm ? "Quebrar" : "Solicitar Quebra"}</span>
-            </button>
-          </div>
-        )}
-      </motion.article>
+    const extraActionSlot = !temAtencao ? (
+      <button
+        type="button"
+        disabled={isBusy}
+        onClick={() => void handleQuebrar(v)}
+        className="btn-ghost-navy !py-1.5 !px-3 !text-xs"
+      >
+        <Unlock className="h-3.5 w-3.5 text-amber-600" />
+        <span>{isAdm ? "Quebrar" : "Solicitar Quebra"}</span>
+      </button>
+    ) : undefined;
+
+    return (
+      <VistoriaCard
+        key={v.id}
+        item={converterNuvemParaItem(v)}
+        currentUserId={perfil?.id}
+        currentUsername={perfil?.usuario}
+        currentUserRole={perfil?.role}
+        busyKey={busyId}
+        softShadow
+        compactDefault
+        compactLabel={compactLabelMon}
+        fechadaMode
+        compactAttention={temAtencao}
+        extraAlertSlot={extraAlertSlot}
+        extraActionSlot={extraActionSlot}
+        onGerarRelatorio={() => void handleGerarRelatorio(v)}
+        onCopiarParaLocal={() => void handleCopiarParaLocal(v)}
+      />
     );
   };
 
@@ -431,7 +436,8 @@ export const VistoriasFechadasView: React.FC<VistoriasFechadasViewProps> = ({
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
           {CONCESSOES.map((conc) => {
             const dados = porConcessao[conc];
-            const theme = getConcessionTheme(conc, "Fiscalização");
+            const themeFisc = getConcessionTheme(conc, "Fiscalização", true);
+            const themeMon = getConcessionTheme(conc, "Monitoramento", true);
             const fiscKey = `${conc}:fisc`;
             const monKey = `${conc}:mon`;
             const fiscAberta = !gruposFechados[fiscKey];
@@ -440,38 +446,46 @@ export const VistoriasFechadasView: React.FC<VistoriasFechadasViewProps> = ({
             return (
               <section
                 key={conc}
-                className={`rounded-3xl p-4 space-y-4 ${GENERATOR_CARD_CLS}`}
+                className={`rounded-3xl p-5 space-y-5 ${GENERATOR_CARD_CLS}`}
               >
                 <div className="flex items-center justify-between border-b border-border/70 pb-3">
                   <div className="flex items-center gap-2.5">
                     <span
-                      className="h-3 w-3 rounded-full"
-                      style={{ backgroundColor: theme.primary }}
+                      className="h-4 w-1 rounded-full"
+                      style={{ backgroundColor: themeFisc.primary }}
                     />
                     <h2 className="text-base font-extrabold text-navy">{conc}</h2>
                   </div>
-                  <span className="rounded-full bg-secondary px-2.5 py-0.5 text-xs font-extrabold text-navy">
-                    {dados.total}
-                  </span>
                 </div>
 
-                {/* Subclasse Fiscalização (por anos) */}
-                <div className="space-y-2.5">
-                  <button
+                {/* Subclasse Fiscalização (solta, sem fundo azul) */}
+                <div
+                  className="space-y-3 border-l-2 pl-3.5"
+                  style={{ borderLeftColor: `${themeFisc.primary}65` }}
+                >
+                  <motion.button
                     type="button"
+                    whileTap={isPerf ? undefined : { scale: 0.99 }}
                     onClick={() => toggleGrupo(fiscKey)}
-                    className="flex w-full items-center justify-between rounded-xl bg-secondary/60 px-3 py-2 text-xs font-extrabold text-navy"
+                    aria-expanded={fiscAberta}
+                    className="group flex w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left transition-colors hover:bg-slate-100/70"
                   >
-                    <span className="flex items-center gap-1.5">
-                      <Calendar className="h-3.5 w-3.5 text-accent" />
+                    <ClipboardCheck
+                      className="h-3.5 w-3.5 shrink-0"
+                      style={{ color: themeFisc.primary }}
+                    />
+                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-700">
                       Fiscalização
                     </span>
-                    <ChevronDown
-                      className={`h-4 w-4 transition-transform duration-200 ${
-                        fiscAberta ? "rotate-180" : ""
-                      }`}
-                    />
-                  </button>
+                    <div className="h-px flex-1 bg-slate-300" />
+                    <motion.span
+                      animate={{ rotate: fiscAberta ? 180 : 0 }}
+                      transition={isPerf ? { duration: 0 } : { duration: 0.2 }}
+                      className="inline-flex shrink-0 text-slate-500 group-hover:text-navy"
+                    >
+                      <ChevronDown className="h-3.5 w-3.5" />
+                    </motion.span>
+                  </motion.button>
 
                   <AnimatePresence initial={false}>
                     {fiscAberta && (
@@ -479,19 +493,29 @@ export const VistoriasFechadasView: React.FC<VistoriasFechadasViewProps> = ({
                         initial={isPerf ? false : { opacity: 0, height: 0 }}
                         animate={{ opacity: 1, height: "auto" }}
                         exit={isPerf ? undefined : { opacity: 0, height: 0 }}
-                        className="space-y-3 overflow-hidden"
+                        transition={
+                          isPerf
+                            ? { duration: 0 }
+                            : { duration: 0.22, ease: [0.22, 1, 0.36, 1] }
+                        }
+                        className="space-y-4 overflow-hidden pt-1"
                       >
                         {dados.anosFisc.length === 0 ? (
-                          <p className="px-2 text-xs text-muted-foreground">
+                          <p className="px-1 text-xs text-muted-foreground">
                             Nenhuma fiscalização fechada.
                           </p>
                         ) : (
                           dados.anosFisc.map(([ano, listaAno]) => (
-                            <div key={ano} className="space-y-2">
-                              <p className="px-1 text-[11px] font-extrabold uppercase tracking-wider text-slate-blue">
-                                Ano {ano}
-                              </p>
-                              <div className="space-y-2">
+                            <div key={ano} className="space-y-2.5">
+                              <div className="flex items-center gap-2 px-1">
+                                <span className="text-[11px] font-extrabold uppercase tracking-wider text-navy">
+                                  Ano {ano}
+                                </span>
+                                <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
+                                  {listaAno.length}
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap items-start gap-2.5">
                                 {listaAno.map(renderCard)}
                               </div>
                             </div>
@@ -502,23 +526,34 @@ export const VistoriasFechadasView: React.FC<VistoriasFechadasViewProps> = ({
                   </AnimatePresence>
                 </div>
 
-                {/* Subclasse Monitoramento (por fiscalização base) */}
-                <div className="space-y-2.5">
-                  <button
+                {/* Subclasse Monitoramento (solta, sem fundo azul) */}
+                <div
+                  className="space-y-3 border-l-2 pl-3.5"
+                  style={{ borderLeftColor: `${themeMon.primary}65` }}
+                >
+                  <motion.button
                     type="button"
+                    whileTap={isPerf ? undefined : { scale: 0.99 }}
                     onClick={() => toggleGrupo(monKey)}
-                    className="flex w-full items-center justify-between rounded-xl bg-secondary/60 px-3 py-2 text-xs font-extrabold text-navy"
+                    aria-expanded={monAberta}
+                    className="group flex w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left transition-colors hover:bg-slate-100/70"
                   >
-                    <span className="flex items-center gap-1.5">
-                      <FolderKanban className="h-3.5 w-3.5 text-accent" />
+                    <Activity
+                      className="h-3.5 w-3.5 shrink-0"
+                      style={{ color: themeMon.primary }}
+                    />
+                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-700">
                       Monitoramento
                     </span>
-                    <ChevronDown
-                      className={`h-4 w-4 transition-transform duration-200 ${
-                        monAberta ? "rotate-180" : ""
-                      }`}
-                    />
-                  </button>
+                    <div className="h-px flex-1 bg-slate-300" />
+                    <motion.span
+                      animate={{ rotate: monAberta ? 180 : 0 }}
+                      transition={isPerf ? { duration: 0 } : { duration: 0.2 }}
+                      className="inline-flex shrink-0 text-slate-500 group-hover:text-navy"
+                    >
+                      <ChevronDown className="h-3.5 w-3.5" />
+                    </motion.span>
+                  </motion.button>
 
                   <AnimatePresence initial={false}>
                     {monAberta && (
@@ -526,19 +561,29 @@ export const VistoriasFechadasView: React.FC<VistoriasFechadasViewProps> = ({
                         initial={isPerf ? false : { opacity: 0, height: 0 }}
                         animate={{ opacity: 1, height: "auto" }}
                         exit={isPerf ? undefined : { opacity: 0, height: 0 }}
-                        className="space-y-3 overflow-hidden"
+                        transition={
+                          isPerf
+                            ? { duration: 0 }
+                            : { duration: 0.22, ease: [0.22, 1, 0.36, 1] }
+                        }
+                        className="space-y-4 overflow-hidden pt-1"
                       >
                         {dados.basesMon.length === 0 ? (
-                          <p className="px-2 text-xs text-muted-foreground">
+                          <p className="px-1 text-xs text-muted-foreground">
                             Nenhum monitoramento fechado.
                           </p>
                         ) : (
                           dados.basesMon.map(([origem, listaMon]) => (
-                            <div key={origem} className="space-y-2">
-                              <p className="px-1 text-[11px] font-extrabold uppercase tracking-wider text-slate-blue">
-                                Fiscalização {origem}
-                              </p>
-                              <div className="space-y-2">
+                            <div key={origem} className="space-y-2.5">
+                              <div className="flex items-center gap-2 px-1">
+                                <span className="text-[11px] font-extrabold uppercase tracking-wider text-navy">
+                                  Fiscalização {origem}
+                                </span>
+                                <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
+                                  {listaMon.length}
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap items-start gap-2.5">
                                 {listaMon.map(renderCard)}
                               </div>
                             </div>

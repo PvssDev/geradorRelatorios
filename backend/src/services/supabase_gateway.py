@@ -611,6 +611,18 @@ class HttpSupabaseGateway:
             raise SupabaseGatewayError("Storage não retornou URL assinada válida.", 502)
         return self._normalize_storage_url(raw_url)
 
+    def download_storage_object(self, storage_key: str) -> tuple[bytes, str]:
+        self._require_configured()
+        res = self._client.get(
+            f"{self.base_url}/storage/v1/object/{self.storage_bucket}/{storage_key}",
+            headers=self._admin_headers(),
+            timeout=15.0,
+        )
+        if res.status_code not in (200, 201):
+            raise SupabaseGatewayError("Falha ao baixar arquivo do Storage privado.", 502)
+        content_type = res.headers.get("content-type") or "image/jpeg"
+        return res.content, content_type
+
     def create_presigned_download_url(self, storage_key: str, expires_in: int = PRESIGN_EXPIRES_SECONDS) -> str:
         self._require_configured()
         res = self._client.post(
@@ -626,6 +638,18 @@ class HttpSupabaseGateway:
         if not raw_url:
             raise SupabaseGatewayError("Storage não retornou URL de download válida.", 502)
         return self._normalize_storage_url(raw_url)
+
+    def download_storage_object(self, storage_key: str) -> tuple[bytes, str]:
+        self._require_configured()
+        res = self._client.get(
+            f"{self.base_url}/storage/v1/object/{self.storage_bucket}/{storage_key}",
+            headers=self._admin_headers(),
+            timeout=15.0,
+        )
+        if res.status_code not in (200, 201):
+            raise SupabaseGatewayError("Falha ao baixar arquivo do Storage privado.", 502)
+        content_type = res.headers.get("content-type") or "image/jpeg"
+        return res.content, content_type
 
     def upsert_vistoria_transito(self, record: Dict[str, Any]) -> Dict[str, Any]:
         self._require_configured()

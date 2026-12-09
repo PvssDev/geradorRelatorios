@@ -6,7 +6,7 @@ para o Bucket Privado (vistorias-temp) com validação dos 6 Estados Regulatóri
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel
 
 from core.rules.auth_sync_rules import (
@@ -322,7 +322,8 @@ def obter_vistoria_para_editor(
         vistoria = gateway.get_vistoria_transito(vistoria_id)
         if not vistoria:
             raise HTTPException(status_code=404, detail="Vistoria não encontrada.")
-        _garantir_nao_fechada(vistoria)
+        if not para_copia:
+            _garantir_nao_fechada(vistoria)
         is_owner = str(vistoria.get("autor_id")) == str(caller["id"])
         if para_copia:
             if vistoria.get("status_handoff") == "em_revisao" and not is_owner:
@@ -624,7 +625,8 @@ def obter_urls_assinadas_vistoria(
         vistoria = gateway.get_vistoria_transito(vistoria_id)
         if not vistoria:
             raise HTTPException(status_code=404, detail="Vistoria não encontrada.")
-        _garantir_nao_fechada(vistoria)
+        if not para_copia:
+            _garantir_nao_fechada(vistoria)
         is_owner = str(vistoria.get("autor_id")) == str(caller["id"])
         if para_copia:
             if vistoria.get("status_handoff") == "em_revisao" and not is_owner:
@@ -651,6 +653,41 @@ def obter_urls_assinadas_vistoria(
             for f in fotos
         ]
         return {"vistoria_id": vistoria_id, "fotos": assinadas}
+    except SupabaseGatewayError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc))
+
+
+@router.get("/vistorias/{vistoria_id}/fotos/{foto_id}/conteudo")
+def baixar_conteudo_foto_vistoria(
+    vistoria_id: str,
+    foto_id: str,
+    para_copia: bool = Query(default=False),
+    caller: Dict[str, Any] = Depends(get_authenticated_perfil),
+    gateway: HttpSupabaseGateway = Depends(get_supabase_gateway),
+):
+    try:
+        vistoria = gateway.get_vistoria_transito(vistoria_id)
+        if not vistoria:
+            raise HTTPException(status_code=404, detail="Vistoria não encontrada.")
+        if not para_copia:
+            _garantir_nao_fechada(vistoria)
+        is_owner = str(vistoria.get("autor_id")) == str(caller["id"])
+        if para_copia:
+            if vistoria.get("status_handoff") == "em_revisao" and not is_owner:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Vistoria está em edição no momento e não pode ser copiada.",
+                )
+        elif not is_owner and not pode_aprovar_acessos(caller["role"]):
+            raise HTTPException(status_code=403, detail="Sem permissão para acessar esta foto.")
+
+        fotos = gateway.list_fotos_temp_by_vistoria(vistoria_id)
+        foto = next((f for f in fotos if str(f.get("id")) == str(foto_id)), None)
+        if not foto or not foto.get("storage_key"):
+            raise HTTPException(status_code=404, detail="Foto não encontrada.")
+
+        conteudo, content_type = gateway.download_storage_object(str(foto["storage_key"]))
+        return Response(content=conteudo, media_type=content_type)
     except SupabaseGatewayError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc))
 
