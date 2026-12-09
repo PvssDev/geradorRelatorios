@@ -1044,6 +1044,59 @@ class HttpSupabaseGateway:
         }
 
 
+    def list_vistorias_para_acervo(self, concessao: Optional[str] = None) -> List[Dict[str, Any]]:
+        self._require_configured()
+        params: Dict[str, str] = {
+            "status_handoff": "in.(aguardando_web,em_revisao,emitida)",
+            "select": "id,id_fiscalizacao,autor_id,concessao,modalidade,status_handoff,payload_json,total_fotos,atualizado_em,perfis(usuario,nome_completo,role)",
+            "order": "atualizado_em.desc",
+        }
+        if concessao:
+            params["concessao"] = f"eq.{concessao}"
+        res = self._client.get(
+            f"{self.base_url}/rest/v1/vistorias_transito",
+            headers=self._admin_headers(),
+            params=params,
+            timeout=10.0,
+        )
+        if res.status_code != 200:
+            raise SupabaseGatewayError("Erro ao listar acervo de monitoramento.", 502)
+        rows = res.json()
+        for row in rows:
+            perfil_emb = row.pop("perfis", None)
+            if isinstance(perfil_emb, list):
+                perfil_emb = perfil_emb[0] if perfil_emb else {}
+            info_autor = perfil_emb if isinstance(perfil_emb, dict) else {}
+            row["autor_usuario"] = str(info_autor.get("usuario", ""))
+            row["autor_nome"] = str(info_autor.get("nome_completo", ""))
+            row["autor_role"] = str(info_autor.get("role", "analista"))
+        return rows
+
+    def list_fotos_temp_by_vistorias(self, vistoria_ids: List[str]) -> Dict[str, List[Dict[str, Any]]]:
+        self._require_configured()
+        ids_limpos = [str(vid).strip() for vid in vistoria_ids if str(vid).strip()]
+        if not ids_limpos:
+            return {}
+        res = self._client.get(
+            f"{self.base_url}/rest/v1/vistorias_fotos_temp",
+            headers=self._admin_headers(),
+            params={
+                "vistoria_id": f"in.({','.join(ids_limpos)})",
+                "select": "id,vistoria_id,storage_key,nome_arquivo,tamanho_kb,ocorrencia_numero,criado_em",
+                "order": "criado_em.asc",
+            },
+            timeout=10.0,
+        )
+        if res.status_code != 200:
+            return {}
+        agrupado: Dict[str, List[Dict[str, Any]]] = {}
+        for f in res.json():
+            vid = str(f.get("vistoria_id") or "")
+            if vid:
+                agrupado.setdefault(vid, []).append(f)
+        return agrupado
+
+
 _default_gateway = HttpSupabaseGateway()
 
 

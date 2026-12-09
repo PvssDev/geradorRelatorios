@@ -13,6 +13,7 @@ from core.rules.auth_sync_rules import (
     extrair_registros_historico_achados,
     filtrar_e_formatar_notificacoes,
     gerar_storage_key_segura,
+    montar_acervo_monitoramento_nuvem,
     pode_aprovar_acessos,
     resolver_nome_unico_vistoria,
     validar_payload_vistoria_seis_estados,
@@ -612,6 +613,29 @@ def registrar_push_token(
             plataforma=payload.plataforma.strip() or "android",
         )
         return {"ok": True}
+    except SupabaseGatewayError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc))
+
+
+@router.get("/monitoramento/acervo")
+def listar_acervo_monitoramento(
+    concessao: Optional[ConcessaoLiteral] = None,
+    caller: Dict[str, Any] = Depends(get_authenticated_perfil),
+    gateway: HttpSupabaseGateway = Depends(get_supabase_gateway),
+):
+    """Lista fiscalizações e monitoramentos da nuvem organizados com NCs e URLs assinadas."""
+    try:
+        vistorias = gateway.list_vistorias_para_acervo(concessao=concessao)
+        ids = [str(v.get("id") or "") for v in vistorias if v.get("id")]
+        fotos_map = gateway.list_fotos_temp_by_vistorias(ids)
+        itens = montar_acervo_monitoramento_nuvem(
+            vistorias=vistorias,
+            fotos_por_vistoria=fotos_map,
+            url_signer=lambda key: gateway.create_presigned_download_url(
+                key, expires_in=PRESIGN_EXPIRES_SECONDS
+            ),
+        )
+        return {"vistorias": itens}
     except SupabaseGatewayError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc))
 
