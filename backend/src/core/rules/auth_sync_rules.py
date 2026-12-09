@@ -576,8 +576,9 @@ def montar_acervo_monitoramento_nuvem(
         modalidade = str(v.get("modalidade") or "Fiscalização")
         atualizado_em = str(v.get("atualizado_em") or "")
         payload = v.get("payload_json") if isinstance(v.get("payload_json"), dict) else {}
+        fisc_obj = payload.get("fiscalizacao") if isinstance(payload.get("fiscalizacao"), dict) else {}
 
-        ano, num_seq = _extrair_ano_e_numero(id_fisc, payload, atualizado_em)
+        ano, num_seq = _extrair_ano_e_numero(id_fisc, {**payload, "data": fisc_obj.get("Data") or payload.get("data")}, atualizado_em)
         fisc_origem = str(payload.get("fiscalizacao_origem") or f"{ano}-{num_seq}")
         ciclo_raw = payload.get("ciclo")
         if modalidade == "Fiscalização":
@@ -590,31 +591,52 @@ def montar_acervo_monitoramento_nuvem(
 
         fotos_v = fotos_por_vistoria.get(vid, [])
         fotos_por_occ: Dict[int, Dict[str, Any]] = {}
+        fotos_por_nome: Dict[str, Dict[str, Any]] = {}
         for f in fotos_v:
             occ_num = f.get("ocorrencia_numero")
             if isinstance(occ_num, int):
                 fotos_por_occ[occ_num] = f
+            nome_f = str(f.get("nome_arquivo") or "").strip()
+            if nome_f:
+                fotos_por_nome[nome_f] = f
 
-        ocorrencias_raw = payload.get("ocorrencias") if isinstance(payload.get("ocorrencias"), list) else []
+        ocorrencias_raw = (
+            payload.get("registros_nc")
+            if isinstance(payload.get("registros_nc"), list)
+            else payload.get("ocorrencias")
+            if isinstance(payload.get("ocorrencias"), list)
+            else []
+        )
         ncs: List[Dict[str, Any]] = []
         for idx, occ in enumerate(ocorrencias_raw, start=1):
             if not isinstance(occ, dict):
                 continue
-            tipo_achado = str(occ.get("tipo_achado") or occ.get("tipoAchado") or "NC").upper()
-            if tipo_achado == "PA":
+            pa_txt = str(occ.get("Ponto de Atenção") or "").strip()
+            nc_txt = str(occ.get("Não Conformidade") or "").strip()
+            tipo_achado = str(occ.get("tipo_achado") or occ.get("tipoAchado") or "").upper()
+            if tipo_achado == "PA" or (pa_txt and not nc_txt):
                 continue
-            situacao = str(occ.get("situacao") or "Pendente")
+
+            situacao = str(occ.get("Situação") or occ.get("situacao") or "Pendente")
             if modalidade == "Monitoramento" and situacao == "Sanada":
                 continue
 
-            numero = occ.get("numero") if isinstance(occ.get("numero"), int) else idx
-            identificacao = str(occ.get("identificacao") or occ.get("codificacao") or f"NC {numero:03d}")
-            foto_ref = fotos_por_occ.get(numero)
+            numero_raw = occ.get("Nº") if occ.get("Nº") is not None else occ.get("numero")
+            numero = numero_raw if isinstance(numero_raw, int) else idx
+            identificacao = str(
+                occ.get("Identificação")
+                or occ.get("Codificação")
+                or occ.get("identificacao")
+                or occ.get("codificacao")
+                or f"NC {numero:03d}"
+            )
+            foto_nome_occ = str(occ.get("Foto") or occ.get("foto_atual_nome") or "").strip()
+            foto_ref = fotos_por_occ.get(numero) or (fotos_por_nome.get(foto_nome_occ) if foto_nome_occ else None)
             if not foto_ref and len(fotos_v) >= idx:
                 foto_ref = fotos_v[idx - 1]
 
             download_url: Optional[str] = None
-            foto_nome = str((foto_ref or {}).get("nome_arquivo") or occ.get("foto_atual_nome") or "")
+            foto_nome = str((foto_ref or {}).get("nome_arquivo") or foto_nome_occ or "")
             storage_key = str((foto_ref or {}).get("storage_key") or "")
             if storage_key and callable(url_signer):
                 try:
@@ -623,18 +645,48 @@ def montar_acervo_monitoramento_nuvem(
                     download_url = None
 
             ncs.append({
-                "nc_origem_id": str(occ.get("nc_origem_id") or f"{fisc_origem}:{identificacao}"),
+                "nc_origem_id": str(occ.get("nc_origem_id") or f"{fisc_origem}:{identificacao}:{numero}"),
                 "numero": numero,
                 "identificacao": identificacao,
                 "situacao": situacao,
-                "legenda_anterior": str(occ.get("legenda_anterior") or occ.get("descricao") or ""),
-                "constatacao_anterior": str(occ.get("constatacao") or occ.get("descricao") or ""),
-                "posicionamento_anterior": str(occ.get("determinacao_ou_info") or ""),
-                "analise_anterior": str(occ.get("analise_arpe") or ""),
+                "legenda_anterior": str(
+                    occ.get("Legenda da Foto")
+                    or occ.get("Legenda Anterior")
+                    or occ.get("legenda_anterior")
+                    or ""
+                ),
+                "constatacao_anterior": str(
+                    occ.get("Observações")
+                    or nc_txt
+                    or occ.get("constatacao")
+                    or occ.get("descricao")
+                    or ""
+                ),
+                "posicionamento_anterior": str(
+                    occ.get("Determinação") or occ.get("determinacao_ou_info") or ""
+                ),
+                "analise_anterior": str(
+                    occ.get("Análise ARPE") or occ.get("analise_arpe") or ""
+                ),
                 "foto_id": str((foto_ref or {}).get("id") or ""),
                 "foto_nome": foto_nome,
                 "download_url": download_url,
             })
+
+        local_final = str(
+            fisc_obj.get("Local")
+            or fisc_obj.get("Cidade")
+            or payload.get("local")
+            or payload.get("terminal")
+            or payload.get("trecho")
+            or ""
+        )
+        data_final = str(
+            fisc_obj.get("Data")
+            or payload.get("data_vistoria")
+            or payload.get("data")
+            or atualizado_em[:10]
+        )
 
         acervo.append({
             "id": vid,
@@ -646,8 +698,8 @@ def montar_acervo_monitoramento_nuvem(
             "numero_sequencial": num_seq,
             "fiscalizacao_origem": fisc_origem,
             "ciclo": ciclo,
-            "local": str(payload.get("local") or payload.get("terminal") or payload.get("trecho") or ""),
-            "data_vistoria": str(payload.get("data_vistoria") or payload.get("data") or atualizado_em[:10]),
+            "local": local_final,
+            "data_vistoria": data_final,
             "autor_usuario": str(v.get("autor_usuario") or ""),
             "autor_nome": str(v.get("autor_nome") or ""),
             "atualizado_em": atualizado_em,
