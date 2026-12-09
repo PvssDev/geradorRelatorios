@@ -28,6 +28,7 @@ interface VistoriasColunaListaProps {
   onPuxarParaLocal: (item: VistoriaUnificadaItem) => void;
   onCopiarParaLocal: (item: VistoriaUnificadaItem) => void;
   onAlterarAutor: (item: VistoriaUnificadaItem) => void;
+  onFecharVistoria?: (item: VistoriaUnificadaItem) => void;
   onRemover: (item: VistoriaUnificadaItem) => void;
   onIniciarEdicaoNome?: (item: VistoriaUnificadaItem) => Promise<void> | void;
   onCancelarEdicaoNome?: (item: VistoriaUnificadaItem) => Promise<void> | void;
@@ -51,6 +52,7 @@ export const VistoriasColunaLista: React.FC<VistoriasColunaListaProps> = ({
   onPuxarParaLocal,
   onCopiarParaLocal,
   onAlterarAutor,
+  onFecharVistoria,
   onRemover,
   onIniciarEdicaoNome,
   onCancelarEdicaoNome,
@@ -89,6 +91,7 @@ export const VistoriasColunaLista: React.FC<VistoriasColunaListaProps> = ({
             onPuxarParaLocal={onPuxarParaLocal}
             onCopiarParaLocal={onCopiarParaLocal}
             onAlterarAutor={onAlterarAutor}
+            onFecharVistoria={onFecharVistoria}
             onRemover={onRemover}
             onIniciarEdicaoNome={onIniciarEdicaoNome}
             onCancelarEdicaoNome={onCancelarEdicaoNome}
@@ -274,6 +277,7 @@ export const VistoriasColunaLista: React.FC<VistoriasColunaListaProps> = ({
                                               onPuxarParaLocal={onPuxarParaLocal}
                                               onCopiarParaLocal={onCopiarParaLocal}
                                               onAlterarAutor={onAlterarAutor}
+                                              onFecharVistoria={onFecharVistoria}
                                               onRemover={onRemover}
                                               onIniciarEdicaoNome={
                                                 onIniciarEdicaoNome

@@ -42,6 +42,7 @@ interface VistoriaCardProps {
   onPuxarParaLocal: (item: VistoriaUnificadaItem) => void;
   onCopiarParaLocal: (item: VistoriaUnificadaItem) => void;
   onAlterarAutor: (item: VistoriaUnificadaItem) => void;
+  onFecharVistoria?: (item: VistoriaUnificadaItem) => void;
   onRemover: (item: VistoriaUnificadaItem) => void;
   onIniciarEdicaoNome?: (item: VistoriaUnificadaItem) => Promise<void> | void;
   onCancelarEdicaoNome?: (item: VistoriaUnificadaItem) => Promise<void> | void;
@@ -67,6 +68,7 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
   onPuxarParaLocal,
   onCopiarParaLocal,
   onAlterarAutor,
+  onFecharVistoria,
   onRemover,
   onIniciarEdicaoNome,
   onCancelarEdicaoNome,
@@ -425,6 +427,23 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
               >
                 <CloudDownload className="h-3.5 w-3.5 text-ok" />
                 <span>Puxar p/ Pasta Local</span>
+              </button>
+            )}
+
+            {item.origemTipo === "nuvem" && onFecharVistoria && (
+              <button
+                type="button"
+                disabled={isBusy || emEdicaoPorOutro}
+                onClick={() => onFecharVistoria(item)}
+                title={
+                  emEdicaoPorOutro
+                    ? "Em edição pelo proprietário"
+                    : "Fechar vistoria e mover para Vistorias Fechadas"
+                }
+                className="btn-ghost-navy !py-2 !px-3 !text-xs"
+              >
+                <Lock className="h-3.5 w-3.5 text-navy" />
+                <span>Fechar Vistoria</span>
               </button>
             )}
 

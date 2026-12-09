@@ -31,6 +31,7 @@ import {
   bloquearEdicaoVistoriaNuvemApi,
   desbloquearEdicaoVistoriaNuvemApi,
   enviarVistoriaParaNuvemApi,
+  fecharVistoriaNuvemApi,
   listarVistoriasNuvemApi,
   obterVistoriaNuvemSomenteLeituraApi,
   puxarVistoriaDaNuvemApi,
@@ -52,6 +53,7 @@ import {
 import { RelatorioGeradoItem } from "../../types/report.types";
 import { GENERATOR_CARD_CLS } from "../admin/adminFormatters";
 import { ReatribuirAutorModal } from "./ReatribuirAutorModal";
+import { FecharVistoriaModal } from "./FecharVistoriaModal";
 import { PrazosPanel } from "./PrazosPanel";
 import { VistoriasColunaLista } from "./VistoriasColunaLista";
 import { VistoriaDetalhesModal } from "./VistoriaDetalhesModal";
@@ -117,6 +119,9 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
 
   const [filtros, setFiltros] = useState<VistoriaFiltrosState>(
     VISTORIA_FILTROS_INICIAIS
+  );
+  const [fecharTarget, setFecharTarget] = useState<VistoriaUnificadaItem | null>(
+    null
   );
   const [modoVisualizacao, setModoVisualizacao] =
     useState<VistoriaModoVisualizacao>("todos");
@@ -751,7 +756,7 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
                 ARPE · Repositório Local & Nuvem
               </div>
               <h1 className="text-xl font-extrabold tracking-tight text-navy sm:text-2xl">
-                Vistorias
+                Vistorias Abertas
               </h1>
             </div>
           </div>
@@ -910,6 +915,7 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
                   onPuxarParaLocal={(v) => void handlePuxarParaLocal(v)}
                   onCopiarParaLocal={(v) => void handleCopiarParaLocal(v)}
                   onAlterarAutor={(v) => setReatribuirTarget(v)}
+                  onFecharVistoria={(v) => setFecharTarget(v)}
                   onRemover={(v) => setItemToDelete(v)}
                   onIniciarEdicaoNome={handleIniciarEdicaoNome}
                   onCancelarEdicaoNome={handleCancelarEdicaoNome}
@@ -1025,6 +1031,7 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
                   onPuxarParaLocal={(v) => void handlePuxarParaLocal(v)}
                   onCopiarParaLocal={(v) => void handleCopiarParaLocal(v)}
                   onAlterarAutor={(v) => setReatribuirTarget(v)}
+                  onFecharVistoria={(v) => setFecharTarget(v)}
                   onRemover={(v) => setItemToDelete(v)}
                   onIniciarEdicaoNome={handleIniciarEdicaoNome}
                   onCancelarEdicaoNome={handleCancelarEdicaoNome}
@@ -1083,6 +1090,27 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
             await carregarTudo(true);
           }}
           onClose={() => setReatribuirTarget(null)}
+        />
+      )}
+
+      {fecharTarget && (
+        <FecharVistoriaModal
+          item={fecharTarget}
+          currentUserRole={perfil?.role}
+          onConfirmarFechamento={async (opts) => {
+            const res = await fecharVistoriaNuvemApi(fecharTarget.id, opts);
+            if (res.pendente_substituicao) {
+              toast.info(
+                "Substituição enviada para aprovação na aba Vistorias Fechadas."
+              );
+            } else {
+              toast.success(
+                `Vistoria fechada como ${res.id_fiscalizacao ?? "oficial"}.`
+              );
+            }
+            await carregarTudo(true);
+          }}
+          onClose={() => setFecharTarget(null)}
         />
       )}
 

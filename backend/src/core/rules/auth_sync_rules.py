@@ -543,6 +543,38 @@ def filtrar_e_formatar_notificacoes(
     return notificacoes
 
 
+def eh_vistoria_fechada(row: Dict[str, Any]) -> bool:
+    payload = row.get("payload_json")
+    if not isinstance(payload, dict):
+        return False
+    fech = payload.get("fechamento")
+    return isinstance(fech, dict) and fech.get("fechada") is True
+
+
+def esta_aguardando_substituicao(row: Dict[str, Any]) -> bool:
+    payload = row.get("payload_json")
+    if not isinstance(payload, dict):
+        return False
+    return isinstance(payload.get("aguardando_substituicao_de"), dict)
+
+
+def aplicar_nome_em_payload_json(payload_json: Dict[str, Any], novo_nome: str) -> Dict[str, Any]:
+    out = dict(payload_json or {})
+    cab = out.get("cabecalho")
+    if isinstance(cab, dict):
+        out["cabecalho"] = {**cab, "ID da Fiscalização": novo_nome}
+    fiscs = out.get("fiscalizacoes")
+    if isinstance(fiscs, list) and fiscs and isinstance(fiscs[0], dict):
+        out["fiscalizacoes"] = [{**fiscs[0], "ID da Fiscalização": novo_nome}, *fiscs[1:]]
+    recs = out.get("registros_nc")
+    if isinstance(recs, list):
+        out["registros_nc"] = [
+            {**r, "ID da Fiscalização": novo_nome} if isinstance(r, dict) else r
+            for r in recs
+        ]
+    return out
+
+
 def _extrair_ano_e_numero(id_fisc: str, payload: Dict[str, Any], atualizado_em: str) -> Tuple[str, str]:
     ano_match = re.search(r"(20\d{2})", id_fisc or "")
     if not ano_match:
@@ -559,15 +591,95 @@ def _extrair_ano_e_numero(id_fisc: str, payload: Dict[str, Any], atualizado_em: 
     return ano, num_seq
 
 
+def sugerir_proximo_fechamento(
+    vistoria: Dict[str, Any],
+    fechadas_existentes: List[Dict[str, Any]],
+    fiscalizacao_origem_override: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Calcula o próximo nome fechado (FISC-CONC-ANO-SEQ ou MONx-CONC-ANO-SEQ) preenchendo lacunas."""
+    concessao = str(vistoria.get("concessao") or "CRA").upper()
+    modalidade = str(vistoria.get("modalidade") or "Fiscalização")
+    id_fisc = str(vistoria.get("id_fiscalizacao") or "")
+    atualizado_em = str(vistoria.get("atualizado_em") or "")
+    payload = vistoria.get("payload_json") if isinstance(vistoria.get("payload_json"), dict) else {}
+    fisc_obj = payload.get("fiscalizacao") if isinstance(payload.get("fiscalizacao"), dict) else {}
+    ano, num_seq = _extrair_ano_e_numero(id_fisc, {**payload, "data": fisc_obj.get("Data") or payload.get("data")}, atualizado_em)
+
+    if modalidade == "Monitoramento":
+        fisc_origem = str(
+            fiscalizacao_origem_override
+            or payload.get("fiscalizacao_origem")
+            or f"{ano}-{num_seq}"
+        ).strip()
+        if not re.match(r"^20\d{2}-\d{3}$", fisc_origem):
+            fisc_origem = f"{ano}-{num_seq}"
+        ciclos_usados = set()
+        for item in fechadas_existentes:
+            if str(item.get("concessao") or "").upper() != concessao:
+                continue
+            if str(item.get("modalidade") or "") != "Monitoramento":
+                continue
+            p_item = item.get("payload_json") if isinstance(item.get("payload_json"), dict) else {}
+            fech = p_item.get("fechamento") if isinstance(p_item.get("fechamento"), dict) else {}
+            if str(fech.get("fiscalizacao_origem") or "") == fisc_origem:
+                try:
+                    ciclos_usados.add(int(fech.get("ciclo") or 0))
+                except (TypeError, ValueError):
+                    pass
+        proximo_ciclo = 1
+        while proximo_ciclo in ciclos_usados:
+            proximo_ciclo += 1
+        ano_base, seq_base = fisc_origem.split("-", 1)
+        return {
+            "tipo": "MON",
+            "concessao": concessao,
+            "ano": ano_base,
+            "numero_seq": seq_base,
+            "ciclo": proximo_ciclo,
+            "fiscalizacao_origem": fisc_origem,
+            "nome_fechado": f"MON{proximo_ciclo}-{concessao}-{fisc_origem}",
+        }
+
+    seqs_usadas = set()
+    for item in fechadas_existentes:
+        if str(item.get("concessao") or "").upper() != concessao:
+            continue
+        if str(item.get("modalidade") or "") != "Fiscalização":
+            continue
+        p_item = item.get("payload_json") if isinstance(item.get("payload_json"), dict) else {}
+        fech = p_item.get("fechamento") if isinstance(p_item.get("fechamento"), dict) else {}
+        if str(fech.get("ano") or "") == ano:
+            try:
+                seqs_usadas.add(int(fech.get("numero_seq") or 0))
+            except (TypeError, ValueError):
+                pass
+    proximo_num = 1
+    while proximo_num in seqs_usadas:
+        proximo_num += 1
+    seq_fmt = str(proximo_num).zfill(3)
+    return {
+        "tipo": "FISC",
+        "concessao": concessao,
+        "ano": ano,
+        "numero_seq": seq_fmt,
+        "ciclo": 0,
+        "fiscalizacao_origem": f"{ano}-{seq_fmt}",
+        "nome_fechado": f"FISC-{concessao}-{ano}-{seq_fmt}",
+    }
+
+
 def montar_acervo_monitoramento_nuvem(
     vistorias: List[Dict[str, Any]],
     fotos_por_vistoria: Dict[str, List[Dict[str, Any]]],
     url_signer: Optional[Any] = None,
+    apenas_fechadas: bool = True,
 ) -> List[Dict[str, Any]]:
-    """Organiza vistorias da nuvem para as gavetas de Fiscalização e Monitoramento (sem PA)."""
+    """Organiza vistorias fechadas da nuvem para as gavetas de Fiscalização e Monitoramento."""
     acervo: List[Dict[str, Any]] = []
 
     for v in vistorias:
+        if apenas_fechadas and not eh_vistoria_fechada(v):
+            continue
         vid = str(v.get("id") or "")
         if not vid:
             continue
@@ -577,17 +689,24 @@ def montar_acervo_monitoramento_nuvem(
         atualizado_em = str(v.get("atualizado_em") or "")
         payload = v.get("payload_json") if isinstance(v.get("payload_json"), dict) else {}
         fisc_obj = payload.get("fiscalizacao") if isinstance(payload.get("fiscalizacao"), dict) else {}
+        fech = payload.get("fechamento") if isinstance(payload.get("fechamento"), dict) else {}
 
-        ano, num_seq = _extrair_ano_e_numero(id_fisc, {**payload, "data": fisc_obj.get("Data") or payload.get("data")}, atualizado_em)
-        fisc_origem = str(payload.get("fiscalizacao_origem") or f"{ano}-{num_seq}")
-        ciclo_raw = payload.get("ciclo")
-        if modalidade == "Fiscalização":
-            ciclo = 0
-        elif isinstance(ciclo_raw, int) and ciclo_raw >= 1:
-            ciclo = ciclo_raw
+        if fech.get("fechada") is True:
+            ano = str(fech.get("ano") or "2026")
+            num_seq = str(fech.get("numero_seq") or "001").zfill(3)[-3:]
+            fisc_origem = str(fech.get("fiscalizacao_origem") or f"{ano}-{num_seq}")
+            ciclo = int(fech.get("ciclo") or (0 if modalidade == "Fiscalização" else 1))
         else:
-            ciclo_m = re.search(r"MON[-_ ]?(\d+)", id_fisc, re.IGNORECASE)
-            ciclo = int(ciclo_m.group(1)) if ciclo_m else 1
+            ano, num_seq = _extrair_ano_e_numero(id_fisc, {**payload, "data": fisc_obj.get("Data") or payload.get("data")}, atualizado_em)
+            fisc_origem = str(payload.get("fiscalizacao_origem") or f"{ano}-{num_seq}")
+            ciclo_raw = payload.get("ciclo")
+            if modalidade == "Fiscalização":
+                ciclo = 0
+            elif isinstance(ciclo_raw, int) and ciclo_raw >= 1:
+                ciclo = ciclo_raw
+            else:
+                ciclo_m = re.search(r"MON[-_ ]?(\d+)", id_fisc, re.IGNORECASE)
+                ciclo = int(ciclo_m.group(1)) if ciclo_m else 1
 
         fotos_v = fotos_por_vistoria.get(vid, [])
         fotos_por_occ: Dict[int, Dict[str, Any]] = {}

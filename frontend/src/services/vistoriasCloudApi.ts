@@ -15,6 +15,59 @@ import {
 import { InspectionSessionSnapshot } from "../store/useReportStore";
 import { UserRole } from "../types/auth.types";
 
+export interface FechamentoMeta {
+  readonly fechada: boolean;
+  readonly tipo: "FISC" | "MON";
+  readonly concessao: TipoRelatorio;
+  readonly ano: string;
+  readonly numero_seq: string;
+  readonly ciclo: number;
+  readonly fiscalizacao_origem: string;
+  readonly nome_fechado: string;
+  readonly nome_original?: string;
+  readonly fechada_por_id?: string;
+  readonly fechada_por_nome?: string;
+  readonly fechada_em?: string;
+  readonly pending_break?: {
+    readonly solicitante_id: string;
+    readonly solicitante_nome: string;
+    readonly solicitado_em: string;
+  } | null;
+  readonly pending_replace?: {
+    readonly nova_vistoria_id: string;
+    readonly nova_id_fiscalizacao: string;
+    readonly solicitante_id: string;
+    readonly solicitante_nome: string;
+    readonly solicitado_em: string;
+  } | null;
+}
+
+export interface PreviewFechamentoResponse {
+  readonly sugestao: {
+    readonly tipo: "FISC" | "MON";
+    readonly concessao: TipoRelatorio;
+    readonly ano: string;
+    readonly numero_seq: string;
+    readonly ciclo: number;
+    readonly fiscalizacao_origem: string;
+    readonly nome_fechado: string;
+  };
+  readonly fechadas_substituiveis: ReadonlyArray<{
+    readonly id: string;
+    readonly id_fiscalizacao: string;
+    readonly concessao: TipoRelatorio;
+    readonly modalidade: CategoriaRelatorio;
+    readonly total_fotos: number;
+    readonly atualizado_em: string;
+    readonly autor_nome: string;
+    readonly fechamento: Partial<FechamentoMeta>;
+  }>;
+  readonly fiscalizacoes_base: ReadonlyArray<{
+    readonly fiscalizacao_origem: string;
+    readonly id_fiscalizacao: string;
+  }>;
+}
+
 export interface VistoriaNuvemItem {
   readonly id: string;
   readonly id_fiscalizacao: string;
@@ -34,6 +87,7 @@ export interface VistoriaNuvemItem {
     trecho_persistido?: string;
     old_photos_to_match?: InspectionSessionSnapshot["oldPhotosToMatch"];
     documento_anterior_meta?: InspectionSessionSnapshot["documentoAnteriorMeta"];
+    fechamento?: FechamentoMeta;
   };
   readonly total_fotos: number;
   readonly atualizado_em: string;
@@ -394,4 +448,89 @@ export async function renomearVistoriaNuvemApi(
     res,
     "Não foi possível renomear a vistoria na nuvem."
   );
+}
+
+export async function listarVistoriasFechadasApi(): Promise<VistoriaNuvemItem[]> {
+  const res = await authFetch(`${AUTH_API_BASE}/api/sync/vistorias-fechadas`);
+  const data = await parseJsonOrThrow<{ vistorias: VistoriaNuvemItem[] }>(
+    res,
+    "Não foi possível carregar as vistorias fechadas."
+  );
+  return data.vistorias || [];
+}
+
+export async function previewFechamentoVistoriaApi(
+  vistoriaId: string,
+  fiscalizacaoOrigem?: string
+): Promise<PreviewFechamentoResponse> {
+  const qs = fiscalizacaoOrigem
+    ? `?fiscalizacao_origem=${encodeURIComponent(fiscalizacaoOrigem)}`
+    : "";
+  const res = await authFetch(
+    `${SYNC_ENDPOINTS.vistorias}/${encodeURIComponent(vistoriaId)}/preview-fechamento${qs}`
+  );
+  return parseJsonOrThrow<PreviewFechamentoResponse>(
+    res,
+    "Não foi possível calcular a numeração de fechamento."
+  );
+}
+
+export async function fecharVistoriaNuvemApi(
+  vistoriaId: string,
+  opts: { fiscalizacaoOrigem?: string; substituirVistoriaId?: string }
+): Promise<{
+  ok: boolean;
+  fechada: boolean;
+  pendente_substituicao: boolean;
+  id_fiscalizacao?: string;
+}> {
+  const res = await authFetch(
+    `${SYNC_ENDPOINTS.vistorias}/${encodeURIComponent(vistoriaId)}/fechar`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        fiscalizacao_origem: opts.fiscalizacaoOrigem || null,
+        substituir_vistoria_id: opts.substituirVistoriaId || null,
+      }),
+    }
+  );
+  return parseJsonOrThrow(res, "Não foi possível fechar a vistoria.");
+}
+
+export async function quebrarVistoriaFechadaApi(
+  vistoriaId: string
+): Promise<{ ok: boolean; quebrada: boolean; pendente: boolean; id_fiscalizacao?: string }> {
+  const res = await authFetch(
+    `${AUTH_API_BASE}/api/sync/vistorias-fechadas/${encodeURIComponent(vistoriaId)}/quebrar`,
+    { method: "POST" }
+  );
+  return parseJsonOrThrow(res, "Não foi possível solicitar a quebra da vistoria.");
+}
+
+export async function decidirQuebraFechadaApi(
+  vistoriaId: string,
+  aceitar: boolean
+): Promise<{ ok: boolean; quebrada: boolean; id_fiscalizacao?: string }> {
+  const res = await authFetch(
+    `${AUTH_API_BASE}/api/sync/vistorias-fechadas/${encodeURIComponent(vistoriaId)}/decidir-quebra`,
+    {
+      method: "POST",
+      body: JSON.stringify({ aceitar }),
+    }
+  );
+  return parseJsonOrThrow(res, "Não foi possível decidir a quebra da vistoria.");
+}
+
+export async function decidirSubstituicaoFechadaApi(
+  vistoriaId: string,
+  aceitar: boolean
+): Promise<{ ok: boolean; substituida: boolean; id_fiscalizacao?: string }> {
+  const res = await authFetch(
+    `${AUTH_API_BASE}/api/sync/vistorias-fechadas/${encodeURIComponent(vistoriaId)}/decidir-substituicao`,
+    {
+      method: "POST",
+      body: JSON.stringify({ aceitar }),
+    }
+  );
+  return parseJsonOrThrow(res, "Não foi possível decidir a substituição da vistoria.");
 }

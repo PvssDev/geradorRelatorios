@@ -13,6 +13,7 @@ import {
   UserCheck,
   Sparkles,
   ClipboardList,
+  Lock,
   LayoutDashboard,
   Table2,
   AtSign,
@@ -32,6 +33,7 @@ import logoIcone from "../assets/logo/logo_icone.png";
 export type SidebarTab =
   | "relatorio"
   | "vistorias"
+  | "vistorias_fechadas"
   | "painel"
   | "quadro"
   | "gestionamento"
@@ -513,9 +515,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
             </div>
 
-            {/* Botões abaixo de Gerador: Vistorias, Painel e Quadro */}
+            {/* Botões abaixo de Gerador: Vistorias Abertas, Vistorias Fechadas, Painel e Quadro */}
             {([
-              { key: "vistorias", label: "Vistorias", icon: ClipboardList },
+              { key: "vistorias", label: "Vistorias Abertas", icon: ClipboardList },
+              { key: "vistorias_fechadas", label: "Vistorias Fechadas", icon: Lock },
               { key: "painel", label: "Painel", icon: LayoutDashboard },
               { key: "quadro", label: "Quadro", icon: Table2 },
             ] as const).map(({ key, label, icon: ItemIcon }) => {

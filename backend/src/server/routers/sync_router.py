@@ -4,18 +4,23 @@ para o Bucket Privado (vistorias-temp) com validação dos 6 Estados Regulatóri
 """
 
 from datetime import datetime, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel
 
 from core.rules.auth_sync_rules import (
     PRESIGN_EXPIRES_SECONDS,
+    aplicar_nome_em_payload_json,
+    eh_vistoria_fechada,
+    esta_aguardando_substituicao,
     extrair_registros_historico_achados,
     filtrar_e_formatar_notificacoes,
     gerar_storage_key_segura,
     montar_acervo_monitoramento_nuvem,
     pode_aprovar_acessos,
     resolver_nome_unico_vistoria,
+    sugerir_proximo_fechamento,
     validar_payload_vistoria_seis_estados,
     validar_presign_upload,
 )
@@ -33,6 +38,78 @@ from server.dependencies.auth_deps import get_authenticated_perfil, verificar_or
 from services.supabase_gateway import HttpSupabaseGateway, SupabaseGatewayError, get_supabase_gateway
 
 router = APIRouter(prefix="/api/sync", tags=["sync"])
+
+
+class FecharVistoriaRequestSchema(BaseModel):
+    fiscalizacao_origem: Optional[str] = None
+    substituir_vistoria_id: Optional[str] = None
+
+
+class DecidirPendenciaFechadaSchema(BaseModel):
+    aceitar: bool
+
+
+def _garantir_nao_fechada(vistoria: Dict[str, Any]) -> None:
+    if eh_vistoria_fechada(vistoria):
+        raise HTTPException(
+            status_code=409,
+            detail="Vistoria fechada não pode ser aberta ou alterada. Solicite a quebra em Vistorias Fechadas.",
+        )
+
+
+def _executar_quebra_vistoria(
+    gateway: HttpSupabaseGateway,
+    vistoria: Dict[str, Any],
+) -> str:
+    vistoria_id = str(vistoria["id"])
+    payload_json = dict(vistoria.get("payload_json") or {})
+    fech = payload_json.pop("fechamento", None)
+    nome_base = str((fech or {}).get("nome_original") or vistoria.get("id_fiscalizacao") or vistoria_id)
+    abertas = [
+        r for r in gateway.list_vistorias_transito(autor_id_filter=None)
+        if not eh_vistoria_fechada(r) and str(r.get("id")) != vistoria_id
+    ]
+    nomes_existentes = [str(r.get("id_fiscalizacao") or "") for r in abertas]
+    nome_restaurado = resolver_nome_unico_vistoria(nome_base, nomes_existentes)
+    payload_json = aplicar_nome_em_payload_json(payload_json, nome_restaurado)
+    gateway.update_vistoria_nome(vistoria_id, nome_restaurado, payload_json)
+    return nome_restaurado
+
+
+def _promover_substituicao(
+    gateway: HttpSupabaseGateway,
+    alvo: Dict[str, Any],
+    nova: Dict[str, Any],
+    caller: Dict[str, Any],
+) -> str:
+    alvo_id = str(alvo["id"])
+    nova_id = str(nova["id"])
+    alvo_payload = dict(alvo.get("payload_json") or {})
+    fech_alvo = dict(alvo_payload.get("fechamento") or {})
+    nome_fechado = str(fech_alvo.get("nome_fechado") or alvo.get("id_fiscalizacao") or alvo_id)
+
+    nova_payload = dict(nova.get("payload_json") or {})
+    nova_payload.pop("aguardando_substituicao_de", None)
+    nova_payload = aplicar_nome_em_payload_json(nova_payload, nome_fechado)
+    nova_payload["fechamento"] = {
+        **fech_alvo,
+        "fechada": True,
+        "nome_fechado": nome_fechado,
+        "nome_original": str(nova.get("id_fiscalizacao") or nova_id),
+        "fechada_por_id": str(caller["id"]),
+        "fechada_por_nome": str(caller.get("nome_completo") or caller.get("usuario") or ""),
+        "fechada_em": datetime.now(timezone.utc).isoformat(),
+        "pending_break": None,
+        "pending_replace": None,
+    }
+    gateway.update_vistoria_nome(nova_id, nome_fechado, nova_payload)
+
+    fotos_alvo = gateway.list_fotos_temp_by_vistoria(alvo_id)
+    storage_keys = [str(f.get("storage_key", "")) for f in fotos_alvo if f.get("storage_key")]
+    gateway.claim_and_delete_vistoria_transito(alvo_id)
+    if storage_keys:
+        gateway.delete_storage_objects(storage_keys)
+    return nome_fechado
 
 
 def _client_ip(request: Request) -> str:
@@ -209,6 +286,10 @@ def listar_vistorias_sincronizadas(
 ):
     try:
         rows = gateway.list_vistorias_transito(autor_id_filter=None)
+        rows = [
+            r for r in rows
+            if not eh_vistoria_fechada(r) and not esta_aguardando_substituicao(r)
+        ]
         if concessao:
             rows = [r for r in rows if r.get("concessao") == concessao]
         if modalidade:
@@ -241,6 +322,7 @@ def obter_vistoria_para_editor(
         vistoria = gateway.get_vistoria_transito(vistoria_id)
         if not vistoria:
             raise HTTPException(status_code=404, detail="Vistoria não encontrada.")
+        _garantir_nao_fechada(vistoria)
         is_owner = str(vistoria.get("autor_id")) == str(caller["id"])
         if para_copia:
             if vistoria.get("status_handoff") == "em_revisao" and not is_owner:
@@ -271,6 +353,7 @@ def concluir_e_expurgar_vistoria(
         vistoria = gateway.get_vistoria_transito(vistoria_id)
         if not vistoria:
             raise HTTPException(status_code=404, detail="Vistoria não encontrada.")
+        _garantir_nao_fechada(vistoria)
         if str(vistoria.get("autor_id")) != str(caller["id"]) and not pode_aprovar_acessos(caller["role"]):
             raise HTTPException(status_code=403, detail="Sem permissão para concluir esta vistoria.")
 
@@ -329,6 +412,7 @@ def remover_vistoria_sincronizada(
                 status_code=404,
                 detail="Vistoria não encontrada ou já removida/puxada da nuvem.",
             )
+        _garantir_nao_fechada(vistoria)
         is_adm = caller["role"] == "adm"
         is_owner = str(vistoria.get("autor_id")) == str(caller["id"])
         if not is_adm and not is_owner:
@@ -370,6 +454,7 @@ def puxar_vistoria_da_nuvem(
         vistoria = gateway.get_vistoria_transito(vistoria_id)
         if not vistoria:
             raise HTTPException(status_code=404, detail="Vistoria não encontrada na nuvem.")
+        _garantir_nao_fechada(vistoria)
 
         autor_atual = gateway.get_perfil_by_id(str(vistoria.get("autor_id")))
         autor_role = str(autor_atual.get("role", "analista")) if autor_atual else "analista"
@@ -435,6 +520,7 @@ def redirecionar_vistoria_adm(
         vistoria = gateway.get_vistoria_transito(vistoria_id)
         if not vistoria:
             raise HTTPException(status_code=404, detail="Vistoria não encontrada.")
+        _garantir_nao_fechada(vistoria)
 
         novo_autor = gateway.get_perfil_by_id(payload.novo_autor_id)
         if not novo_autor or not novo_autor.get("ativo"):
@@ -470,6 +556,7 @@ def bloquear_vistoria_edicao(
         vistoria = gateway.get_vistoria_transito(vistoria_id)
         if not vistoria:
             raise HTTPException(status_code=404, detail="Vistoria não encontrada.")
+        _garantir_nao_fechada(vistoria)
         if str(vistoria.get("autor_id")) != str(caller["id"]) and caller["role"] != "adm":
             raise HTTPException(status_code=403, detail="Apenas o dono da vistoria pode editá-la.")
         gateway.update_vistoria_status(vistoria_id, "em_revisao")
@@ -507,6 +594,7 @@ def renomear_vistoria_nuvem(
         vistoria = gateway.get_vistoria_transito(vistoria_id)
         if not vistoria:
             raise HTTPException(status_code=404, detail="Vistoria não encontrada.")
+        _garantir_nao_fechada(vistoria)
         if str(vistoria.get("autor_id")) != str(caller["id"]) and caller["role"] != "adm":
             raise HTTPException(status_code=403, detail="Apenas o dono da vistoria pode renomeá-la.")
 
@@ -517,20 +605,7 @@ def renomear_vistoria_nuvem(
             if str(item.get("id")) != vistoria_id
         ]
         nome_final = resolver_nome_unico_vistoria(payload.novo_id_fiscalizacao, nomes_outros)
-
-        payload_json = dict(vistoria.get("payload_json") or {})
-        cab = payload_json.get("cabecalho")
-        if isinstance(cab, dict):
-            payload_json["cabecalho"] = {**cab, "ID da Fiscalização": nome_final}
-        fiscs = payload_json.get("fiscalizacoes")
-        if isinstance(fiscs, list) and fiscs and isinstance(fiscs[0], dict):
-            payload_json["fiscalizacoes"] = [{**fiscs[0], "ID da Fiscalização": nome_final}, *fiscs[1:]]
-        recs = payload_json.get("registros_nc")
-        if isinstance(recs, list):
-            payload_json["registros_nc"] = [
-                {**r, "ID da Fiscalização": nome_final} if isinstance(r, dict) else r
-                for r in recs
-            ]
+        payload_json = aplicar_nome_em_payload_json(dict(vistoria.get("payload_json") or {}), nome_final)
 
         gateway.update_vistoria_nome(vistoria_id, nome_final, payload_json)
         return {"ok": True, "id_fiscalizacao": nome_final, "status_handoff": "aguardando_web"}
@@ -549,6 +624,7 @@ def obter_urls_assinadas_vistoria(
         vistoria = gateway.get_vistoria_transito(vistoria_id)
         if not vistoria:
             raise HTTPException(status_code=404, detail="Vistoria não encontrada.")
+        _garantir_nao_fechada(vistoria)
         is_owner = str(vistoria.get("autor_id")) == str(caller["id"])
         if para_copia:
             if vistoria.get("status_handoff") == "em_revisao" and not is_owner:
@@ -636,6 +712,303 @@ def listar_acervo_monitoramento(
             ),
         )
         return {"vistorias": itens}
+    except SupabaseGatewayError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc))
+
+
+@router.get("/vistorias-fechadas")
+def listar_vistorias_fechadas(
+    concessao: Optional[ConcessaoLiteral] = Query(default=None),
+    modalidade: Optional[ModalidadeLiteral] = Query(default=None),
+    caller: Dict[str, Any] = Depends(get_authenticated_perfil),
+    gateway: HttpSupabaseGateway = Depends(get_supabase_gateway),
+):
+    try:
+        rows = gateway.list_vistorias_transito(autor_id_filter=None)
+        fechadas = [r for r in rows if eh_vistoria_fechada(r)]
+        if concessao:
+            fechadas = [r for r in fechadas if r.get("concessao") == concessao]
+        if modalidade:
+            fechadas = [r for r in fechadas if r.get("modalidade") == modalidade]
+        return {"vistorias": fechadas}
+    except SupabaseGatewayError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc))
+
+
+@router.get("/vistorias/{vistoria_id}/preview-fechamento")
+def preview_fechamento_vistoria(
+    vistoria_id: str,
+    fiscalizacao_origem: Optional[str] = Query(default=None),
+    caller: Dict[str, Any] = Depends(get_authenticated_perfil),
+    gateway: HttpSupabaseGateway = Depends(get_supabase_gateway),
+):
+    try:
+        vistoria = gateway.get_vistoria_transito(vistoria_id)
+        if not vistoria:
+            raise HTTPException(status_code=404, detail="Vistoria não encontrada.")
+        _garantir_nao_fechada(vistoria)
+
+        todas = gateway.list_vistorias_transito(autor_id_filter=None)
+        fechadas = [r for r in todas if eh_vistoria_fechada(r)]
+        sugestao = sugerir_proximo_fechamento(vistoria, fechadas, fiscalizacao_origem)
+
+        concessao_v = str(vistoria.get("concessao") or "")
+        modalidade_v = str(vistoria.get("modalidade") or "")
+        substituiveis = [
+            {
+                "id": str(r["id"]),
+                "id_fiscalizacao": str(r.get("id_fiscalizacao") or ""),
+                "concessao": str(r.get("concessao") or ""),
+                "modalidade": str(r.get("modalidade") or ""),
+                "total_fotos": int(r.get("total_fotos") or 0),
+                "atualizado_em": str(r.get("atualizado_em") or ""),
+                "autor_nome": str(r.get("autor_nome") or r.get("autor_usuario") or ""),
+                "fechamento": (r.get("payload_json") or {}).get("fechamento") or {},
+            }
+            for r in fechadas
+            if str(r.get("concessao") or "") == concessao_v
+            and str(r.get("modalidade") or "") == modalidade_v
+        ]
+        fiscalizacoes_base = [
+            {
+                "fiscalizacao_origem": str(((r.get("payload_json") or {}).get("fechamento") or {}).get("fiscalizacao_origem") or ""),
+                "id_fiscalizacao": str(r.get("id_fiscalizacao") or ""),
+            }
+            for r in fechadas
+            if str(r.get("concessao") or "") == concessao_v
+            and str(r.get("modalidade") or "") == "Fiscalização"
+        ]
+        return {
+            "sugestao": sugestao,
+            "fechadas_substituiveis": substituiveis,
+            "fiscalizacoes_base": fiscalizacoes_base,
+        }
+    except SupabaseGatewayError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc))
+
+
+@router.post("/vistorias/{vistoria_id}/fechar")
+def fechar_vistoria_nuvem(
+    vistoria_id: str,
+    payload: FecharVistoriaRequestSchema,
+    request: Request,
+    caller: Dict[str, Any] = Depends(get_authenticated_perfil),
+    gateway: HttpSupabaseGateway = Depends(get_supabase_gateway),
+):
+    try:
+        vistoria = gateway.get_vistoria_transito(vistoria_id)
+        if not vistoria:
+            raise HTTPException(status_code=404, detail="Vistoria não encontrada.")
+        _garantir_nao_fechada(vistoria)
+
+        is_adm = caller["role"] == "adm"
+        now_iso = datetime.now(timezone.utc).isoformat()
+        caller_nome = str(caller.get("nome_completo") or caller.get("usuario") or "")
+
+        if payload.substituir_vistoria_id:
+            alvo = gateway.get_vistoria_transito(payload.substituir_vistoria_id)
+            if not alvo or not eh_vistoria_fechada(alvo):
+                raise HTTPException(status_code=404, detail="Vistoria fechada alvo não encontrada.")
+            if is_adm:
+                nome_fechado = _promover_substituicao(gateway, alvo, vistoria, caller)
+                gateway.insert_audit_log(
+                    ator_id=str(caller["id"]),
+                    acao="VISTORIA_FECHADA_SUBSTITUIDA",
+                    alvo=vistoria_id,
+                    ip=_client_ip(request),
+                    detalhes={"substituiu_id": str(alvo["id"]), "nome_fechado": nome_fechado},
+                )
+                return {
+                    "ok": True,
+                    "fechada": True,
+                    "pendente_substituicao": False,
+                    "id_fiscalizacao": nome_fechado,
+                }
+
+            alvo_payload = dict(alvo.get("payload_json") or {})
+            fech_alvo = dict(alvo_payload.get("fechamento") or {})
+            if fech_alvo.get("pending_replace"):
+                raise HTTPException(status_code=409, detail="Esta vistoria fechada já possui uma substituição pendente.")
+            fech_alvo["pending_replace"] = {
+                "nova_vistoria_id": vistoria_id,
+                "nova_id_fiscalizacao": str(vistoria.get("id_fiscalizacao") or vistoria_id),
+                "solicitante_id": str(caller["id"]),
+                "solicitante_nome": caller_nome,
+                "solicitado_em": now_iso,
+            }
+            alvo_payload["fechamento"] = fech_alvo
+            gateway.update_vistoria_nome(str(alvo["id"]), str(alvo.get("id_fiscalizacao") or alvo["id"]), alvo_payload)
+
+            nova_payload = dict(vistoria.get("payload_json") or {})
+            nova_payload["aguardando_substituicao_de"] = {
+                "alvo_vistoria_id": str(alvo["id"]),
+                "solicitante_id": str(caller["id"]),
+                "solicitante_nome": caller_nome,
+                "solicitado_em": now_iso,
+            }
+            gateway.update_vistoria_nome(vistoria_id, str(vistoria.get("id_fiscalizacao") or vistoria_id), nova_payload)
+            return {
+                "ok": True,
+                "fechada": False,
+                "pendente_substituicao": True,
+                "alvo_id": str(alvo["id"]),
+            }
+
+        todas = gateway.list_vistorias_transito(autor_id_filter=None)
+        fechadas = [r for r in todas if eh_vistoria_fechada(r)]
+        sug = sugerir_proximo_fechamento(vistoria, fechadas, payload.fiscalizacao_origem)
+        nome_fechado = str(sug["nome_fechado"])
+
+        payload_novo = aplicar_nome_em_payload_json(dict(vistoria.get("payload_json") or {}), nome_fechado)
+        payload_novo.pop("aguardando_substituicao_de", None)
+        payload_novo["fechamento"] = {
+            **sug,
+            "fechada": True,
+            "nome_original": str(vistoria.get("id_fiscalizacao") or vistoria_id),
+            "fechada_por_id": str(caller["id"]),
+            "fechada_por_nome": caller_nome,
+            "fechada_em": now_iso,
+            "pending_break": None,
+            "pending_replace": None,
+        }
+        gateway.update_vistoria_nome(vistoria_id, nome_fechado, payload_novo)
+        gateway.insert_audit_log(
+            ator_id=str(caller["id"]),
+            acao="VISTORIA_FECHADA",
+            alvo=vistoria_id,
+            ip=_client_ip(request),
+            detalhes={"id_fiscalizacao": nome_fechado},
+        )
+        return {
+            "ok": True,
+            "fechada": True,
+            "pendente_substituicao": False,
+            "id_fiscalizacao": nome_fechado,
+        }
+    except SupabaseGatewayError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc))
+
+
+@router.post("/vistorias-fechadas/{vistoria_id}/quebrar")
+def solicitar_quebra_vistoria_fechada(
+    vistoria_id: str,
+    request: Request,
+    caller: Dict[str, Any] = Depends(get_authenticated_perfil),
+    gateway: HttpSupabaseGateway = Depends(get_supabase_gateway),
+):
+    try:
+        vistoria = gateway.get_vistoria_transito(vistoria_id)
+        if not vistoria or not eh_vistoria_fechada(vistoria):
+            raise HTTPException(status_code=404, detail="Vistoria fechada não encontrada.")
+
+        if caller["role"] == "adm":
+            nome_restaurado = _executar_quebra_vistoria(gateway, vistoria)
+            gateway.insert_audit_log(
+                ator_id=str(caller["id"]),
+                acao="VISTORIA_QUEBRADA_ADM",
+                alvo=vistoria_id,
+                ip=_client_ip(request),
+                detalhes={"id_fiscalizacao": nome_restaurado},
+            )
+            return {"ok": True, "quebrada": True, "pendente": False, "id_fiscalizacao": nome_restaurado}
+
+        payload_json = dict(vistoria.get("payload_json") or {})
+        fech = dict(payload_json.get("fechamento") or {})
+        fech["pending_break"] = {
+            "solicitante_id": str(caller["id"]),
+            "solicitante_nome": str(caller.get("nome_completo") or caller.get("usuario") or ""),
+            "solicitado_em": datetime.now(timezone.utc).isoformat(),
+        }
+        payload_json["fechamento"] = fech
+        gateway.update_vistoria_nome(vistoria_id, str(vistoria.get("id_fiscalizacao") or vistoria_id), payload_json)
+        return {"ok": True, "quebrada": False, "pendente": True}
+    except SupabaseGatewayError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc))
+
+
+@router.post("/vistorias-fechadas/{vistoria_id}/decidir-quebra")
+def decidir_quebra_vistoria_fechada(
+    vistoria_id: str,
+    payload: DecidirPendenciaFechadaSchema,
+    request: Request,
+    caller: Dict[str, Any] = Depends(get_authenticated_perfil),
+    gateway: HttpSupabaseGateway = Depends(get_supabase_gateway),
+):
+    try:
+        vistoria = gateway.get_vistoria_transito(vistoria_id)
+        if not vistoria or not eh_vistoria_fechada(vistoria):
+            raise HTTPException(status_code=404, detail="Vistoria fechada não encontrada.")
+        payload_json = dict(vistoria.get("payload_json") or {})
+        fech = dict(payload_json.get("fechamento") or {})
+        pend = fech.get("pending_break")
+        if not isinstance(pend, dict):
+            raise HTTPException(status_code=400, detail="Não há solicitação de quebra pendente.")
+        if caller["role"] != "adm" and str(pend.get("solicitante_id") or "") == str(caller["id"]):
+            raise HTTPException(status_code=403, detail="Outro usuário precisa aceitar ou recusar a sua solicitação de quebra.")
+
+        if payload.aceitar:
+            nome_restaurado = _executar_quebra_vistoria(gateway, vistoria)
+            gateway.insert_audit_log(
+                ator_id=str(caller["id"]),
+                acao="VISTORIA_QUEBRADA_APROVADA",
+                alvo=vistoria_id,
+                ip=_client_ip(request),
+                detalhes={"id_fiscalizacao": nome_restaurado},
+            )
+            return {"ok": True, "quebrada": True, "id_fiscalizacao": nome_restaurado}
+
+        fech["pending_break"] = None
+        payload_json["fechamento"] = fech
+        gateway.update_vistoria_nome(vistoria_id, str(vistoria.get("id_fiscalizacao") or vistoria_id), payload_json)
+        return {"ok": True, "quebrada": False}
+    except SupabaseGatewayError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc))
+
+
+@router.post("/vistorias-fechadas/{vistoria_id}/decidir-substituicao")
+def decidir_substituicao_vistoria_fechada(
+    vistoria_id: str,
+    payload: DecidirPendenciaFechadaSchema,
+    request: Request,
+    caller: Dict[str, Any] = Depends(get_authenticated_perfil),
+    gateway: HttpSupabaseGateway = Depends(get_supabase_gateway),
+):
+    try:
+        alvo = gateway.get_vistoria_transito(vistoria_id)
+        if not alvo or not eh_vistoria_fechada(alvo):
+            raise HTTPException(status_code=404, detail="Vistoria fechada não encontrada.")
+        alvo_payload = dict(alvo.get("payload_json") or {})
+        fech = dict(alvo_payload.get("fechamento") or {})
+        pend = fech.get("pending_replace")
+        if not isinstance(pend, dict):
+            raise HTTPException(status_code=400, detail="Não há solicitação de substituição pendente.")
+        if caller["role"] != "adm" and str(pend.get("solicitante_id") or "") == str(caller["id"]):
+            raise HTTPException(status_code=403, detail="Outro usuário precisa aceitar ou recusar a sua solicitação de substituição.")
+
+        nova_id = str(pend.get("nova_vistoria_id") or "")
+        nova = gateway.get_vistoria_transito(nova_id) if nova_id else None
+
+        if payload.aceitar:
+            if not nova:
+                raise HTTPException(status_code=404, detail="A vistoria substituta não foi encontrada na nuvem.")
+            nome_fechado = _promover_substituicao(gateway, alvo, nova, caller)
+            gateway.insert_audit_log(
+                ator_id=str(caller["id"]),
+                acao="VISTORIA_FECHADA_SUBSTITUIDA",
+                alvo=nova_id,
+                ip=_client_ip(request),
+                detalhes={"substituiu_id": vistoria_id, "nome_fechado": nome_fechado},
+            )
+            return {"ok": True, "substituida": True, "id_fiscalizacao": nome_fechado}
+
+        fech["pending_replace"] = None
+        alvo_payload["fechamento"] = fech
+        gateway.update_vistoria_nome(vistoria_id, str(alvo.get("id_fiscalizacao") or vistoria_id), alvo_payload)
+        if nova:
+            nova_payload = dict(nova.get("payload_json") or {})
+            nova_payload.pop("aguardando_substituicao_de", None)
+            gateway.update_vistoria_nome(nova_id, str(nova.get("id_fiscalizacao") or nova_id), nova_payload)
+        return {"ok": True, "substituida": False}
     except SupabaseGatewayError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc))
 
