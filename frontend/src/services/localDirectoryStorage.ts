@@ -459,9 +459,8 @@ export async function salvarSessaoEmPasta(
 
   const { snapshot } = entry;
 
-  // Pruning de anexos órfãos
+  // Pruning de anexos órfãos (não persiste .docx de monitoramento; apenas planilhas)
   const nomesArquivosAtivos = new Set<string>();
-  if (snapshot.documentoAnteriorFile) nomesArquivosAtivos.add(snapshot.documentoAnteriorFile.name);
   if (snapshot.planilhaElegibilidadeFile) {
     nomesArquivosAtivos.add(snapshot.planilhaElegibilidadeFile.name);
   }
@@ -495,28 +494,9 @@ export async function salvarSessaoEmPasta(
     // ignora erro de varredura
   }
 
-  // Grava arquivos anexos ativos
+  // Grava arquivos anexos ativos (não grava .docx anterior; salva apenas fotos/metadados extraídos)
   let totalArquivosSalvos = 0;
   const metaArquivos: Array<{ slot: string; nome: string; size: number; type: string }> = [];
-
-  if (snapshot.documentoAnteriorFile) {
-    try {
-      const docFile = snapshot.documentoAnteriorFile;
-      const fh = await arquivosHandle.getFileHandle(docFile.name, { create: true });
-      const wr = await (fh as any).createWritable();
-      await wr.write(docFile);
-      await wr.close();
-      totalArquivosSalvos++;
-      metaArquivos.push({
-        slot: "documentoAnterior",
-        nome: docFile.name,
-        size: docFile.size,
-        type: docFile.type,
-      });
-    } catch (err) {
-      console.warn("Erro ao salvar documento anterior:", err);
-    }
-  }
 
   if (snapshot.planilhaElegibilidadeFile) {
     try {

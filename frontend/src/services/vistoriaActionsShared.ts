@@ -1,3 +1,4 @@
+import JSZip from "jszip";
 import { gerarRelatoriosApi } from "./api";
 import { solicitarPastaGeradorBD } from "./localDirectoryStorage";
 import {
@@ -11,6 +12,7 @@ import {
   FiscalizacaoItem,
   RelatorioGeradoItem,
   TipoRelatorio,
+  UploadedPhotoItem,
 } from "../types/report.types";
 import {
   InspectionSessionSnapshot,
@@ -124,4 +126,63 @@ export async function copiarVistoriaNuvemParaPastaLocal(params: {
   });
 
   return { novoNome, nomePasta: handle.name };
+}
+
+export async function baixarFotosZipDeSnapshot(params: {
+  idFiscalizacao: string;
+  photos: UploadedPhotoItem[];
+}): Promise<number> {
+  if (!params.photos.length) {
+    throw new Error("Esta vistoria não possui fotos registradas para baixar.");
+  }
+
+  const zip = new JSZip();
+  const usados = new Set<string>();
+  let adicionadas = 0;
+
+  for (let i = 0; i < params.photos.length; i++) {
+    const p = params.photos[i];
+    let blob: Blob | null = p.file || null;
+    if (!blob && p.previewUrl) {
+      try {
+        const r = await fetch(p.previewUrl);
+        if (r.ok) blob = await r.blob();
+      } catch {
+        // ignora
+      }
+    }
+    if (!blob) continue;
+
+    let nome = (p.name || `foto_${i + 1}.jpg`).replace(/[\\/:*?"<>|]/g, "_");
+    if (usados.has(nome.toLowerCase())) {
+      const dot = nome.lastIndexOf(".");
+      const base = dot > 0 ? nome.slice(0, dot) : nome;
+      const ext = dot > 0 ? nome.slice(dot) : ".jpg";
+      let k = 2;
+      while (usados.has(`${base}_${k}${ext}`.toLowerCase())) k++;
+      nome = `${base}_${k}${ext}`;
+    }
+    usados.add(nome.toLowerCase());
+    zip.file(nome, blob);
+    adicionadas++;
+  }
+
+  if (adicionadas === 0) {
+    throw new Error("Não foi possível carregar os arquivos de foto para gerar o .zip.");
+  }
+
+  const zipBlob = await zip.generateAsync({ type: "blob" });
+  const nomeZip = `${(params.idFiscalizacao || "vistoria")
+    .trim()
+    .replace(/[\\/:*?"<>|]/g, "_")}_fotos.zip`;
+  const url = URL.createObjectURL(zipBlob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = nomeZip;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+  return adicionadas;
 }

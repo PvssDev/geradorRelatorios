@@ -267,7 +267,11 @@ def extrair_linhas_quadro1_anterior(documento_anterior: Any) -> List[Quadro1Item
     return ncs
 
 
-def extrair_ncs_e_fotos_anterior(documento_anterior: Any) -> List[Dict[str, Any]]:
+def extrair_ncs_e_fotos_anterior(
+    documento_anterior: Any,
+    incluir_sanadas: bool = False,
+    extrair_par_anterior_posterior: bool = False,
+) -> List[Dict[str, Any]]:
     """
     Lê o documento anterior (.docx) e extrai as NCs e suas respectivas fotos do apêndice.
     
@@ -400,16 +404,32 @@ def extrair_ncs_e_fotos_anterior(documento_anterior: Any) -> List[Dict[str, Any]
                         active_id = f"NC_{photo_counter_global:02d}"
 
                     status = status_ncs.get(active_id, "Pendente")
-                    if str(status).strip().lower() == "sanada":
+                    if not incluir_sanadas and str(status).strip().lower() == "sanada":
                         continue
+
+                    def _extrair_primeira_img(cell_obj: Any) -> tuple[Optional[bytes], str]:
+                        if not cell_obj:
+                            return None, ".jpg"
+                        embeds_local = cell_obj._element.xpath(".//@r:embed")
+                        for r_id in embeds_local:
+                            if r_id in doc.part.related_parts:
+                                part = doc.part.related_parts[r_id]
+                                ext_local = ".png" if "png" in part.content_type else ".jpg"
+                                return part.image.blob, ext_local
+                        return None, ".jpg"
 
                     cell_img = None
                     cell_leg = None
+                    cell_ant_img = None
+                    cell_ant_leg = None
                     if len(t.rows) >= 2 and len(t.columns) == 2:
                         embeds_right = t.cell(0, 1)._element.xpath(".//@r:embed")
                         if embeds_right:
                             cell_img = t.cell(0, 1)
                             cell_leg = t.cell(1, 1) if len(t.rows) > 1 else t.cell(0, 1)
+                            if extrair_par_anterior_posterior:
+                                cell_ant_img = t.cell(0, 0)
+                                cell_ant_leg = t.cell(1, 0) if len(t.rows) > 1 else t.cell(0, 0)
                         else:
                             cell_img = t.cell(0, 0)
                             cell_leg = t.cell(1, 0) if len(t.rows) > 1 else t.cell(0, 0)
@@ -418,42 +438,45 @@ def extrair_ncs_e_fotos_anterior(documento_anterior: Any) -> List[Dict[str, Any]
                         cell_leg = t.cell(1, 0) if len(t.rows) > 1 else t.cell(0, 0)
 
                     if cell_img:
-                        embeds = cell_img._element.xpath(".//@r:embed")
-                        if embeds:
-                            for rId in embeds:
-                                if rId in doc.part.related_parts:
-                                    img_part = doc.part.related_parts[rId]
-                                    img_bytes = img_part.image.blob
+                        img_bytes, ext = _extrair_primeira_img(cell_img)
+                        if img_bytes is not None:
+                            idx = photo_count_per_nc.get(active_id, 0) + 1
+                            photo_count_per_nc[active_id] = idx
 
-                                    ext = ".png" if "png" in img_part.content_type else ".jpg"
-                                    idx = photo_count_per_nc.get(active_id, 0) + 1
-                                    photo_count_per_nc[active_id] = idx
+                            safe_id = re.sub(r'[/\\:*?"<>|]', "_", active_id)
+                            photo_name = f"{safe_id}_{idx}{ext}"
+                            legend_text = cell_leg.text.strip() if cell_leg else ""
+                            buffer_memoria = io.BytesIO(img_bytes)
 
-                                    safe_id = re.sub(r'[/\\:*?"<>|]', "_", active_id)
-                                    photo_name = f"{safe_id}_{idx}{ext}"
-                                    legend_text = cell_leg.text.strip() if cell_leg else ""
+                            ant_bytes, ant_ext = (
+                                _extrair_primeira_img(cell_ant_img)
+                                if extrair_par_anterior_posterior and cell_ant_img
+                                else (None, ".jpg")
+                            )
+                            ant_name = f"{safe_id}_{idx}_ant{ant_ext}" if ant_bytes else ""
+                            ant_legend = cell_ant_leg.text.strip() if cell_ant_leg else ""
 
-                                    # Armazena diretamente o buffer em memória (Sem poluir o disco)
-                                    buffer_memoria = io.BytesIO(img_bytes)
-
-                                    result.append({
-                                        "id_nc": active_id,
-                                        "constatacao": nc_details.get(active_id, {}).get("constatacao", current_nc_desc),
-                                        "pista": current_pista,
-                                        "trecho": current_trecho,
-                                        "nome_arquivo": photo_name,
-                                        "old_photo_bytes": img_bytes,
-                                        "photo_bytes_io": buffer_memoria,
-                                        "old_photo_path": photo_name,  # Nome virtual para compatibilidade
-                                        "old_legend": legend_text,
-                                        "foto_evidencia": FotoEvidencia(
-                                            nome_arquivo=photo_name,
-                                            path_ou_bytes=buffer_memoria,
-                                            legenda=legend_text,
-                                            metadata={"id_nc": active_id, "pista": current_pista}
-                                        )
-                                    })
-                                    break
+                            result.append({
+                                "id_nc": active_id,
+                                "constatacao": nc_details.get(active_id, {}).get("constatacao", current_nc_desc),
+                                "pista": current_pista,
+                                "trecho": current_trecho,
+                                "situacao": status,
+                                "nome_arquivo": photo_name,
+                                "old_photo_bytes": img_bytes,
+                                "photo_bytes_io": buffer_memoria,
+                                "old_photo_path": photo_name,
+                                "old_legend": legend_text,
+                                "anterior_photo_bytes": ant_bytes,
+                                "anterior_photo_name": ant_name,
+                                "anterior_legend": ant_legend,
+                                "foto_evidencia": FotoEvidencia(
+                                    nome_arquivo=photo_name,
+                                    path_ou_bytes=buffer_memoria,
+                                    legenda=legend_text,
+                                    metadata={"id_nc": active_id, "pista": current_pista}
+                                )
+                            })
 
     except Exception:
         pass

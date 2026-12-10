@@ -155,3 +155,37 @@ class RenomearVistoriaRequestSchema(StrictBaseModel):
 class PushTokenRequestSchema(StrictBaseModel):
     expo_push_token: str = Field(..., min_length=15, max_length=255)
     plataforma: str = Field(default="android", max_length=20)
+
+
+class FecharVistoriaRequestSchema(BaseModel):
+    fiscalizacao_origem: Optional[str] = None
+    substituir_vistoria_id: Optional[str] = None
+
+
+class DecidirPendenciaFechadaSchema(BaseModel):
+    aceitar: bool
+
+
+class ImportarVistoriaFechadaItemSchema(BaseModel):
+    id_nc: str = ""
+    tipo: str = "NC"
+    constatacao: str = ""
+    pista: str = ""
+    trecho: str = ""
+    situacao: str = "Pendente"
+    legenda_posterior: str = ""
+    foto_posterior_nome: str = ""
+    foto_posterior_b64: str = ""
+    legenda_anterior: str = ""
+    foto_anterior_nome: str = ""
+    foto_anterior_b64: str = ""
+    display_label: str = ""
+
+
+class ImportarVistoriaFechadaDocxSchema(BaseModel):
+    concessao: ConcessaoLiteral
+    modalidade: ModalidadeLiteral
+    local: str = ""
+    fiscalizacao_origem: Optional[str] = None
+    metadados: Dict[str, Any] = {}
+    itens: List[ImportarVistoriaFechadaItemSchema] = []

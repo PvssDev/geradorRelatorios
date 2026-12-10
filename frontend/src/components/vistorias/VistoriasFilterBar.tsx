@@ -179,13 +179,6 @@ export const VistoriasFilterBar: React.FC<VistoriasFilterBarProps> = ({
               >
                 <UserAvatar nomeCompleto={a.nome} usuario={a.usuario} size={20} />
                 <span>{a.nome.split(" ")[0]}</span>
-                <span
-                  className={`rounded-full px-1.5 text-[10px] transition-colors ${
-                    ativo ? "bg-white/20 text-white" : "bg-secondary text-navy"
-                  }`}
-                >
-                  {a.total}
-                </span>
               </motion.button>
             );
           })}

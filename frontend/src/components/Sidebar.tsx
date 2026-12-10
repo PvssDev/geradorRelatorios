@@ -97,7 +97,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     ws.fiscalizacoes[ws.activeFiscalizacaoIndex]?.["ID da Fiscalização"]?.trim() || "";
   const canOpenRegistro =
     categoriaRelatorio === "Monitoramento"
-      ? totalFotos > 0 && Boolean(ws.documentoAnteriorFile)
+      ? totalFotos > 0 &&
+        (ws.oldPhotosToMatch.length > 0 || Boolean(ws.documentoAnteriorFile))
       : totalFotos > 0;
   const hasRegistros = Boolean(
     ws.registrosNc?.some(

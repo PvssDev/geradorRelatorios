@@ -9,6 +9,9 @@ from monitoramento_utils import (
     extrair_metadados_anterior,
     extrair_ncs_e_fotos_anterior,
 )
+from services.previous_report.previous_report_audit_service import (
+    extrair_ncs_e_fotos_anterior as extrair_itens_completos_docx,
+)
 from services.image_service import comprimir_imagem_para_word
 
 
@@ -111,5 +114,108 @@ def processar_documento_monitoramento_anterior(file_bytes: bytes, filename: str 
     return {
         "metadados": metadados,
         "itens_pendentes": itens_serializados
+    }
+
+
+def _bytes_para_data_url(raw_bytes: bytes | None, filename: str, max_kb: int, max_dim: int) -> str:
+    if not raw_bytes:
+        return ""
+    try:
+        compressed = comprimir_imagem_para_word(raw_bytes, max_kb=max_kb, max_dim=max_dim)
+        mime = "image/jpeg"
+    except Exception:
+        compressed = raw_bytes
+        ext = os.path.splitext(filename)[1].lower()
+        mime = "image/png" if ext == ".png" else "image/jpeg"
+    b64 = base64.b64encode(compressed).decode("utf-8")
+    return f"data:{mime};base64,{b64}"
+
+
+def extrair_vistoria_fechada_de_docx(file_bytes: bytes, filename: str = "relatorio.docx") -> Dict[str, Any]:
+    """Extrai resumo completo (NCs, PAs, fotos anterior e posterior) de um .docx para importação em Vistorias Fechadas."""
+    stream = io.BytesIO(file_bytes)
+    stream.name = filename
+    metadados = extrair_metadados_anterior(stream)
+    stream.seek(0)
+    raw_items = extrair_itens_completos_docx(
+        stream,
+        incluir_sanadas=True,
+        extrair_par_anterior_posterior=True,
+    )
+    _calcular_display_labels(raw_items)
+
+    max_kb = min(110, max(16, 2200 // max(1, len(raw_items))))
+    max_dim = 560 if len(raw_items) > 20 else 900
+
+    itens: List[Dict[str, Any]] = []
+    total_ncs = 0
+    total_pas = 0
+    total_fotos = 0
+    tem_par_ant_post = False
+
+    for item in raw_items:
+        id_nc = str(item.get("id_nc", "")).strip()
+        constatacao = str(item.get("constatacao", "")).strip()
+        leg_post = str(item.get("old_legend", "")).strip()
+        leg_ant = str(item.get("anterior_legend", "")).strip()
+        texto_tipo = f"{id_nc} {constatacao} {leg_post}".upper()
+        eh_pa = (
+            id_nc.upper().startswith("PA")
+            or ".PA" in id_nc.upper()
+            or "PONTO DE ATEN" in texto_tipo
+        )
+        if eh_pa:
+            total_pas += 1
+        else:
+            total_ncs += 1
+
+        post_nome = str(item.get("nome_arquivo") or item.get("old_photo_path") or "")
+        post_b64 = _bytes_para_data_url(item.get("old_photo_bytes"), post_nome, max_kb, max_dim)
+        ant_nome = str(item.get("anterior_photo_name") or "")
+        ant_b64 = _bytes_para_data_url(item.get("anterior_photo_bytes"), ant_nome, max_kb, max_dim)
+
+        if post_b64:
+            total_fotos += 1
+        if ant_b64:
+            total_fotos += 1
+            tem_par_ant_post = True
+
+        itens.append({
+            "id_nc": id_nc,
+            "tipo": "PA" if eh_pa else "NC",
+            "constatacao": constatacao,
+            "pista": str(item.get("pista", "")),
+            "trecho": str(item.get("trecho", "")),
+            "situacao": str(item.get("situacao", "Pendente")),
+            "legenda_posterior": leg_post,
+            "foto_posterior_nome": post_nome,
+            "foto_posterior_b64": post_b64,
+            "legenda_anterior": leg_ant,
+            "foto_anterior_nome": ant_nome,
+            "foto_anterior_b64": ant_b64,
+            "display_label": item.get("display_label", id_nc or "Sem Identificação"),
+        })
+
+    eh_monitoramento = bool(
+        isinstance(metadados.get("N_prev"), int) or tem_par_ant_post
+    )
+    if metadados.get("is_fiscalizacao") and not tem_par_ant_post:
+        eh_monitoramento = False
+
+    texto_conc = f"{filename} {' '.join(it['id_nc'] for it in itens[:5])}".upper()
+    concessao_sugerida = "CRC" if "CRC" in texto_conc else ("SOCICAM" if ("SOCICAM" in texto_conc or "TIP" in texto_conc or "GAR" in texto_conc) else "CRA")
+
+    metadados["tipo_documento"] = "Monitoramento" if eh_monitoramento else "Fiscalização"
+    return {
+        "metadados": metadados,
+        "resumo": {
+            "total_ncs": total_ncs,
+            "total_pas": total_pas,
+            "total_fotos": total_fotos,
+            "eh_monitoramento": eh_monitoramento,
+            "concessao_sugerida": concessao_sugerida,
+            "modalidade_sugerida": "Monitoramento" if eh_monitoramento else "Fiscalização",
+        },
+        "itens": itens,
     }
 

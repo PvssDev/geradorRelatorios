@@ -5,6 +5,7 @@ import {
   parseErrorDetail,
 } from "./authApi";
 import { comprimirFotoParaEnvio } from "./imageCompressor";
+import { otimizarArquivoOfficeParaEnvio } from "./documentOptimizer";
 import {
   CategoriaRelatorio,
   FiscalizacaoItem,
@@ -569,4 +570,71 @@ export async function decidirSubstituicaoFechadaApi(
     }
   );
   return parseJsonOrThrow(res, "Não foi possível decidir a substituição da vistoria.");
+}
+
+export interface DocxFechadaItem {
+  id_nc: string;
+  tipo: "NC" | "PA";
+  constatacao: string;
+  pista: string;
+  trecho: string;
+  situacao: string;
+  legenda_posterior: string;
+  foto_posterior_nome: string;
+  foto_posterior_b64: string;
+  legenda_anterior: string;
+  foto_anterior_nome: string;
+  foto_anterior_b64: string;
+  display_label: string;
+}
+
+export interface DocxFechadaParseResult {
+  metadados: Record<string, unknown>;
+  resumo: {
+    total_ncs: number;
+    total_pas: number;
+    total_fotos: number;
+    eh_monitoramento: boolean;
+    concessao_sugerida: TipoRelatorio;
+    modalidade_sugerida: CategoriaRelatorio;
+  };
+  itens: DocxFechadaItem[];
+}
+
+export async function parseDocxParaVistoriaFechadaApi(
+  file: File
+): Promise<DocxFechadaParseResult> {
+  const optimized = await otimizarArquivoOfficeParaEnvio(file, {
+    maxWidth: 640,
+    maxHeight: 480,
+    quality: 0.58,
+  });
+  const formData = new FormData();
+  formData.append("arquivo", optimized, optimized.name);
+
+  const res = await authFetch(
+    `${AUTH_API_BASE}/api/sync/vistorias-fechadas/parse-docx`,
+    { method: "POST", body: formData },
+    45_000
+  );
+  return parseJsonOrThrow(res, "Não foi possível ler o arquivo .docx.");
+}
+
+export async function importarVistoriaFechadaDocxApi(payload: {
+  concessao: TipoRelatorio;
+  modalidade: CategoriaRelatorio;
+  local: string;
+  fiscalizacao_origem?: string;
+  metadados: Record<string, unknown>;
+  itens: DocxFechadaItem[];
+}): Promise<{ ok: boolean; id_fiscalizacao: string; total_fotos: number }> {
+  const res = await authFetch(
+    `${AUTH_API_BASE}/api/sync/vistorias-fechadas/importar-docx`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+    60_000
+  );
+  return parseJsonOrThrow(res, "Não foi possível importar a vistoria fechada.");
 }

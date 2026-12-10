@@ -43,6 +43,8 @@ from services.image_service import comprimir_imagem_para_word
 from services.monitoramento_service import processar_documento_monitoramento_anterior
 from server.routers.auth_router import router as auth_router
 from server.routers.historico_router import router as historico_router
+from server.routers.sync_fechadas_router import router as sync_fechadas_router
+from server.routers.sync_fotos_router import router as sync_fotos_router
 from server.routers.sync_router import router as sync_router
 from server.security_config import carregar_allowed_origins
 from server.security_headers import registrar_security_headers
@@ -89,6 +91,8 @@ registrar_security_headers(app)
 
 app.include_router(auth_router)
 app.include_router(sync_router)
+app.include_router(sync_fotos_router)
+app.include_router(sync_fechadas_router)
 app.include_router(historico_router)
 
 

@@ -623,6 +623,38 @@ class HttpSupabaseGateway:
         content_type = res.headers.get("content-type") or "image/jpeg"
         return res.content, content_type
 
+    def list_storage_objects(self, prefix: str) -> List[Dict[str, Any]]:
+        self._require_configured()
+        prefix_limpo = prefix.strip().strip("/")
+        res = self._client.post(
+            f"{self.base_url}/storage/v1/object/list/{self.storage_bucket}",
+            headers=self._admin_headers(),
+            json={"prefix": prefix_limpo, "limit": 200},
+            timeout=10.0,
+        )
+        if res.status_code != 200:
+            return []
+        rows = res.json()
+        return [
+            r for r in rows
+            if isinstance(r, dict) and r.get("name") and r.get("id")
+        ]
+
+    def upload_storage_object(self, storage_key: str, data: bytes, content_type: str = "image/jpeg") -> None:
+        self._require_configured()
+        res = self._client.post(
+            f"{self.base_url}/storage/v1/object/{self.storage_bucket}/{storage_key}",
+            headers={
+                **self._admin_headers(),
+                "Content-Type": content_type,
+                "x-upsert": "true",
+            },
+            content=data,
+            timeout=20.0,
+        )
+        if res.status_code not in (200, 201):
+            raise SupabaseGatewayError("Falha ao enviar arquivo para o Storage privado.", 502)
+
     def create_presigned_download_url(self, storage_key: str, expires_in: int = PRESIGN_EXPIRES_SECONDS) -> str:
         self._require_configured()
         res = self._client.post(
@@ -650,6 +682,38 @@ class HttpSupabaseGateway:
             raise SupabaseGatewayError("Falha ao baixar arquivo do Storage privado.", 502)
         content_type = res.headers.get("content-type") or "image/jpeg"
         return res.content, content_type
+
+    def list_storage_objects(self, prefix: str) -> List[Dict[str, Any]]:
+        self._require_configured()
+        prefix_limpo = prefix.strip().strip("/")
+        res = self._client.post(
+            f"{self.base_url}/storage/v1/object/list/{self.storage_bucket}",
+            headers=self._admin_headers(),
+            json={"prefix": prefix_limpo, "limit": 200},
+            timeout=10.0,
+        )
+        if res.status_code != 200:
+            return []
+        rows = res.json()
+        return [
+            r for r in rows
+            if isinstance(r, dict) and r.get("name") and r.get("id")
+        ]
+
+    def upload_storage_object(self, storage_key: str, data: bytes, content_type: str = "image/jpeg") -> None:
+        self._require_configured()
+        res = self._client.post(
+            f"{self.base_url}/storage/v1/object/{self.storage_bucket}/{storage_key}",
+            headers={
+                **self._admin_headers(),
+                "Content-Type": content_type,
+                "x-upsert": "true",
+            },
+            content=data,
+            timeout=20.0,
+        )
+        if res.status_code not in (200, 201):
+            raise SupabaseGatewayError("Falha ao enviar arquivo para o Storage privado.", 502)
 
     def upsert_vistoria_transito(self, record: Dict[str, Any]) -> Dict[str, Any]:
         self._require_configured()
@@ -891,18 +955,23 @@ class HttpSupabaseGateway:
         vistoria_id: str,
         novo_id_fiscalizacao: str,
         payload_json: Dict[str, Any],
+        status_handoff: str = "aguardando_web",
+        total_fotos: Optional[int] = None,
     ) -> None:
         self._require_configured()
+        body: Dict[str, Any] = {
+            "id_fiscalizacao": novo_id_fiscalizacao,
+            "payload_json": payload_json,
+            "status_handoff": status_handoff,
+            "atualizado_em": datetime.now(timezone.utc).isoformat(),
+        }
+        if total_fotos is not None:
+            body["total_fotos"] = int(total_fotos)
         res = self._client.patch(
             f"{self.base_url}/rest/v1/vistorias_transito",
             headers=self._admin_headers(),
             params={"id": f"eq.{vistoria_id}"},
-            json={
-                "id_fiscalizacao": novo_id_fiscalizacao,
-                "payload_json": payload_json,
-                "status_handoff": "aguardando_web",
-                "atualizado_em": datetime.now(timezone.utc).isoformat(),
-            },
+            json=body,
             timeout=8.0,
         )
         if res.status_code not in (200, 204):
@@ -918,6 +987,20 @@ class HttpSupabaseGateway:
         )
         if res.status_code not in (200, 204):
             raise SupabaseGatewayError("Falha ao remover metadados de fotos temporárias.", 502)
+
+    def delete_fotos_temp_by_ids(self, foto_ids: List[str]) -> None:
+        self._require_configured()
+        ids_limpos = [str(fid).strip() for fid in foto_ids if str(fid).strip()]
+        if not ids_limpos:
+            return
+        res = self._client.delete(
+            f"{self.base_url}/rest/v1/vistorias_fotos_temp",
+            headers=self._admin_headers(),
+            params={"id": f"in.({','.join(ids_limpos)})"},
+            timeout=8.0,
+        )
+        if res.status_code not in (200, 204):
+            raise SupabaseGatewayError("Falha ao remover fotos excedentes da vistoria.", 502)
 
     def exists_historico_by_vistoria(self, id_vistoria: str) -> bool:
         self._require_configured()

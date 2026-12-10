@@ -133,9 +133,6 @@ export const PrazosPanel: React.FC<PrazosPanelProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-sm font-extrabold text-navy">Prazos</h2>
-                <span className="rounded-full bg-secondary px-2 py-0.5 text-[11px] font-bold text-navy">
-                  {prazos.length}
-                </span>
               </div>
               <p className="text-[11px] text-muted-foreground">
                 Clique em um prazo para concluir vinculando a vistoria correspondente

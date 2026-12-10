@@ -77,6 +77,20 @@ export const FecharVistoriaModal: React.FC<FecharVistoriaModalProps> = ({
     }
   };
 
+  const fotosReferenciadas = new Set<string>();
+  const pj = item.rawNuvem?.payload_json;
+  for (const reg of pj?.registros_nc || []) {
+    const f1 = String(reg.Foto || "").trim().toLowerCase();
+    const f2 = String(reg["Foto Anterior"] || "").trim().toLowerCase();
+    if (f1) fotosReferenciadas.add(f1);
+    if (f2) fotosReferenciadas.add(f2);
+  }
+  for (const oc of pj?.ocorrencias || []) {
+    const fn = String(oc.foto_nome || "").trim().toLowerCase();
+    if (fn) fotosReferenciadas.add(fn);
+  }
+  const fotosSobrando = Math.max(0, item.totalFotos - fotosReferenciadas.size);
+
   const basesUnicas = Array.from(
     new Map(
       (preview?.fiscalizacoes_base || [])
@@ -127,6 +141,18 @@ export const FecharVistoriaModal: React.FC<FecharVistoriaModalProps> = ({
             </p>
           )}
         </div>
+
+        {fotosSobrando > 0 && (
+          <div className="rounded-xl border border-rose-300 bg-rose-50 p-3 text-xs text-rose-950 space-y-1">
+            <p className="font-bold flex items-center gap-1.5 text-rose-800">
+              <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" />
+              Fotos excedentes serão excluídas
+            </p>
+            <p className="leading-relaxed text-rose-900">
+              Esta vistoria possui <strong>{fotosSobrando}</strong> foto(s) que não está(ão) vinculada(s) a nenhuma NC/PA. Ao fechar, essas fotos sobrando serão excluídas permanentemente da nuvem.
+            </p>
+          </div>
+        )}
 
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-6 text-xs text-muted-foreground">

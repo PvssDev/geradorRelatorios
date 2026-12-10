@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Card } from "./Card";
+import { ConfirmDeleteModal } from "./Modals";
 import { useReportStore } from "../store/useReportStore";
 import { SortOption } from "../types/report.types";
 import { parseMonitoramentoAnteriorApi } from "../services/api";
@@ -49,6 +50,7 @@ export const UploadPanel: React.FC<UploadPanelProps> = ({
   const isMonitoring = categoriaRelatorio === "Monitoramento";
 
   const [parsingDoc, setParsingDoc] = useState(false);
+  const [confirmReplaceDocOpen, setConfirmReplaceDocOpen] = useState(false);
   const docInputRef = useRef<HTMLInputElement | null>(null);
   const elegInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -91,6 +93,14 @@ export const UploadPanel: React.FC<UploadPanelProps> = ({
     setParsingDoc(true);
     try {
       const res = await parseMonitoramentoAnteriorApi(file);
+      if (ws.registrosNc.length > 0) {
+        useReportStore.getState().deleteRegistrosNcBulk(
+          ws.registrosNc.map((r) => ({
+            idFiscalizacao: String(r["ID da Fiscalização"] || ""),
+            numero: Number(r["Nº"] || 0),
+          }))
+        );
+      }
       setMonitoramentoAnteriorData(file, res.itens_pendentes || [], res.metadados || null);
       toast.success(
         `Relatório anterior processado: ${res.itens_pendentes.length} pendência(s) extraída(s)!`
@@ -181,17 +191,25 @@ export const UploadPanel: React.FC<UploadPanelProps> = ({
               Relatório Anterior de Monitoramento (.docx)
             </div>
             <div className="text-xs text-muted-foreground">
-              {ws.documentoAnteriorFile ? (
+              {ws.documentoAnteriorFile ||
+              ws.oldPhotosToMatch.length > 0 ||
+              ws.documentoAnteriorMeta ? (
                 <div className="space-y-1.5">
-                  <button
-                    type="button"
-                    onClick={() => abrirArquivoLocal(ws.documentoAnteriorFile!)}
-                    className="inline-flex items-center gap-1.5 font-semibold text-primary hover:underline cursor-pointer"
-                    title="Clique para abrir/baixar o documento anexado"
-                  >
-                    <span>{ws.documentoAnteriorFile.name}</span>
-                    <ExternalLink className="h-3.5 w-3.5 shrink-0" />
-                  </button>
+                  {ws.documentoAnteriorFile ? (
+                    <button
+                      type="button"
+                      onClick={() => abrirArquivoLocal(ws.documentoAnteriorFile!)}
+                      className="inline-flex items-center gap-1.5 font-semibold text-primary hover:underline cursor-pointer"
+                      title="Clique para abrir/baixar o documento anexado"
+                    >
+                      <span>{ws.documentoAnteriorFile.name}</span>
+                      <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                    </button>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-primary">
+                      Extração anterior salva (fotos e pendências prontas para comparação)
+                    </span>
+                  )}
 
                   {/* Telemetria em letras pequenas e coloridas do documento anterior */}
                   {(() => {
@@ -265,7 +283,18 @@ export const UploadPanel: React.FC<UploadPanelProps> = ({
             <button
               type="button"
               disabled={parsingDoc}
-              onClick={() => docInputRef.current?.click()}
+              onClick={() => {
+                if (
+                  ws.oldPhotosToMatch.length > 0 ||
+                  ws.registrosNc.length > 0 ||
+                  Boolean(ws.documentoAnteriorFile) ||
+                  Boolean(ws.documentoAnteriorMeta)
+                ) {
+                  setConfirmReplaceDocOpen(true);
+                } else {
+                  docInputRef.current?.click();
+                }
+              }}
               className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground hover:bg-navy-2 transition disabled:opacity-40"
             >
               {parsingDoc ? (
@@ -273,11 +302,11 @@ export const UploadPanel: React.FC<UploadPanelProps> = ({
               ) : (
                 <FileCheck2 className="h-4 w-4" />
               )}
-              {ws.documentoAnteriorFile
+              {ws.documentoAnteriorFile || ws.oldPhotosToMatch.length > 0
                 ? "Substituir .docx"
                 : "Enviar Relatório Anterior"}
             </button>
-            {ws.documentoAnteriorFile && (
+            {(ws.documentoAnteriorFile || ws.oldPhotosToMatch.length > 0) && (
               <button
                 type="button"
                 onClick={() => {
@@ -446,6 +475,22 @@ export const UploadPanel: React.FC<UploadPanelProps> = ({
             })}
           </div>
         </>
+      )}
+
+      {confirmReplaceDocOpen && (
+        <ConfirmDeleteModal
+          title="Substituir documento de comparação?"
+          description="As fotos extraídas da última vez já estão salvas. Enviar um novo documento .docx irá apagar toda a comparação feita anteriormente e substituir pelas fotos do novo arquivo."
+          itemsPreview={[
+            `${ws.oldPhotosToMatch.length} pendência(s) extraída(s) anteriormente`,
+            `${ws.registrosNc.length} comparação(ões) registrada(s)`,
+          ]}
+          onClose={() => setConfirmReplaceDocOpen(false)}
+          onConfirm={() => {
+            setConfirmReplaceDocOpen(false);
+            docInputRef.current?.click();
+          }}
+        />
       )}
     </Card>
   );

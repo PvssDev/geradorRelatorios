@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Activity,
@@ -7,7 +7,7 @@ import {
   ChevronDown,
   ClipboardCheck,
   Menu,
-  RefreshCw,
+  Plus,
   ShieldAlert,
   Unlock,
   X,
@@ -16,6 +16,7 @@ import { toast } from "sonner";
 import { useAuthStore } from "../../store/useAuthStore";
 import { useReportStore } from "../../store/useReportStore";
 import {
+  baixarFotosZipDeSnapshot,
   copiarVistoriaNuvemParaPastaLocal,
   gerarEBaixarRelatorioDeDados,
 } from "../../services/vistoriaActionsShared";
@@ -26,6 +27,8 @@ import {
   listarVistoriasFechadasApi,
   obterVistoriaNuvemSomenteLeituraApi,
   quebrarVistoriaFechadaApi,
+  renomearVistoriaNuvemApi,
+  verificarVersaoVistoriasNuvemApi,
 } from "../../services/vistoriasCloudApi";
 import { TipoRelatorio } from "../../types/report.types";
 import {
@@ -34,6 +37,7 @@ import {
 } from "../../utils/concessionTheme";
 import { GENERATOR_CARD_CLS } from "../admin/adminFormatters";
 import { VistoriaCard } from "./VistoriaCard";
+import { ImportarVistoriaFechadaModal } from "./ImportarVistoriaFechadaModal";
 import { converterNuvemParaItem } from "./vistoriaTypes";
 
 interface VistoriasFechadasViewProps {
@@ -71,24 +75,72 @@ export const VistoriasFechadasView: React.FC<VistoriasFechadasViewProps> = ({
   const [erro, setErro] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [gruposFechados, setGruposFechados] = useState<Record<string, boolean>>({});
+  const [showImportModal, setShowImportModal] = useState(false);
+  const ultimaAssinaturaRef = useRef<string | null>(null);
 
-  const carregar = useCallback(async () => {
-    setLoading(true);
+  const carregar = useCallback(async (silencioso = false) => {
+    if (!silencioso) setLoading(true);
     setErro(null);
     try {
       const lista = await listarVistoriasFechadasApi();
       setItens(lista);
     } catch (err) {
-      setErro(
-        err instanceof Error ? err.message : "Erro ao carregar vistorias fechadas."
-      );
+      if (!silencioso) {
+        setErro(
+          err instanceof Error
+            ? err.message
+            : "Erro ao carregar vistorias fechadas."
+        );
+      }
     } finally {
-      setLoading(false);
+      if (!silencioso) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     void carregar();
+  }, [carregar]);
+
+  // Atualização em tempo real silenciosa (mesmo polling adaptativo de Vistorias Abertas)
+  useEffect(() => {
+    let ativo = true;
+    const checarMudancas = async () => {
+      if (!ativo || document.visibilityState !== "visible") return;
+      try {
+        const versao = await verificarVersaoVistoriasNuvemApi();
+        if (!ativo) return;
+        if (
+          ultimaAssinaturaRef.current !== null &&
+          versao.assinatura !== ultimaAssinaturaRef.current
+        ) {
+          ultimaAssinaturaRef.current = versao.assinatura;
+          await carregar(true);
+        } else if (ultimaAssinaturaRef.current === null) {
+          ultimaAssinaturaRef.current = versao.assinatura;
+        }
+      } catch {
+        // ignora falha transitória no polling silencioso
+      }
+    };
+
+    const intervalId = window.setInterval(() => {
+      void checarMudancas();
+    }, 6_000);
+
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === "visible") {
+        void checarMudancas();
+      }
+    };
+    window.addEventListener("focus", onFocusOrVisible);
+    document.addEventListener("visibilitychange", onFocusOrVisible);
+
+    return () => {
+      ativo = false;
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", onFocusOrVisible);
+      document.removeEventListener("visibilitychange", onFocusOrVisible);
+    };
   }, [carregar]);
 
   const porConcessao = useMemo(() => {
@@ -163,6 +215,24 @@ export const VistoriasFechadasView: React.FC<VistoriasFechadasViewProps> = ({
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : "Falha ao gerar relatório."
+      );
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleBaixarFotosZip = async (v: VistoriaNuvemItem) => {
+    setBusyId(v.id);
+    try {
+      const dados = await obterVistoriaNuvemSomenteLeituraApi(v.id, true);
+      const qtd = await baixarFotosZipDeSnapshot({
+        idFiscalizacao: v.id_fiscalizacao,
+        photos: dados.snapshot.photos,
+      });
+      toast.success(`${qtd} foto(s) de ${v.id_fiscalizacao} baixada(s) em .zip!`);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Falha ao baixar fotos em .zip."
       );
     } finally {
       setBusyId(null);
@@ -249,6 +319,19 @@ export const VistoriasFechadasView: React.FC<VistoriasFechadasViewProps> = ({
       toast.error(
         err instanceof Error ? err.message : "Erro ao decidir substituição."
       );
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleSalvarNovoNome = async (v: VistoriaNuvemItem, novoNome: string) => {
+    setBusyId(v.id);
+    try {
+      const res = await renomearVistoriaNuvemApi(v.id, novoNome);
+      toast.success(`Vistoria renomeada para "${res.id_fiscalizacao}".`);
+      await carregar(true);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao renomear vistoria.");
     } finally {
       setBusyId(null);
     }
@@ -381,7 +464,11 @@ export const VistoriasFechadasView: React.FC<VistoriasFechadasViewProps> = ({
         extraAlertSlot={extraAlertSlot}
         extraActionSlot={extraActionSlot}
         onGerarRelatorio={() => void handleGerarRelatorio(v)}
+        onBaixarFotosZip={() => void handleBaixarFotosZip(v)}
         onCopiarParaLocal={() => void handleCopiarParaLocal(v)}
+        onSalvarNovoNome={
+          isAdm ? (_, novoNome) => handleSalvarNovoNome(v, novoNome) : undefined
+        }
       />
     );
   };
@@ -414,15 +501,16 @@ export const VistoriasFechadasView: React.FC<VistoriasFechadasViewProps> = ({
             </div>
           </div>
 
-          <button
+          <motion.button
             type="button"
-            disabled={loading}
-            onClick={() => void carregar()}
-            className="btn-ghost-navy !py-2 !px-3.5 !text-xs"
+            whileHover={isPerf ? undefined : { y: -1 }}
+            whileTap={isPerf ? undefined : { scale: 0.96 }}
+            onClick={() => setShowImportModal(true)}
+            className="inline-flex items-center gap-2 rounded-xl bg-navy px-4 py-2 text-xs font-bold text-white shadow-md transition-all hover:bg-navy-2 hover:shadow-lg"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-            <span>Atualizar</span>
-          </button>
+            <Plus className="h-3.5 w-3.5" />
+            <span>Adicionar Vistoria</span>
+          </motion.button>
         </div>
       </div>
 
@@ -598,6 +686,12 @@ export const VistoriasFechadasView: React.FC<VistoriasFechadasViewProps> = ({
           })}
         </div>
       </div>
+
+      <ImportarVistoriaFechadaModal
+        open={showImportModal}
+        onClose={() => setShowImportModal(false)}
+        onImported={() => carregar()}
+      />
     </div>
   );
 };

@@ -62,7 +62,11 @@ const AppContent: React.FC = () => {
   const hasPhotos = Boolean(activeWorkspace?.photos?.length);
   const canOpenRegistro =
     categoriaRelatorio === "Monitoramento"
-      ? hasPhotos && Boolean(activeWorkspace?.documentoAnteriorFile)
+      ? hasPhotos &&
+        Boolean(
+          activeWorkspace?.oldPhotosToMatch?.length ||
+            activeWorkspace?.documentoAnteriorFile
+        )
       : hasPhotos;
   const hasRegistros = Boolean(
     activeWorkspace?.registrosNc?.some(

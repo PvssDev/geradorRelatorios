@@ -22,6 +22,7 @@ interface VistoriasColunaListaProps {
   currentUserRole?: UserRole;
   busyKey: string | null;
   onGerarRelatorio: (item: VistoriaUnificadaItem) => void;
+  onBaixarFotosZip?: (item: VistoriaUnificadaItem) => void;
   onVerDetalhes: (item: VistoriaUnificadaItem) => void;
   onAbrirNoGerador: (item: VistoriaUnificadaItem) => void;
   onEnviarNuvem: (item: VistoriaUnificadaItem) => void;
@@ -46,6 +47,7 @@ export const VistoriasColunaLista: React.FC<VistoriasColunaListaProps> = ({
   currentUserRole,
   busyKey,
   onGerarRelatorio,
+  onBaixarFotosZip,
   onVerDetalhes,
   onAbrirNoGerador,
   onEnviarNuvem,
@@ -85,6 +87,7 @@ export const VistoriasColunaLista: React.FC<VistoriasColunaListaProps> = ({
             currentUserRole={currentUserRole}
             busyKey={busyKey}
             onGerarRelatorio={onGerarRelatorio}
+            onBaixarFotosZip={onBaixarFotosZip}
             onVerDetalhes={onVerDetalhes}
             onAbrirNoGerador={onAbrirNoGerador}
             onEnviarNuvem={onEnviarNuvem}
@@ -215,6 +218,7 @@ export const VistoriasColunaLista: React.FC<VistoriasColunaListaProps> = ({
                                     compactDefault
                                     compactLabel={labelCompacto}
                                     onGerarRelatorio={onGerarRelatorio}
+            onBaixarFotosZip={onBaixarFotosZip}
                                     onVerDetalhes={onVerDetalhes}
                                     onAbrirNoGerador={onAbrirNoGerador}
                                     onEnviarNuvem={onEnviarNuvem}

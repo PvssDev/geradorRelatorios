@@ -12,7 +12,10 @@ import {
 import { toast } from "sonner";
 import { ConfirmDeleteModal } from "../Modals";
 import { gerarRelatoriosApi } from "../../services/api";
-import { downloadBase64Docx } from "../../services/vistoriaActionsShared";
+import {
+  baixarFotosZipDeSnapshot,
+  downloadBase64Docx,
+} from "../../services/vistoriaActionsShared";
 import {
   solicitarPastaGeradorBD,
   verificarStatusConexaoPasta,
@@ -343,6 +346,25 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
       limparSeRemovidaDaNuvem(item, err);
       toast.error(
         err instanceof Error ? err.message : "Falha ao gerar relatório."
+      );
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleBaixarFotosZip = async (item: VistoriaUnificadaItem) => {
+    setBusyKey(item.key);
+    try {
+      const dados = await obterDadosCompletosVistoria(item);
+      const qtd = await baixarFotosZipDeSnapshot({
+        idFiscalizacao: item.idFiscalizacao,
+        photos: dados.snapshot.photos,
+      });
+      toast.success(`${qtd} foto(s) de ${item.idFiscalizacao} baixada(s) em .zip!`);
+    } catch (err) {
+      limparSeRemovidaDaNuvem(item, err);
+      toast.error(
+        err instanceof Error ? err.message : "Falha ao baixar fotos em .zip."
       );
     } finally {
       setBusyKey(null);
@@ -790,19 +812,6 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
                 <span>Trocar Pasta</span>
               </motion.button>
             )}
-
-            <motion.button
-              type="button"
-              whileHover={isPerf ? undefined : { y: -1 }}
-              whileTap={isPerf ? undefined : { scale: 0.96 }}
-              onClick={() => void carregarTudo()}
-              disabled={loading}
-              style={{ backgroundColor: theme.primary }}
-              className="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold text-white shadow-md transition-all hover:brightness-110"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-              <span>Atualizar</span>
-            </motion.button>
           </div>
         </div>
       </header>
@@ -891,6 +900,7 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
                   currentUserRole={perfil?.role}
                   busyKey={busyKey}
                   onGerarRelatorio={(v) => void handleGerarRelatorio(v)}
+                  onBaixarFotosZip={(v) => void handleBaixarFotosZip(v)}
                   onVerDetalhes={(v) => void handleVerDetalhes(v)}
                   onAbrirNoGerador={(v) => void handleAbrirNoGerador(v)}
                   onEnviarNuvem={(v) => void handleEnviarParaNuvem(v)}
@@ -1007,6 +1017,7 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
                   currentUserRole={perfil?.role}
                   busyKey={busyKey}
                   onGerarRelatorio={(v) => void handleGerarRelatorio(v)}
+                  onBaixarFotosZip={(v) => void handleBaixarFotosZip(v)}
                   onVerDetalhes={(v) => void handleVerDetalhes(v)}
                   onAbrirNoGerador={(v) => void handleAbrirNoGerador(v)}
                   onEnviarNuvem={(v) => void handleEnviarParaNuvem(v)}
