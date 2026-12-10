@@ -2,6 +2,7 @@ import React from "react";
 import { Wand2 } from "lucide-react";
 import { TipoRelatorio } from "../../types/report.types";
 import { SocicamSubgruposSelector } from "../common/SocicamSubgruposSelector";
+import { SelectedSiglasChips } from "../common/SelectedSiglasChips";
 import {
   DIRECOES_CRA,
   PISTAS_SUGESTOES,
@@ -239,25 +240,12 @@ export const FiscalizacaoNcFields: React.FC<FiscalizacaoNcFieldsProps> = ({
           </div>
         )}
 
-        {siglas.length > 0 && (
-          <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-            <span className="font-semibold text-foreground">Selecionada(s):</span>
-            {siglas.map((s) => (
-              <span
-                key={s}
-                className="inline-flex items-center gap-1 rounded-md border border-border/80 bg-secondary/60 px-2 py-0.5 font-mono text-[11px] text-foreground"
-                title={mapSiglas[s] || s}
-              >
-                <b style={{ color: themePrimary }}>{s}</b>
-                {mapSiglas[s] && mapSiglas[s] !== s && (
-                  <span className="font-sans text-muted-foreground">
-                    · {mapSiglas[s]}
-                  </span>
-                )}
-              </span>
-            ))}
-          </div>
-        )}
+        <SelectedSiglasChips
+          siglas={siglas}
+          mapSiglas={mapSiglas}
+          themePrimary={themePrimary}
+          onRemove={onToggleSigla}
+        />
       </div>
 
       {tipoRelatorio === "SOCICAM" && (

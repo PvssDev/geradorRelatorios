@@ -732,3 +732,73 @@ export const SOCICAM_SUBGRUPOS_NCS: readonly SocicamSubgrupoNcs[] = [
     ]
   }
 ];
+
+export interface SocicamGrupoPaiNcs {
+  readonly nome: string;
+  readonly semSubgrupos?: boolean;
+  readonly subgrupos: readonly SocicamSubgrupoNcs[];
+}
+
+export function limparPrefixoNumericoSubgrupo(nome: string): string {
+  return nome.replace(/^\d+(?:\.\d+)*\s+/, "").trim();
+}
+
+const SUBGRUPOS_POR_NOME = new Map<string, SocicamSubgrupoNcs>(
+  SOCICAM_SUBGRUPOS_NCS.map((s) => [s.subgrupo, s])
+);
+
+const coletarSubgrupos = (nomes: readonly string[]): SocicamSubgrupoNcs[] =>
+  nomes
+    .map((n) => SUBGRUPOS_POR_NOME.get(n))
+    .filter((s): s is SocicamSubgrupoNcs => Boolean(s));
+
+export const SOCICAM_GRUPOS_PAIS: readonly SocicamGrupoPaiNcs[] = [
+  {
+    nome: "Estrutura Física",
+    subgrupos: coletarSubgrupos([
+      "2.1 Coberturas e teto",
+      "2.2 Fachadas e Muros",
+      "2.3 Pavimento/Piso",
+      "2.5 Revestimento",
+      "2.4 Manutenção de jardins",
+    ]),
+  },
+  {
+    nome: "Acessibilidade",
+    subgrupos: coletarSubgrupos([
+      "2.6 Acessos e circulação interna",
+      "3.2 Acessos e Circulação (área externa)",
+    ]),
+  },
+  {
+    nome: "Sistemas Técnicos",
+    subgrupos: coletarSubgrupos([
+      "4.2 Instalações elétricas normal e de emergência",
+      "3.3 Instalação de climatização/exaustores",
+      "4.4 Comunicação, planta telefônica, monitoração e CFTV",
+      "1.2 Sistema de controle e informações ao usuário",
+      "3.4 Sistema de controle e informações ao usuário",
+    ]),
+  },
+  {
+    nome: "Saneamento",
+    subgrupos: coletarSubgrupos([
+      "3.1 Instalações sanitárias",
+      "4.3 Instalações Sanitárias Exteriores (Esgoto)",
+      "2.9 Águas chuva e de superfície",
+      "2.10 Coleta de Resíduos",
+    ]),
+  },
+  {
+    nome: "Segurança Operacional",
+    subgrupos: coletarSubgrupos([
+      "1.1 Rede Contra Incêndio",
+      "6.1 Gestão do Terminal Concedido",
+    ]),
+  },
+  {
+    nome: "Outros",
+    semSubgrupos: true,
+    subgrupos: coletarSubgrupos(["Outros"]),
+  },
+];

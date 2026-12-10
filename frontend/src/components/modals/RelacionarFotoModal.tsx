@@ -11,6 +11,7 @@ import {
 } from "../../utils/reportFormatting";
 import { getConcessionTheme } from "../../utils/concessionTheme";
 import { SocicamSubgruposSelector } from "../common/SocicamSubgruposSelector";
+import { SelectedSiglasChips } from "../common/SelectedSiglasChips";
 
 export const RelacionarFotoModal: React.FC<{
   initialPhotoName?: string;
@@ -595,17 +596,15 @@ export const RelacionarFotoModal: React.FC<{
                       })}
                     </div>
                   )}
-                  {siglas2.length > 0 && (
-                    <div className="text-[11px] text-muted-foreground italic bg-card/60 p-2 rounded-lg border border-border/60">
-                      {siglas2
-                        .map((s) =>
-                          mapSiglas[s] && mapSiglas[s] !== s
-                            ? `${s}: ${mapSiglas[s]}`
-                            : s
-                        )
-                        .join(" · ")}
-                    </div>
-                  )}
+                  <SelectedSiglasChips
+                    siglas={siglas2}
+                    mapSiglas={mapSiglas}
+                    themePrimary={theme.primary}
+                    onRemove={(s) =>
+                      setSiglas2((prev) => prev.filter((x) => x !== s))
+                    }
+                    label=""
+                  />
                 </div>
               )}
 

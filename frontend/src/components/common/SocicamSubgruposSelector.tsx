@@ -1,6 +1,9 @@
-import React, { useEffect, useRef, useState } from "react";
-import { ChevronDown } from "lucide-react";
-import { SOCICAM_SUBGRUPOS_NCS } from "../../data/socicamNcsPadrao";
+import React, { useState } from "react";
+import { Check, ChevronDown, ChevronRight } from "lucide-react";
+import {
+  SOCICAM_GRUPOS_PAIS,
+  limparPrefixoNumericoSubgrupo,
+} from "../../data/socicamNcsPadrao";
 import {
   AnchoredPortalMenu,
   DropdownOptionItem,
@@ -14,156 +17,164 @@ interface SocicamSubgruposSelectorProps {
 }
 
 /**
- * Seletor padronizado de subgrupos e irregularidades da SOCICAM com menu ancorado em Portal.
+ * Seletor hierárquico de 6 grupos pais e subgrupos da SOCICAM com menu ancorado em Portal.
  */
 export const SocicamSubgruposSelector: React.FC<SocicamSubgruposSelectorProps> = ({
   siglas,
   themePrimary,
   onToggleSigla,
 }) => {
+  const [grupoPaiAberto, setGrupoPaiAberto] = useState<string | null>(null);
   const [subgrupoAberto, setSubgrupoAberto] = useState<string | null>(null);
-  const [mostrarTodosSubgrupos, setMostrarTodosSubgrupos] = useState(false);
-  const [temMaisSubgrupos, setTemMaisSubgrupos] = useState(false);
-  const subgruposWrapRef = useRef<HTMLDivElement>(null);
   const ncDropdown = useAnchoredDropdown();
 
-  const grupoSelecionado = subgrupoAberto
-    ? SOCICAM_SUBGRUPOS_NCS.find((g) => g.subgrupo === subgrupoAberto) || null
+  const grupoPaiSelecionado = grupoPaiAberto
+    ? SOCICAM_GRUPOS_PAIS.find((g) => g.nome === grupoPaiAberto) || null
     : null;
 
-  useEffect(() => {
-    if (mostrarTodosSubgrupos) {
-      setTemMaisSubgrupos(false);
-      return;
-    }
-    const el = subgruposWrapRef.current;
-    if (!el) return;
-    const checarOverflow = () => {
-      setTemMaisSubgrupos(el.scrollHeight > el.clientHeight + 4);
-    };
-    checarOverflow();
-    const ro = new ResizeObserver(checarOverflow);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [mostrarTodosSubgrupos]);
+  const subgrupoSelecionado =
+    grupoPaiSelecionado && grupoPaiSelecionado.semSubgrupos
+      ? grupoPaiSelecionado.subgrupos[0] || null
+      : grupoPaiSelecionado && subgrupoAberto
+        ? grupoPaiSelecionado.subgrupos.find(
+          (s) => s.subgrupo === subgrupoAberto
+        ) || null
+        : null;
 
-  const handleClickSubgrupo = (
-    nomeSubgrupo: string,
+  const handleClickGrupoPai = (
+    nomeGrupoPai: string,
     buttonEl: HTMLButtonElement
   ) => {
-    if (ncDropdown.open && subgrupoAberto === nomeSubgrupo) {
+    if (ncDropdown.open && grupoPaiAberto === nomeGrupoPai) {
       ncDropdown.setOpen(false);
       return;
     }
-    setSubgrupoAberto(nomeSubgrupo);
+    setGrupoPaiAberto(nomeGrupoPai);
+    setSubgrupoAberto(null);
     ncDropdown.openFor(buttonEl);
   };
 
   return (
     <div className="space-y-2">
-      <div ref={ncDropdown.cardRef} className="space-y-2">
-        <div
-          ref={subgruposWrapRef}
-          className={`flex flex-wrap gap-1.5 transition-all duration-200 ${
-            mostrarTodosSubgrupos ? "" : "max-h-[76px] overflow-hidden"
-          }`}
-        >
-          {SOCICAM_SUBGRUPOS_NCS.map((grupo) => {
-            const aberto = ncDropdown.open && subgrupoAberto === grupo.subgrupo;
-            const qtdSelecionadas = grupo.ncs.filter((nc) =>
-              siglas.includes(nc.texto)
-            ).length;
+      <div ref={ncDropdown.cardRef} className="flex flex-wrap gap-1.5">
+        {SOCICAM_GRUPOS_PAIS.map((grupoPai) => {
+          const aberto = ncDropdown.open && grupoPaiAberto === grupoPai.nome;
+          const temSelecionadas = grupoPai.subgrupos.some((sub) =>
+            sub.ncs.some((nc) => siglas.includes(nc.texto))
+          );
 
-            return (
-              <button
-                type="button"
-                key={grupo.subgrupo}
-                aria-expanded={aberto}
-                onClick={(e) =>
-                  handleClickSubgrupo(grupo.subgrupo, e.currentTarget)
-                }
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-all duration-150 ${
-                  aberto
-                    ? "text-white shadow-sm"
-                    : qtdSelecionadas > 0
-                    ? "border-navy/40 bg-secondary text-navy"
-                    : "border-border bg-white text-foreground hover:border-accent"
+          return (
+            <button
+              type="button"
+              key={grupoPai.nome}
+              aria-expanded={aberto}
+              onClick={(e) =>
+                handleClickGrupoPai(grupoPai.nome, e.currentTarget)
+              }
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-all duration-150 ${aberto
+                ? "text-white shadow-sm"
+                : temSelecionadas
+                  ? "bg-white"
+                  : "border-border bg-white text-foreground hover:border-accent"
                 }`}
-                style={
-                  aberto
-                    ? {
-                        backgroundColor: themePrimary,
-                        borderColor: themePrimary,
-                      }
-                    : undefined
-                }
-              >
-                <span>{grupo.subgrupo}</span>
-                <span
-                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                    aberto
-                      ? "bg-white/20 text-white"
-                      : qtdSelecionadas > 0
-                      ? "bg-navy text-white"
-                      : "bg-secondary text-muted-foreground"
+              style={
+                aberto
+                  ? {
+                    backgroundColor: themePrimary,
+                    borderColor: themePrimary,
+                  }
+                  : temSelecionadas
+                  ? {
+                      borderColor: `${themePrimary}66`,
+                      color: themePrimary,
+                    }
+                  : undefined
+              }
+            >
+              <span>{grupoPai.nome}</span>
+              <ChevronDown
+                className={`h-3.5 w-3.5 transition-transform duration-200 ${aberto ? "rotate-180" : ""
                   }`}
-                >
-                  {qtdSelecionadas > 0
-                    ? `${qtdSelecionadas}/${grupo.ncs.length}`
-                    : grupo.ncs.length}
-                </span>
-                <ChevronDown
-                  className={`h-3.5 w-3.5 transition-transform duration-200 ${
-                    aberto ? "rotate-180" : ""
-                  }`}
-                />
-              </button>
-            );
-          })}
-        </div>
-
-        {(temMaisSubgrupos || mostrarTodosSubgrupos) && (
-          <button
-            type="button"
-            onClick={() => setMostrarTodosSubgrupos((prev) => !prev)}
-            className="inline-flex items-center gap-1 text-[11px] font-bold text-accent hover:underline"
-          >
-            <span>
-              {mostrarTodosSubgrupos
-                ? "Ver menos subgrupos"
-                : "Mais subgrupos..."}
-            </span>
-            <ChevronDown
-              className={`h-3 w-3 transition-transform duration-200 ${
-                mostrarTodosSubgrupos ? "rotate-180" : ""
-              }`}
-            />
-          </button>
-        )}
+              />
+            </button>
+          );
+        })}
       </div>
 
       <AnchoredPortalMenu dropdown={ncDropdown}>
-        {grupoSelecionado && (
+        {grupoPaiSelecionado && (
           <>
-            <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground border-b border-border/60 mb-1">
-              {grupoSelecionado.subgrupo} · Não Conformidades Padrão
+            <div className="mb-1 flex flex-wrap items-center gap-1 border-b border-border/60 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+              {subgrupoSelecionado && !grupoPaiSelecionado.semSubgrupos ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setSubgrupoAberto(null)}
+                    className="text-navy hover:underline"
+                  >
+                    {grupoPaiSelecionado.nome}
+                  </button>
+                  <ChevronRight className="h-3 w-3 shrink-0" />
+                  <span className="text-foreground">
+                    {limparPrefixoNumericoSubgrupo(subgrupoSelecionado.subgrupo)}
+                  </span>
+                </>
+              ) : (
+                <span>{grupoPaiSelecionado.nome}</span>
+              )}
             </div>
-            {grupoSelecionado.ncs.map((nc) => (
-              <DropdownOptionItem
-                key={`${nc.subgrupoOriginal}_${nc.texto}`}
-                title={nc.texto}
-                subtitle={[
-                  nc.criticidade,
-                  nc.referencia ? `Ref. ${nc.referencia}` : "",
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-                selected={siglas.includes(nc.texto)}
-                accentColor={themePrimary}
-                wrapTitle
-                onClick={() => onToggleSigla(nc.texto)}
-              />
-            ))}
+
+            {subgrupoSelecionado ? (
+              subgrupoSelecionado.ncs.map((nc) => (
+                <DropdownOptionItem
+                  key={`${nc.subgrupoOriginal}_${nc.texto}`}
+                  title={nc.texto}
+                  subtitle={[
+                    nc.criticidade,
+                    nc.referencia ? `Ref. ${nc.referencia}` : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                  selected={siglas.includes(nc.texto)}
+                  accentColor={themePrimary}
+                  wrapTitle
+                  onClick={() => onToggleSigla(nc.texto)}
+                />
+              ))
+            ) : (
+              <div className="space-y-0.5 py-0.5">
+                {grupoPaiSelecionado.subgrupos.map((sub) => {
+                  const temSelecionadasSub = sub.ncs.some((nc) =>
+                    siglas.includes(nc.texto)
+                  );
+                  return (
+                    <button
+                      key={sub.subgrupo}
+                      type="button"
+                      onClick={() => setSubgrupoAberto(sub.subgrupo)}
+                      className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold text-foreground transition-colors hover:bg-secondary/50"
+                    >
+                      <span
+                        style={
+                          temSelecionadasSub ? { color: themePrimary } : undefined
+                        }
+                      >
+                        {limparPrefixoNumericoSubgrupo(sub.subgrupo)}
+                      </span>
+                      <span className="inline-flex shrink-0 items-center gap-1.5">
+                        {temSelecionadasSub && (
+                          <Check
+                            className="h-3.5 w-3.5"
+                            style={{ color: themePrimary }}
+                          />
+                        )}
+                        <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </>
         )}
       </AnchoredPortalMenu>
