@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import {
   AlertTriangle,
@@ -103,6 +103,14 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
 
   const [editandoNome, setEditandoNome] = useState(false);
   const [rascunhoNome, setRascunhoNome] = useState(item.idFiscalizacao);
+  const [busyAction, setBusyAction] = useState<"report" | "zip" | null>(null);
+
+  useEffect(() => {
+    if (!isBusy) setBusyAction(null);
+  }, [isBusy]);
+
+  const isGeneratingReport = isBusy && busyAction === "report";
+  const isDownloadingZip = isBusy && busyAction === "zip";
   const [salvandoNome, setSalvandoNome] = useState(false);
   const [expanded, setExpanded] = useState(!compactDefault);
 
@@ -511,12 +519,19 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
                   <button
                     type="button"
                     disabled={isBusy}
-                    onClick={() => onBaixarFotosZip(item)}
-                    title="Baixar fotos em .zip"
+                    onClick={() => {
+                      setBusyAction("zip");
+                      onBaixarFotosZip(item);
+                    }}
+                    title={isDownloadingZip ? "Gerando .zip das fotos..." : "Baixar fotos em .zip"}
                     aria-label="Baixar fotos em .zip"
-                    className="p-1.5 text-[#071d36] transition-colors hover:text-accent disabled:opacity-40"
+                    className="p-1.5 text-[#071d36] transition-colors hover:text-accent disabled:opacity-60"
                   >
-                    <ImageDown className="h-4 w-4" />
+                    {isDownloadingZip ? (
+                      <Loader2 className="h-4 w-4 animate-spin text-accent" />
+                    ) : (
+                      <ImageDown className="h-4 w-4" />
+                    )}
                   </button>
                 )}
 
@@ -552,17 +567,20 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
             <button
               type="button"
               disabled={isBusy}
-              onClick={() => onGerarRelatorio(item)}
+              onClick={() => {
+                setBusyAction("report");
+                onGerarRelatorio(item);
+              }}
               style={{ backgroundColor: theme.primary }}
-              className={`inline-flex items-center gap-1.5 rounded-xl font-bold text-white shadow-sm transition-all duration-200 hover:brightness-110 active:translate-y-[1px] disabled:opacity-50 ${fechadaMode ? "px-3 py-1.5 text-xs" : "px-4 py-2 text-xs shadow-md"
+              className={`inline-flex items-center gap-1.5 rounded-xl font-bold text-white shadow-sm transition-all duration-200 hover:brightness-110 active:translate-y-[1px] disabled:opacity-70 ${fechadaMode ? "px-3 py-1.5 text-xs" : "px-4 py-2 text-xs shadow-md"
                 }`}
             >
-              {isBusy ? (
+              {isGeneratingReport ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
                 <FileDown className="h-3.5 w-3.5" />
               )}
-              <span>Gerar Relatório</span>
+              <span>{isGeneratingReport ? "Gerando..." : "Gerar Relatório"}</span>
             </button>
 
             {extraActionSlot}
@@ -583,12 +601,19 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
                   <button
                     type="button"
                     disabled={isBusy}
-                    onClick={() => onBaixarFotosZip(item)}
-                    title="Baixar fotos em .zip"
+                    onClick={() => {
+                      setBusyAction("zip");
+                      onBaixarFotosZip(item);
+                    }}
+                    title={isDownloadingZip ? "Gerando .zip das fotos..." : "Baixar fotos em .zip"}
                     aria-label="Baixar fotos em .zip"
-                    className="p-1.5 text-[#071d36] transition-colors hover:text-accent disabled:opacity-40"
+                    className="p-1.5 text-[#071d36] transition-colors hover:text-accent disabled:opacity-60"
                   >
-                    <ImageDown className="h-4 w-4" />
+                    {isDownloadingZip ? (
+                      <Loader2 className="h-4 w-4 animate-spin text-accent" />
+                    ) : (
+                      <ImageDown className="h-4 w-4" />
+                    )}
                   </button>
                 )}
               </>

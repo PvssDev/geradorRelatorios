@@ -140,9 +140,15 @@ def criar_grade_fotos(doc, df_fotos, terminal_nc, fotos_dir, data_fisc, tipo_rel
                 p_nc_desc.paragraph_format.space_after = Pt(6)
                 p_nc_desc.paragraph_format.line_spacing = 1.15
                 
-                ident = str(rec.get("Identificação", "")).strip()
-                trecho_val = str(rec.get("Trecho", "")).strip()
-                desc_nc = str(rec.get("Não Conformidade", "")).strip()
+                def _safe_str(val):
+                    if val is None or (isinstance(val, float) and pd.isna(val)) or pd.isna(val):
+                        return ""
+                    txt = re.sub(r"\s+", " ", str(val)).strip()
+                    return "" if txt.lower() in ("nan", "none", "null") else txt
+
+                ident = _safe_str(rec.get("Identificação", ""))
+                trecho_val = _safe_str(rec.get("Trecho", ""))
+                desc_nc = _safe_str(rec.get("Não Conformidade", ""))
                 
                 parts = []
                 if "CRA" in str(tipo_relatorio).upper():

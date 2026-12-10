@@ -455,7 +455,7 @@ export const VistoriasFechadasView: React.FC<VistoriasFechadasViewProps> = ({
         currentUserId={perfil?.id}
         currentUsername={perfil?.usuario}
         currentUserRole={perfil?.role}
-        busyKey={busyId}
+        busyKey={busyId ? `nuvem:${busyId}` : null}
         softShadow
         compactDefault
         compactLabel={compactLabelMon}

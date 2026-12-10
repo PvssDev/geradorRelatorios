@@ -289,7 +289,7 @@ def extrair_ncs_e_fotos_anterior(
 
     try:
         body = doc.element.body
-        nc_pattern = r'\b((?:CRC|CRA|SOCICAM|CAR|GAR|TIP|NC|PET|PETRO)(?:[\s_\.-]*[A-Z0-9\+\-/]+)+)\b'
+        nc_pattern = r'\b((?:CRC|CRA|SOCICAM|CAR|GAR|TIP|NC|PET|PETRO)(?=[\s_\.\+\-/A-Z0-9]*\d)(?:[\s_\.-]*[A-Z0-9\+\-/]+)+)\b'
 
         quadro1 = encontrar_quadro1_table(doc)
         status_ncs: Dict[str, str] = {}
@@ -358,8 +358,13 @@ def extrair_ncs_e_fotos_anterior(
                     continue
 
                 norm_p = _strip_accents(p_text)
-                if any(kw in norm_p for kw in ["APENDICE", "MEMORIAL", "FOTOGRAFICO", "REGISTRO FOTOGRAFICO", "EVIDENCIAS FOTOGRAFICAS"]):
+                eh_cabecalho_apendice = any(
+                    kw in norm_p
+                    for kw in ["APENDICE", "MEMORIAL", "FOTOGRAFICO", "REGISTROS FOTOGRAFICOS", "REGISTRO FOTOGRAFICO", "EVIDENCIAS FOTOGRAFICAS"]
+                )
+                if eh_cabecalho_apendice:
                     in_appendix = True
+                    continue
 
                 if in_appendix:
                     if "PISTA" in norm_p or "SENTIDO" in norm_p:

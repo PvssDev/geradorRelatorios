@@ -420,13 +420,16 @@ class BaseMonitoramentoMixin:
             run_t.font.size = Pt(11)
             return p
 
-        ident_val = (ident or "").strip()
-        desc_val = (nc_desc or "").strip()
+        import re as _re
+
+        def _clean_txt(val: str) -> str:
+            return _re.sub(r"\s+", " ", (val or "")).strip()
+
+        ident_val = _clean_txt(ident)
+        desc_val = _clean_txt(nc_desc)
         has_valid_ident = bool(ident_val) and not ident_val.lower().startswith("foto")
 
-        if has_valid_ident and desc_val and desc_val.lower() != ident_val.lower():
-            header_text = f"{ident_val} {desc_val}"
-        elif has_valid_ident:
+        if has_valid_ident:
             header_text = ident_val
         elif desc_val:
             header_text = desc_val
@@ -434,17 +437,19 @@ class BaseMonitoramentoMixin:
             header_text = "Não Conformidade"
 
         _add_p(header_text, bold=True)
+        det_clean = _clean_txt(determinacao)
+        obs_clean = _clean_txt(observacoes)
         _add_label_text(
             label_concessionaria,
-            determinacao.strip() if determinacao and determinacao.strip() else "A ser preenchido.",
+            det_clean if det_clean else "A ser preenchido.",
         )
         _add_label_text(
             "Constatação: ",
-            observacoes.strip() if observacoes and observacoes.strip() else "A ser preenchido.",
+            obs_clean if obs_clean else "A ser preenchido.",
         )
 
-        sit_val = (situacao or "").strip()
-        analise_val = (analise_arpe or "").strip()
+        sit_val = _clean_txt(situacao)
+        analise_val = _clean_txt(analise_arpe)
         if analise_val:
             if sit_val and not analise_val.lower().startswith("não conformidade") and not analise_val.lower().startswith("nao conformidade"):
                 texto_analise = f"Não conformidade {sit_val}. {analise_val}"

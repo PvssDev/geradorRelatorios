@@ -740,6 +740,8 @@ def montar_acervo_monitoramento_nuvem(
                 continue
 
             situacao = str(occ.get("Situação") or occ.get("situacao") or "Pendente")
+            if situacao.strip().lower() in ("sanada", "saneada", "resolvida", "concluida", "concluída"):
+                continue
 
             numero_raw = occ.get("Nº") if occ.get("Nº") is not None else occ.get("numero")
             numero = numero_raw if isinstance(numero_raw, int) else idx

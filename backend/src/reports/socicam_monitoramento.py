@@ -5,6 +5,7 @@ Contrato de Concessão de Serviço Público Nº 1.041.080/08 (TIP, Caruaru, Gara
 Utiliza a nova Engine de Monitoramento em memória e templates padronizados.
 """
 import os
+import re
 from typing import Any, Dict, List, Optional, Tuple
 from docx.shared import Pt, Inches
 from docx.enum.text import WD_ALIGN_PARAGRAPH
@@ -222,6 +223,8 @@ class SocicamMonitoramentoReport(BaseMonitoramentoMixin, SocicamReport, IReportC
         else:
             ncs_reais = pd.DataFrame()
 
+        ncs_reais = self._sanitizar_ncs_socicam(ncs_reais, row)
+
         def add_p(text: str, bold: bool = False):
             p = doc.add_paragraph()
             p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
@@ -312,6 +315,7 @@ class SocicamMonitoramentoReport(BaseMonitoramentoMixin, SocicamReport, IReportC
             ncs_reais = current_ncs[
                 current_ncs["Não Conformidade"].fillna("").astype(str).str.strip() != ""
             ].copy()
+        ncs_reais = self._sanitizar_ncs_socicam(ncs_reais, row)
 
         # Título do Quadro 1
         p_q = doc.add_paragraph()
@@ -415,9 +419,71 @@ class SocicamMonitoramentoReport(BaseMonitoramentoMixin, SocicamReport, IReportC
             local_val = "Terminais Rodoviários"
 
         if ncs_reais is not None and not ncs_reais.empty:
-            criar_grade_fotos_fn(doc, ncs_reais, local_val, fotos_dir, data_fisc, self.key)
+            ncs_limpas = self._sanitizar_ncs_socicam(ncs_reais, row)
+            criar_grade_fotos_fn(doc, ncs_limpas, local_val, fotos_dir, data_fisc, self.key)
         else:
             p_empty = doc.add_paragraph()
             r_empty = p_empty.add_run("Nenhuma foto de não conformidade anexada.")
             r_empty.font.name = "Aptos"
             r_empty.font.size = Pt(11)
+
+    def _sanitizar_ncs_socicam(self, ncs_df: Any, row: Any) -> Any:
+        """Corrige identificações corrompidas (ex: 'GARANHUNS') e descrições de cabeçalho de apêndice."""
+        if ncs_df is None or ncs_df.empty:
+            return ncs_df
+
+        df = ncs_df.copy()
+
+        def _eh_ident_valida(val: str) -> bool:
+            s = re.sub(r"\s+", " ", str(val or "")).strip()
+            if not s or s.lower() in ("nan", "none"):
+                return False
+            up = s.upper()
+            if up.startswith(("GARANHUNS", "CARUARU", "PETROLINA", "ARCOVERDE", "RECIFE", "TERMINAL", "FOTO")):
+                return False
+            return bool(re.search(r"\d", s))
+
+        prefixo = "SOCICAM_2026_"
+        for val in df.get("Identificação", []):
+            s = str(val or "").strip()
+            if _eh_ident_valida(s):
+                m = re.match(r"^(.*?)(\d+)$", s)
+                if m:
+                    prefixo = m.group(1)
+                    break
+        else:
+            local_txt = str(row.get("Local", "") if hasattr(row, "get") else "").upper()
+            sigla = "GAR" if "GARANHUNS" in local_txt else ("CAR" if "CARUARU" in local_txt else ("PET" if "PETROLINA" in local_txt else "TIP"))
+            prefixo = f"{sigla}_2026_"
+
+        usados = {
+            str(v or "").strip().upper()
+            for v in df.get("Identificação", [])
+            if _eh_ident_valida(str(v or ""))
+        }
+
+        prox_num = 1
+        novos_idents: List[str] = []
+        novas_ncs: List[str] = []
+
+        for _, r in df.iterrows():
+            ident = re.sub(r"\s+", " ", str(r.get("Identificação", "") or "")).strip()
+            if not _eh_ident_valida(ident):
+                while f"{prefixo}{prox_num:02d}".upper() in usados:
+                    prox_num += 1
+                ident = f"{prefixo}{prox_num:02d}"
+                usados.add(ident.upper())
+                prox_num += 1
+            novos_idents.append(ident)
+
+            nc_txt = re.sub(r"\s+", " ", str(r.get("Não Conformidade", "") or "")).strip()
+            if nc_txt.upper().startswith(("REGISTROS FOTOGRÁFICOS", "REGISTROS FOTOGRAFICOS", "MEMORIAL FOTOGRÁFICO", "MEMORIAL FOTOGRAFICO")):
+                obs = re.sub(r"\s+", " ", str(r.get("Observações", "") or "")).strip()
+                leg_ant = re.sub(r"\s+", " ", str(r.get("Legenda Anterior", "") or "")).strip()
+                leg_ant = re.sub(r"^foto\s*\d+\s*[–\-:]\s*", "", leg_ant, flags=re.IGNORECASE).strip()
+                nc_txt = leg_ant or obs or ident
+            novas_ncs.append(nc_txt)
+
+        df["Identificação"] = novos_idents
+        df["Não Conformidade"] = novas_ncs
+        return df
