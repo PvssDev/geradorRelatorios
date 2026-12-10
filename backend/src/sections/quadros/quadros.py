@@ -242,11 +242,18 @@ def agrupar_registros(df, report_config=None):
 
     grouped = []
     
+    is_socicam = (
+        (isinstance(report_config, str) and report_config.upper() == "SOCICAM")
+        or (getattr(report_config, "key", "").upper() == "SOCICAM")
+    )
+
     chaves = [
         "Não Conformidade", "Não conformidade", "Ponto de Atenção",
-        "Pista", "Codificação", "Identificação", "Trecho", "Observações",
+        "Pista", "Trecho", "Observações",
         "Fundamento da infração", "Determinação"
     ]
+    if not is_socicam:
+        chaves.extend(["Codificação", "Identificação"])
     if is_cra:
         chaves.append("Direção (faixa)")
     
@@ -412,18 +419,19 @@ def criar_tabela_quadros(doc, df_dados, is_pa, report_config):
                 or _limpar_valor_campo(rec.get("Observações", "")) 
                 or _limpar_valor_campo(rec.get("Legenda da Foto", ""))
             )
-        desc = expandir_siglas(siglas_str)
-        
-        localizacao = _limpar_valor_campo(rec.get("localizacao_formatada", ""))
-        
-        fund = _limpar_valor_campo(rec.get("Fundamento da infração", ""))
-        det = _limpar_valor_campo(rec.get("Determinação", ""))
-        
-        # A coluna CODIFICAÇÃO (CRA) ou IDENTIFICAÇÃO (demais)
         codigo_final = (
             _limpar_valor_campo(rec.get("Codificação", ""))
             or ident
         )
+        if codigo_final and siglas_str.strip().upper() == codigo_final.strip().upper():
+            desc = ""
+        else:
+            desc = expandir_siglas(siglas_str)
+
+        localizacao = _limpar_valor_campo(rec.get("localizacao_formatada", ""))
+
+        fund = _limpar_valor_campo(rec.get("Fundamento da infração", ""))
+        det = _limpar_valor_campo(rec.get("Determinação", ""))
         row.cells[0].text = str(codigo_final if codigo_final else (siglas_str if siglas_str else f"{idx + 1:02d}"))
         row.cells[1].text = str(desc)
         row.cells[2].text = str(localizacao)

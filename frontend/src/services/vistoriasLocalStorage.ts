@@ -53,6 +53,7 @@ function contarNcsEPas(registros: RegistroNcItem[]): { ncs: number; pas: number 
   let ncs = 0;
   let pas = 0;
   for (const r of registros) {
+    if (r.is_relacionado) continue;
     if ((r["Não Conformidade"] || "").trim() !== "") ncs++;
     else pas++;
   }

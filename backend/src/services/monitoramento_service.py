@@ -136,12 +136,31 @@ def extrair_vistoria_fechada_de_docx(file_bytes: bytes, filename: str = "relator
     stream = io.BytesIO(file_bytes)
     stream.name = filename
     metadados = extrair_metadados_anterior(stream)
+    eh_monitoramento = bool(
+        isinstance(metadados.get("N_prev"), int) and not metadados.get("is_fiscalizacao")
+    )
     stream.seek(0)
     raw_items = extrair_itens_completos_docx(
         stream,
         incluir_sanadas=True,
-        extrair_par_anterior_posterior=True,
+        extrair_par_anterior_posterior=eh_monitoramento,
     )
+
+    if not eh_monitoramento:
+        dedup_items: List[Dict[str, Any]] = []
+        idx_por_id: Dict[str, int] = {}
+        for it in raw_items:
+            id_key = str(it.get("id_nc") or "").strip().upper()
+            eh_codigo_real = bool(id_key) and not id_key.startswith("NC_")
+            if eh_codigo_real and id_key in idx_por_id:
+                # Em fiscalização com fotos relacionadas, mantém a última/direita daquela NC
+                dedup_items[idx_por_id[id_key]] = it
+            else:
+                if eh_codigo_real:
+                    idx_por_id[id_key] = len(dedup_items)
+                dedup_items.append(it)
+        raw_items = dedup_items
+
     _calcular_display_labels(raw_items)
 
     max_kb = min(110, max(16, 2200 // max(1, len(raw_items))))
@@ -151,7 +170,6 @@ def extrair_vistoria_fechada_de_docx(file_bytes: bytes, filename: str = "relator
     total_ncs = 0
     total_pas = 0
     total_fotos = 0
-    tem_par_ant_post = False
 
     for item in raw_items:
         id_nc = str(item.get("id_nc", "")).strip()
@@ -171,14 +189,17 @@ def extrair_vistoria_fechada_de_docx(file_bytes: bytes, filename: str = "relator
 
         post_nome = str(item.get("nome_arquivo") or item.get("old_photo_path") or "")
         post_b64 = _bytes_para_data_url(item.get("old_photo_bytes"), post_nome, max_kb, max_dim)
-        ant_nome = str(item.get("anterior_photo_name") or "")
-        ant_b64 = _bytes_para_data_url(item.get("anterior_photo_bytes"), ant_nome, max_kb, max_dim)
+        ant_nome = str(item.get("anterior_photo_name") or "") if eh_monitoramento else ""
+        ant_b64 = (
+            _bytes_para_data_url(item.get("anterior_photo_bytes"), ant_nome, max_kb, max_dim)
+            if eh_monitoramento
+            else ""
+        )
 
         if post_b64:
             total_fotos += 1
         if ant_b64:
             total_fotos += 1
-            tem_par_ant_post = True
 
         itens.append({
             "id_nc": id_nc,
@@ -190,17 +211,11 @@ def extrair_vistoria_fechada_de_docx(file_bytes: bytes, filename: str = "relator
             "legenda_posterior": leg_post,
             "foto_posterior_nome": post_nome,
             "foto_posterior_b64": post_b64,
-            "legenda_anterior": leg_ant,
+            "legenda_anterior": leg_ant if eh_monitoramento else "",
             "foto_anterior_nome": ant_nome,
             "foto_anterior_b64": ant_b64,
             "display_label": item.get("display_label", id_nc or "Sem Identificação"),
         })
-
-    eh_monitoramento = bool(
-        isinstance(metadados.get("N_prev"), int) or tem_par_ant_post
-    )
-    if metadados.get("is_fiscalizacao") and not tem_par_ant_post:
-        eh_monitoramento = False
 
     texto_conc = f"{filename} {' '.join(it['id_nc'] for it in itens[:5])}".upper()
     concessao_sugerida = "CRC" if "CRC" in texto_conc else ("SOCICAM" if ("SOCICAM" in texto_conc or "TIP" in texto_conc or "GAR" in texto_conc) else "CRA")

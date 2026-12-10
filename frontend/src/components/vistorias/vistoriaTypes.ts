@@ -80,6 +80,7 @@ function contarOcorrenciasNuvem(item: VistoriaNuvemItem): { ncs: number; pas: nu
     let ncs = 0;
     let pas = 0;
     for (const r of payload.registros_nc as RegistroNcItem[]) {
+      if (r.is_relacionado) continue;
       if ((r["Não Conformidade"] || "").trim() !== "") ncs++;
       else pas++;
     }

@@ -441,6 +441,14 @@ def criar_grade_fotos(doc, df_fotos, terminal_nc, fotos_dir, data_fisc, tipo_rel
                         or _limpar_valor_campo(rec.get("Não Conformidade") or rec.get("Não conformidade") or rec.get("Ponto de Atenção") or "")
                         or obs_text_clean
                     )
+                    if cod_val:
+                        if isinstance(siglas_target, list):
+                            siglas_target = [
+                                s for s in siglas_target
+                                if str(s).strip().upper() != str(cod_val).strip().upper()
+                            ]
+                        elif isinstance(siglas_target, str) and siglas_target.strip().upper() == str(cod_val).strip().upper():
+                            siglas_target = ""
                     caption_text = formatar_legenda_foto(
                         num=num,
                         codificacao=cod_val,
