@@ -4,7 +4,7 @@
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 
 from core.rules.auth_sync_rules import (
     PRESIGN_EXPIRES_SECONDS,
@@ -38,6 +38,7 @@ router = APIRouter(prefix="/api/sync", tags=["sync"])
 def sincronizar_vistoria_finalizada(
     payload: VistoriaSyncRequestSchema,
     request: Request,
+    background_tasks: BackgroundTasks,
     caller: Dict[str, Any] = Depends(get_authenticated_perfil),
     gateway: HttpSupabaseGateway = Depends(get_supabase_gateway),
 ):
@@ -67,7 +68,8 @@ def sincronizar_vistoria_finalizada(
             raise HTTPException(status_code=403, detail="Sem permissão para sobrescrever esta vistoria.")
 
         autor_id = str(existente["autor_id"]) if existente else str(caller["id"])
-        todas_nuvem = gateway.list_vistorias_transito()
+        list_nomes_fn = getattr(gateway, "list_vistorias_transito_nomes", None)
+        todas_nuvem = list_nomes_fn() if callable(list_nomes_fn) else gateway.list_vistorias_transito()
         nomes_outros = [
             str(item.get("id_fiscalizacao", ""))
             for item in todas_nuvem
@@ -124,28 +126,31 @@ def sincronizar_vistoria_finalizada(
                 ]
             )
 
-        gateway.insert_audit_log(
-            ator_id=str(caller["id"]),
-            acao="VISTORIA_SINCRONIZADA",
-            alvo=payload.id,
-            ip=client_ip(request),
-            detalhes={
-                "concessao": payload.concessao,
-                "modalidade": payload.modalidade,
-                "id_fiscalizacao": id_fiscalizacao_final,
-                "total_fotos": len(payload.fotos),
-            },
-        )
-        list_tokens = getattr(gateway, "list_push_tokens_by_roles", None)
-        enviar_push = getattr(gateway, "enviar_expo_push", None)
-        if callable(list_tokens) and callable(enviar_push):
-            tokens = list_tokens(exclude_user_id=str(caller["id"]))
-            enviar_push(
-                tokens,
-                "Nova vistoria na nuvem",
-                f"@{caller.get('usuario', 'usuário')} enviou {payload.concessao} · {payload.modalidade} ({id_fiscalizacao_final})",
-                {"tipo": "vistoria", "vistoria_id": payload.id},
+        def _pos_sync_bg() -> None:
+            gateway.insert_audit_log(
+                ator_id=str(caller["id"]),
+                acao="VISTORIA_SINCRONIZADA",
+                alvo=payload.id,
+                ip=client_ip(request),
+                detalhes={
+                    "concessao": payload.concessao,
+                    "modalidade": payload.modalidade,
+                    "id_fiscalizacao": id_fiscalizacao_final,
+                    "total_fotos": len(payload.fotos),
+                },
             )
+            list_tokens = getattr(gateway, "list_push_tokens_by_roles", None)
+            enviar_push = getattr(gateway, "enviar_expo_push", None)
+            if callable(list_tokens) and callable(enviar_push):
+                tokens = list_tokens(exclude_user_id=str(caller["id"]))
+                enviar_push(
+                    tokens,
+                    "Nova vistoria na nuvem",
+                    f"@{caller.get('usuario', 'usuário')} enviou {payload.concessao} · {payload.modalidade} ({id_fiscalizacao_final})",
+                    {"tipo": "vistoria", "vistoria_id": payload.id},
+                )
+
+        background_tasks.add_task(_pos_sync_bg)
         return {
             "ok": True,
             "vistoria_id": payload.id,
@@ -329,6 +334,7 @@ def remover_vistoria_sincronizada(
 def puxar_vistoria_da_nuvem(
     vistoria_id: str,
     request: Request,
+    background_tasks: BackgroundTasks,
     caller: Dict[str, Any] = Depends(get_authenticated_perfil),
     gateway: HttpSupabaseGateway = Depends(get_supabase_gateway),
 ):
@@ -353,18 +359,25 @@ def puxar_vistoria_da_nuvem(
             )
 
         fotos = recuperar_fotos_storage_se_vazio(gateway, vistoria_id, vistoria)
+        storage_keys = [str(f["storage_key"]) for f in fotos if f.get("storage_key")]
+        batch_fn = getattr(gateway, "create_presigned_download_urls_batch", None)
+        if callable(batch_fn):
+            urls_map = batch_fn(storage_keys, expires_in=PRESIGN_EXPIRES_SECONDS)
+        else:
+            urls_map = {
+                k: gateway.create_presigned_download_url(k, expires_in=PRESIGN_EXPIRES_SECONDS)
+                for k in storage_keys
+            }
         fotos_urls = [
             {
                 "id": f["id"],
                 "nome_arquivo": f["nome_arquivo"],
                 "ocorrencia_numero": f.get("ocorrencia_numero"),
                 "tamanho_kb": f["tamanho_kb"],
-                "download_url": gateway.create_presigned_download_url(
-                    str(f["storage_key"]),
-                    expires_in=PRESIGN_EXPIRES_SECONDS,
-                ),
+                "download_url": urls_map[str(f["storage_key"])],
             }
             for f in fotos
+            if f.get("storage_key") in urls_map
         ]
 
         deleted = gateway.claim_and_delete_vistoria_transito(vistoria_id)
@@ -374,7 +387,8 @@ def puxar_vistoria_da_nuvem(
                 detail="Vistoria já foi puxada ou removida da nuvem por outro usuário.",
             )
 
-        gateway.insert_audit_log(
+        background_tasks.add_task(
+            gateway.insert_audit_log,
             ator_id=str(caller["id"]),
             acao="VISTORIA_PUXADA_NUVEM",
             alvo=vistoria_id,

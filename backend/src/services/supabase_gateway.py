@@ -611,6 +611,17 @@ class HttpSupabaseGateway:
             raise SupabaseGatewayError("Storage não retornou URL assinada válida.", 502)
         return self._normalize_storage_url(raw_url)
 
+    def create_presigned_upload_urls_batch(self, storage_keys: List[str]) -> Dict[str, str]:
+        """Emite múltiplas URLs assinadas de upload em paralelo reutilizando o pool HTTP."""
+        self._require_configured()
+        if not storage_keys:
+            return {}
+        if len(storage_keys) == 1:
+            return {storage_keys[0]: self.create_presigned_upload_url(storage_keys[0])}
+        with ThreadPoolExecutor(max_workers=min(6, len(storage_keys))) as pool:
+            urls = list(pool.map(self.create_presigned_upload_url, storage_keys))
+        return dict(zip(storage_keys, urls))
+
     def download_storage_object(self, storage_key: str) -> tuple[bytes, str]:
         self._require_configured()
         res = self._client.get(
@@ -670,6 +681,54 @@ class HttpSupabaseGateway:
         if not raw_url:
             raise SupabaseGatewayError("Storage não retornou URL de download válida.", 502)
         return self._normalize_storage_url(raw_url)
+
+    def create_presigned_download_urls_batch(
+        self,
+        storage_keys: List[str],
+        expires_in: int = PRESIGN_EXPIRES_SECONDS,
+    ) -> Dict[str, str]:
+        """Emite URLs assinadas de leitura em lote (1 request ao Storage) com fallback paralelo."""
+        self._require_configured()
+        keys = [k for k in storage_keys if k]
+        if not keys:
+            return {}
+        if len(keys) == 1:
+            return {keys[0]: self.create_presigned_download_url(keys[0], expires_in=expires_in)}
+
+        ttl = min(expires_in, PRESIGN_EXPIRES_SECONDS)
+        resultado: Dict[str, str] = {}
+        try:
+            res = self._client.post(
+                f"{self.base_url}/storage/v1/object/sign/{self.storage_bucket}",
+                headers=self._admin_headers(),
+                json={"expiresIn": ttl, "paths": keys},
+                timeout=10.0,
+            )
+            if res.status_code in (200, 201):
+                items = res.json()
+                if isinstance(items, list):
+                    for item in items:
+                        if not isinstance(item, dict):
+                            continue
+                        path = str(item.get("path") or "")
+                        raw_url = str(item.get("signedURL") or item.get("url") or "")
+                        if path and raw_url:
+                            resultado[path] = self._normalize_storage_url(raw_url)
+        except httpx.HTTPError:
+            pass
+
+        faltantes = [k for k in keys if k not in resultado]
+        if faltantes:
+            with ThreadPoolExecutor(max_workers=min(6, len(faltantes))) as pool:
+                urls = list(
+                    pool.map(
+                        lambda k: self.create_presigned_download_url(k, expires_in=ttl),
+                        faltantes,
+                    )
+                )
+            for k, url in zip(faltantes, urls):
+                resultado[k] = url
+        return resultado
 
     def download_storage_object(self, storage_key: str) -> tuple[bytes, str]:
         self._require_configured()
@@ -767,6 +826,22 @@ class HttpSupabaseGateway:
             for r in rows
         )
         return {"total": len(rows), "assinatura": assinatura}
+
+    def list_vistorias_transito_nomes(self) -> List[Dict[str, Any]]:
+        """Lista apenas id e id_fiscalizacao das vistorias abertas para checagem rápida de unicidade."""
+        self._require_configured()
+        res = self._client.get(
+            f"{self.base_url}/rest/v1/vistorias_transito",
+            headers=self._admin_headers(),
+            params={
+                "status_handoff": "in.(aguardando_web,em_revisao)",
+                "select": "id,id_fiscalizacao",
+            },
+            timeout=8.0,
+        )
+        if res.status_code != 200:
+            raise SupabaseGatewayError("Erro ao verificar nomes de vistorias sincronizadas.", 502)
+        return res.json()
 
     def list_vistorias_transito(self, autor_id_filter: Optional[str] = None) -> List[Dict[str, Any]]:
         self._require_configured()

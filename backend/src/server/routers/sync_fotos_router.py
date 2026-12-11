@@ -15,6 +15,9 @@ from core.rules.auth_sync_rules import (
 )
 from server.auth_sync_schemas import (
     ConcessaoLiteral,
+    PresignUploadBatchRequestSchema,
+    PresignUploadBatchResponseItemSchema,
+    PresignUploadBatchResponseSchema,
     PresignUploadRequestSchema,
     PresignUploadResponseSchema,
     PushTokenRequestSchema,
@@ -66,6 +69,57 @@ def emitir_presigned_upload(
         raise HTTPException(status_code=exc.status_code, detail=str(exc))
 
 
+@router.post(
+    "/presign-upload-batch",
+    response_model=PresignUploadBatchResponseSchema,
+    dependencies=[Depends(verificar_origem_confiavel)],
+)
+def emitir_presigned_upload_lote(
+    payload: PresignUploadBatchRequestSchema,
+    caller: Dict[str, Any] = Depends(get_authenticated_perfil),
+    gateway: HttpSupabaseGateway = Depends(get_supabase_gateway),
+):
+    for arq in payload.arquivos:
+        erro = validar_presign_upload(
+            nome_arquivo=arq.nome_arquivo,
+            content_type=arq.content_type,
+            tamanho_kb=arq.tamanho_kb,
+        )
+        if erro:
+            raise HTTPException(status_code=422, detail=erro)
+
+    try:
+        vistoria_existente = gateway.get_vistoria_transito(payload.vistoria_id)
+        if (
+            vistoria_existente
+            and str(vistoria_existente.get("autor_id")) != str(caller["id"])
+            and not pode_aprovar_acessos(caller["role"])
+        ):
+            raise HTTPException(status_code=403, detail="Sem permissão para anexar fotos nesta vistoria.")
+
+        chaves = [gerar_storage_key_segura(payload.vistoria_id) for _ in payload.arquivos]
+        batch_fn = getattr(gateway, "create_presigned_upload_urls_batch", None)
+        if callable(batch_fn):
+            urls_map = batch_fn(chaves)
+        else:
+            urls_map = {k: gateway.create_presigned_upload_url(k) for k in chaves}
+
+        itens = [
+            PresignUploadBatchResponseItemSchema(
+                nome_arquivo=arq.nome_arquivo,
+                storage_key=key,
+                upload_url=urls_map[key],
+                expires_in=PRESIGN_EXPIRES_SECONDS,
+            )
+            for arq, key in zip(payload.arquivos, chaves)
+        ]
+        return PresignUploadBatchResponseSchema(itens=itens)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    except SupabaseGatewayError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc))
+
+
 @router.get("/vistorias/{vistoria_id}/fotos-urls")
 def obter_urls_assinadas_vistoria(
     vistoria_id: str,
@@ -90,19 +144,26 @@ def obter_urls_assinadas_vistoria(
             raise HTTPException(status_code=403, detail="Sem permissão para acessar as fotos desta vistoria.")
 
         fotos = recuperar_fotos_storage_se_vazio(gateway, vistoria_id, vistoria)
+        storage_keys = [str(f["storage_key"]) for f in fotos if f.get("storage_key")]
+        batch_fn = getattr(gateway, "create_presigned_download_urls_batch", None)
+        if callable(batch_fn):
+            urls_map = batch_fn(storage_keys, expires_in=PRESIGN_EXPIRES_SECONDS)
+        else:
+            urls_map = {
+                k: gateway.create_presigned_download_url(k, expires_in=PRESIGN_EXPIRES_SECONDS)
+                for k in storage_keys
+            }
         assinadas = [
             {
                 "id": f["id"],
                 "nome_arquivo": f["nome_arquivo"],
                 "ocorrencia_numero": f.get("ocorrencia_numero"),
                 "tamanho_kb": f["tamanho_kb"],
-                "download_url": gateway.create_presigned_download_url(
-                    str(f["storage_key"]),
-                    expires_in=PRESIGN_EXPIRES_SECONDS,
-                ),
+                "download_url": urls_map[str(f["storage_key"])],
                 "expires_in": PRESIGN_EXPIRES_SECONDS,
             }
             for f in fotos
+            if f.get("storage_key") in urls_map
         ]
         return {"vistoria_id": vistoria_id, "fotos": assinadas}
     except SupabaseGatewayError as exc:

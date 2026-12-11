@@ -105,7 +105,28 @@ export interface FotoNuvemDownloadItem {
 const SYNC_ENDPOINTS = Object.freeze({
   vistorias: `${AUTH_API_BASE}/api/sync/vistorias`,
   presignUpload: `${AUTH_API_BASE}/api/sync/presign-upload`,
+  presignUploadBatch: `${AUTH_API_BASE}/api/sync/presign-upload-batch`,
 });
+
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  worker: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  const workerCount = Math.min(Math.max(1, limit), items.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (nextIndex < items.length) {
+        const current = nextIndex++;
+        results[current] = await worker(items[current], current);
+      }
+    })
+  );
+  return results;
+}
 
 async function parseJsonOrThrow<T>(res: Response, fallback: string): Promise<T> {
   if (!res.ok) {
@@ -153,6 +174,15 @@ export async function enviarVistoriaParaNuvemApi(params: {
   const vistoriaIdSafe =
     rawIdSafe.length >= 3 ? rawIdSafe : `VIST_${rawIdSafe || Date.now()}`;
 
+  const numByFotoName = new Map<string, number>();
+  for (const r of params.snapshot.registrosNc) {
+    const key = (r.Foto || "").trim().toLowerCase();
+    const num = r["Nº"] ? Number(r["Nº"]) : NaN;
+    if (key && Number.isFinite(num) && !numByFotoName.has(key)) {
+      numByFotoName.set(key, num);
+    }
+  }
+
   const fotosPayload: Array<{
     id: string;
     nome_arquivo: string;
@@ -161,55 +191,84 @@ export async function enviarVistoriaParaNuvemApi(params: {
     ocorrencia_numero: number | null;
   }> = [];
 
-  for (const photo of params.snapshot.photos) {
-    const fileToSend = await comprimirFotoParaEnvio(photo.file);
-    const tamanhoKb = Math.max(
-      1,
-      Math.min(500, Math.round(fileToSend.size / 1024) || 120)
+  if (params.snapshot.photos.length > 0) {
+    const comprimidas = await mapWithConcurrency(
+      params.snapshot.photos,
+      4,
+      async (photo) => {
+        const fileToSend = await comprimirFotoParaEnvio(photo.file);
+        const tamanhoKb = Math.max(
+          1,
+          Math.min(500, Math.round(fileToSend.size / 1024) || 120)
+        );
+        return { photo, fileToSend, tamanhoKb };
+      }
     );
 
-    const presignRes = await authFetch(SYNC_ENDPOINTS.presignUpload, {
-      method: "POST",
-      body: JSON.stringify({
-        vistoria_id: vistoriaIdSafe,
-        nome_arquivo: photo.name,
-        content_type: "image/jpeg",
-        tamanho_kb: tamanhoKb,
-      }),
-    });
-    const presign = await parseJsonOrThrow<{
-      storage_key: string;
-      upload_url: string;
-    }>(presignRes, `Falha ao emitir URL de upload para ${photo.name}.`);
+    const presignItems = await (async () => {
+      const batchRes = await authFetch(SYNC_ENDPOINTS.presignUploadBatch, {
+        method: "POST",
+        body: JSON.stringify({
+          vistoria_id: vistoriaIdSafe,
+          arquivos: comprimidas.map((c) => ({
+            nome_arquivo: c.photo.name,
+            content_type: "image/jpeg",
+            tamanho_kb: c.tamanhoKb,
+          })),
+        }),
+      });
+      if (batchRes.status !== 404) {
+        const batchData = await parseJsonOrThrow<{
+          itens: Array<{ storage_key: string; upload_url: string }>;
+        }>(batchRes, "Falha ao emitir URLs de upload para as fotos.");
+        return batchData.itens;
+      }
+      return mapWithConcurrency(comprimidas, 5, async (c) => {
+        const presignRes = await authFetch(SYNC_ENDPOINTS.presignUpload, {
+          method: "POST",
+          body: JSON.stringify({
+            vistoria_id: vistoriaIdSafe,
+            nome_arquivo: c.photo.name,
+            content_type: "image/jpeg",
+            tamanho_kb: c.tamanhoKb,
+          }),
+        });
+        return parseJsonOrThrow<{ storage_key: string; upload_url: string }>(
+          presignRes,
+          `Falha ao emitir URL de upload para ${c.photo.name}.`
+        );
+      });
+    })();
 
-    const putRes = await fetch(presign.upload_url, {
-      method: "PUT",
-      headers: { "Content-Type": "image/jpeg" },
-      body: fileToSend,
-    });
-    if (!putRes.ok) {
-      throw new Error(`Falha ao enviar foto ${photo.name} para o Storage.`);
-    }
-
-    const ncVinculada = params.snapshot.registrosNc.find(
-      (r) => (r.Foto || "").trim().toLowerCase() === photo.name.trim().toLowerCase()
+    const uploaded = await mapWithConcurrency(
+      comprimidas,
+      5,
+      async ({ photo, tamanhoKb, fileToSend }, idx) => {
+        const presign = presignItems[idx];
+        const putRes = await fetch(presign.upload_url, {
+          method: "PUT",
+          headers: { "Content-Type": "image/jpeg" },
+          body: fileToSend,
+        });
+        if (!putRes.ok) {
+          throw new Error(`Falha ao enviar foto ${photo.name} para o Storage.`);
+        }
+        const fotoIdSafe = (photo.id || `foto_${idx + 1}_${Date.now()}`)
+          .trim()
+          .replace(/[^a-zA-Z0-9._-]/g, "_")
+          .slice(0, 80);
+        const ocorrenciaNumero =
+          numByFotoName.get(photo.name.trim().toLowerCase()) ?? null;
+        return {
+          id: fotoIdSafe.length >= 2 ? fotoIdSafe : `f_${idx + 1}`,
+          nome_arquivo: photo.name,
+          storage_key: presign.storage_key,
+          tamanho_kb: tamanhoKb,
+          ocorrencia_numero: ocorrenciaNumero,
+        };
+      }
     );
-    const numMatch = ncVinculada?.["Nº"] ? Number(ncVinculada["Nº"]) : NaN;
-
-    const fotoIdSafe = (
-      photo.id || `foto_${fotosPayload.length + 1}_${Date.now()}`
-    )
-      .trim()
-      .replace(/[^a-zA-Z0-9._-]/g, "_")
-      .slice(0, 80);
-
-    fotosPayload.push({
-      id: fotoIdSafe.length >= 2 ? fotoIdSafe : `f_${fotosPayload.length + 1}`,
-      nome_arquivo: photo.name,
-      storage_key: presign.storage_key,
-      tamanho_kb: tamanhoKb,
-      ocorrencia_numero: Number.isFinite(numMatch) ? numMatch : null,
-    });
+    fotosPayload.push(...uploaded);
   }
 
   const syncRes = await authFetch(
@@ -288,53 +347,59 @@ async function hidratarVistoriaNuvem(
       }))
       : [];
 
-  const photos: UploadedPhotoItem[] = [];
   let fotosComFalha = 0;
-  for (let i = 0; i < fotosList.length; i++) {
-    const f = fotosList[i];
-    try {
-      let blob: Blob | null = null;
-      if (f.download_url) {
-        try {
-          const imgRes = await fetch(f.download_url);
-          if (imgRes.ok) {
-            blob = await imgRes.blob();
+  const downloadedPhotos = await mapWithConcurrency(
+    fotosList,
+    5,
+    async (f, i): Promise<UploadedPhotoItem | null> => {
+      try {
+        let blob: Blob | null = null;
+        if (f.download_url) {
+          try {
+            const imgRes = await fetch(f.download_url);
+            if (imgRes.ok) {
+              blob = await imgRes.blob();
+            }
+          } catch {
+            // fallback via proxy do backend abaixo
           }
-        } catch {
-          // fallback via proxy do backend abaixo
         }
-      }
 
-      if (!blob && f.id) {
-        const proxyRes = await authFetch(
-          `${SYNC_ENDPOINTS.vistorias}/${encodeURIComponent(v.id)}/fotos/${encodeURIComponent(f.id)}/conteudo?para_copia=true`,
-          { method: "GET" },
-          20_000
-        );
-        if (proxyRes.ok) {
-          blob = await proxyRes.blob();
+        if (!blob && f.id) {
+          const proxyRes = await authFetch(
+            `${SYNC_ENDPOINTS.vistorias}/${encodeURIComponent(v.id)}/fotos/${encodeURIComponent(f.id)}/conteudo?para_copia=true`,
+            { method: "GET" },
+            20_000
+          );
+          if (proxyRes.ok) {
+            blob = await proxyRes.blob();
+          }
         }
-      }
 
-      if (!blob) {
+        if (!blob) {
+          fotosComFalha++;
+          return null;
+        }
+
+        const file = new File([blob], f.nome_arquivo, {
+          type: blob.type || "image/jpeg",
+        });
+        return {
+          id: f.id || `cloud-foto-${Date.now()}-${i}`,
+          name: f.nome_arquivo,
+          file,
+          previewUrl: URL.createObjectURL(file),
+          uploadOrder: i + 1,
+        };
+      } catch {
         fotosComFalha++;
-        continue;
+        return null;
       }
-
-      const file = new File([blob], f.nome_arquivo, {
-        type: blob.type || "image/jpeg",
-      });
-      photos.push({
-        id: f.id || `cloud-foto-${Date.now()}-${i}`,
-        name: f.nome_arquivo,
-        file,
-        previewUrl: URL.createObjectURL(file),
-        uploadOrder: i + 1,
-      });
-    } catch {
-      fotosComFalha++;
     }
-  }
+  );
+  const photos: UploadedPhotoItem[] = downloadedPhotos.filter(
+    (item): item is UploadedPhotoItem => item !== null
+  );
 
   if (fotosList.length > 0 && photos.length === 0) {
     throw new Error(
@@ -375,25 +440,28 @@ export async function obterVistoriaNuvemSomenteLeituraApi(
 }> {
   const encodedId = encodeURIComponent(vistoriaId);
   const qs = paraCopia ? "?para_copia=true" : "";
-  const res = await authFetch(
-    `${SYNC_ENDPOINTS.vistorias}/${encodedId}${qs}`,
-    { method: "GET" },
-    15_000
-  );
-  const data = await parseJsonOrThrow<{ vistoria: VistoriaNuvemItem }>(
-    res,
-    "Vistoria não encontrada ou indisponível na nuvem."
-  );
-
-  const fotosRes = await authFetch(
-    `${SYNC_ENDPOINTS.vistorias}/${encodedId}/fotos-urls${qs}`,
-    { method: "GET" },
-    15_000
-  );
-  const fotosData = await parseJsonOrThrow<{ fotos?: FotoNuvemDownloadItem[] }>(
-    fotosRes,
-    "Não foi possível obter as fotos da vistoria na nuvem."
-  );
+  const [res, fotosRes] = await Promise.all([
+    authFetch(
+      `${SYNC_ENDPOINTS.vistorias}/${encodedId}${qs}`,
+      { method: "GET" },
+      15_000
+    ),
+    authFetch(
+      `${SYNC_ENDPOINTS.vistorias}/${encodedId}/fotos-urls${qs}`,
+      { method: "GET" },
+      15_000
+    ),
+  ]);
+  const [data, fotosData] = await Promise.all([
+    parseJsonOrThrow<{ vistoria: VistoriaNuvemItem }>(
+      res,
+      "Vistoria não encontrada ou indisponível na nuvem."
+    ),
+    parseJsonOrThrow<{ fotos?: FotoNuvemDownloadItem[] }>(
+      fotosRes,
+      "Não foi possível obter as fotos da vistoria na nuvem."
+    ),
+  ]);
 
   return hidratarVistoriaNuvem(data.vistoria, fotosData.fotos || []);
 }

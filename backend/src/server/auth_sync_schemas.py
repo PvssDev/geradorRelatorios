@@ -127,6 +127,28 @@ class PresignUploadResponseSchema(StrictBaseModel):
     expires_in: int
 
 
+class PresignUploadBatchItemSchema(StrictBaseModel):
+    nome_arquivo: str = Field(..., min_length=5, max_length=120)
+    content_type: str = Field(default="image/jpeg", max_length=40)
+    tamanho_kb: int = Field(..., gt=0, le=500)
+
+
+class PresignUploadBatchRequestSchema(StrictBaseModel):
+    vistoria_id: str = Field(..., min_length=3, max_length=80)
+    arquivos: List[PresignUploadBatchItemSchema] = Field(..., min_length=1, max_length=150)
+
+
+class PresignUploadBatchResponseItemSchema(StrictBaseModel):
+    nome_arquivo: str
+    storage_key: str
+    upload_url: str
+    expires_in: int
+
+
+class PresignUploadBatchResponseSchema(StrictBaseModel):
+    itens: List[PresignUploadBatchResponseItemSchema]
+
+
 class FotoTempSyncSchema(StrictBaseModel):
     id: str = Field(..., min_length=2, max_length=80)
     storage_key: str = Field(..., min_length=5, max_length=200)
