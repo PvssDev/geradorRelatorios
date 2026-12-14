@@ -29,21 +29,38 @@ SOCICAM_MONITORAMENTO_QUADRO1_COL_WIDTHS = [Inches(3.20), Inches(3.20), Inches(1
 def get_socicam_monitoramento_intro_paragraphs(
     n_curr_str: str,
     ctr_num: str,
-    data_extenso: str
+    data_extenso: str,
+    local_val: Any = None,
 ) -> List[List[Tuple[str, bool, bool, Any]]]:
     """Gera os parágrafos estruturados para a Seção 1 (Introdução) do SOCICAM Monitoramento."""
+    from core.rules.socicam_rules import normalizar_nome_terminal_rodoviario
+
+    local_str = str(local_val or "").strip()
+    if local_str and local_str.lower() not in ("nan", "none", "=local="):
+        terminal_nome = normalizar_nome_terminal_rodoviario(local_str)
+        trecho_terminais_p2 = (
+            f"referentes às vistorias realizadas no {terminal_nome} concedido à "
+            "Empresa SOCICAM - Administração, Projetos e Representações Ltda (SOCICAM)."
+        )
+        trecho_terminais_p3 = "no referido Terminal Rodoviário."
+    else:
+        trecho_terminais_p2 = (
+            "referentes às vistorias realizadas nos Terminais Rodoviários de Passageiros de Garanhuns, "
+            "Caruaru e Recife (TIP) concedidos à Empresa SOCICAM - Administração, Projetos e Representações Ltda (SOCICAM)."
+        )
+        trecho_terminais_p3 = "nos referidos Terminais Rodoviários."
+
     p1 = (
         "O monitoramento das Não Conformidades apontadas nos relatórios de fiscalização é fundamental para acompanhar as ações "
         "desenvolvidas pelas concessionárias, garantindo o cumprimento adequado dos Contratos de Concessão."
     )
     p2 = (
         f"Nesse contexto este {n_curr_str} Relatório de Monitoramento do Processo de Fiscalização Técnico-Operacional ARPE/CTR nº {ctr_num} "
-        f"descreve a evolução das Não Conformidades listadas no Relatório de Fiscalização, referentes às vistorias realizadas nos Terminais "
-        f"Rodoviários de Passageiros de Garanhuns, Caruaru e Recife (TIP) concedidos à Empresa SOCICAM - Administração, Projetos e Representações Ltda (SOCICAM)."
+        f"descreve a evolução das Não Conformidades listadas no Relatório de Fiscalização, {trecho_terminais_p2}"
     )
     p3 = (
         f"As informações disponibilizadas pela SOCICAM foram consideradas como referência para as vistorias realizadas em {data_extenso} "
-        f"nos referidos Terminais Rodoviários."
+        f"{trecho_terminais_p3}"
     )
     return [
         [(p1, False, False, None)],
@@ -54,13 +71,23 @@ def get_socicam_monitoramento_intro_paragraphs(
 
 def get_socicam_monitoramento_objective_paragraphs(
     n_curr_str: str,
-    ctr_num: str
+    ctr_num: str,
+    local_val: Any = None,
 ) -> List[List[Tuple[str, bool, bool, Any]]]:
     """Gera o parágrafo estruturado para a Seção 2 (Objetivo) do SOCICAM Monitoramento."""
+    from core.rules.socicam_rules import normalizar_nome_terminal_rodoviario
+
+    local_str = str(local_val or "").strip()
+    if local_str and local_str.lower() not in ("nan", "none", "=local="):
+        terminal_nome = normalizar_nome_terminal_rodoviario(local_str)
+        trecho_local = f"referentes ao {terminal_nome}"
+    else:
+        trecho_local = "referentes aos Terminais Rodoviários de Passageiros dos municípios de Garanhuns, Caruaru e Recife (TIP)"
+
     p = (
         f"Este Relatório do {n_curr_str} Monitoramento objetiva apresentar os resultados das vistorias acerca das Não Conformidades "
-        f"registradas no Relatório de Fiscalização Técnico-Operacional ARPE/CTR nº {ctr_num}, referentes aos Terminais Rodoviários "
-        f"de Passageiros dos municípios de Garanhuns, Caruaru e Recife (TIP), conforme o cronograma encaminhado pela Concessionária SOCICAM."
+        f"registradas no Relatório de Fiscalização Técnico-Operacional ARPE/CTR nº {ctr_num}, {trecho_local}, "
+        "conforme o cronograma encaminhado pela Concessionária SOCICAM."
     )
     return [[(p, False, False, None)]]
 

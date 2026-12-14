@@ -149,6 +149,15 @@ class PresignUploadBatchResponseSchema(StrictBaseModel):
     itens: List[PresignUploadBatchResponseItemSchema]
 
 
+class BackupLocalRequestSchema(StrictBaseModel):
+    id: str = Field(..., min_length=1, max_length=100)
+    id_fiscalizacao: str = Field(..., min_length=1, max_length=120)
+    concessao: ConcessaoLiteral
+    modalidade: ModalidadeLiteral
+    payload_json: Dict[str, Any] = Field(default_factory=dict)
+    nomes_fotos: List[str] = Field(default_factory=list)
+
+
 class FotoTempSyncSchema(StrictBaseModel):
     id: str = Field(..., min_length=2, max_length=80)
     storage_key: str = Field(..., min_length=5, max_length=200)

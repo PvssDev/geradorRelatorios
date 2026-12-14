@@ -467,7 +467,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             }
                             if (onNavigate) onNavigate();
                           }}
-                          style={unlocked && done ? { color: theme.primary } : undefined}
+                          style={unlocked && done ? { color: performanceMode ? "#93c5fd" : theme.primary } : undefined}
                           className={`relative flex items-center text-xs font-medium transition-all duration-300 ease-out overflow-hidden rounded-lg ${focusRotaFechada ? "h-11" : "h-10"
                             } ${!unlocked
                               ? "cursor-not-allowed text-sidebar-foreground/30"
@@ -483,10 +483,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               layoutId={navIndicatorId}
                               transition={
                                 performanceMode
-                                  ? { duration: 0 }
+                                  ? { duration: 0.14, ease: "easeOut" }
                                   : { type: "spring", stiffness: 380, damping: 32 }
                               }
-                              style={{ backgroundColor: theme.primary }}
+                              style={{ backgroundColor: performanceMode ? "#93c5fd" : theme.primary }}
                               className="absolute left-0 h-5 w-1 rounded-r-full transition-colors duration-200"
                             />
                           )}
@@ -495,7 +495,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               }`}
                           >
                             <Icon
-                              style={unlocked && done ? { color: theme.primary } : undefined}
+                              style={unlocked && done ? { color: performanceMode ? "#93c5fd" : theme.primary } : undefined}
                               className={`transition-all duration-300 ease-out ${focusRotaFechada ? "h-[18px] w-[18px]" : "h-4 w-4"
                                 } ${!unlocked
                                   ? "text-sidebar-foreground/30"

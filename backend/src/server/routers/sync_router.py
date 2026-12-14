@@ -18,12 +18,20 @@ from core.rules.auth_sync_rules import (
 )
 from server.auth_sync_schemas import (
     AtribuirVistoriaRequestSchema,
+    BackupLocalRequestSchema,
     ConcessaoLiteral,
     ModalidadeLiteral,
     RenomearVistoriaRequestSchema,
     VistoriaSyncRequestSchema,
 )
 from server.dependencies.auth_deps import get_authenticated_perfil, verificar_origem_confiavel
+from services.backup_service import (
+    executar_backup_diario,
+    limpar_backups_daily_silencioso,
+    listar_backups_por_usuario,
+    salvar_backup_vistoria_entrada,
+    salvar_snapshot_lixeira,
+)
 from services.supabase_gateway import HttpSupabaseGateway, SupabaseGatewayError, get_supabase_gateway
 from services.sync_vistorias_service import (
     client_ip,
@@ -127,6 +135,19 @@ def sincronizar_vistoria_finalizada(
             )
 
         def _pos_sync_bg() -> None:
+            autor_perfil = (
+                gateway.get_perfil_by_id(autor_id)
+                if autor_id != str(caller["id"])
+                else caller
+            )
+            autor_user = str((autor_perfil or caller).get("usuario") or "usuario")
+            salvar_backup_vistoria_entrada(
+                gateway,
+                saved,
+                [f.model_dump() for f in payload.fotos],
+                autor_usuario=autor_user,
+                origem="daily_nuvem",
+            )
             gateway.insert_audit_log(
                 ator_id=str(caller["id"]),
                 acao="VISTORIA_SINCRONIZADA",
@@ -165,12 +186,14 @@ def sincronizar_vistoria_finalizada(
 
 @router.get("/vistorias")
 def listar_vistorias_sincronizadas(
+    background_tasks: BackgroundTasks,
     concessao: Optional[ConcessaoLiteral] = Query(default=None),
     modalidade: Optional[ModalidadeLiteral] = Query(default=None),
     caller: Dict[str, Any] = Depends(get_authenticated_perfil),
     gateway: HttpSupabaseGateway = Depends(get_supabase_gateway),
 ):
     try:
+        background_tasks.add_task(limpar_backups_daily_silencioso, gateway)
         rows = gateway.list_vistorias_transito(autor_id_filter=None)
         rows = [
             r for r in rows
@@ -307,6 +330,13 @@ def remover_vistoria_sincronizada(
 
         fotos = gateway.list_fotos_temp_by_vistoria(vistoria_id)
         storage_keys = [str(f.get("storage_key", "")) for f in fotos if f.get("storage_key")]
+        lixeira_key = salvar_snapshot_lixeira(
+            gateway,
+            vistoria,
+            fotos,
+            str(caller["id"]),
+            autor_usuario=str(caller.get("usuario") or "usuario"),
+        )
 
         deleted = gateway.claim_and_delete_vistoria_transito(vistoria_id)
         if not deleted:
@@ -323,7 +353,10 @@ def remover_vistoria_sincronizada(
             acao="VISTORIA_REMOVIDA_NUVEM",
             alvo=vistoria_id,
             ip=client_ip(request),
-            detalhes={"fotos_removidas": len(storage_keys)},
+            detalhes={
+                "fotos_removidas": len(storage_keys),
+                "lixeira_snapshot": lixeira_key,
+            },
         )
         return {"ok": True, "removida": True, "fotos_removidas": len(storage_keys)}
     except SupabaseGatewayError as exc:
@@ -512,5 +545,56 @@ def renomear_vistoria_nuvem(
         status_destino = str(vistoria.get("status_handoff") or "emitida") if eh_fechada else "aguardando_web"
         gateway.update_vistoria_nome(vistoria_id, nome_final, payload_json, status_handoff=status_destino)
         return {"ok": True, "id_fiscalizacao": nome_final, "status_handoff": status_destino}
+    except SupabaseGatewayError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc))
+
+
+@router.post("/backup-diario", dependencies=[Depends(verificar_origem_confiavel)])
+def forcar_backup_diario_adm(
+    caller: Dict[str, Any] = Depends(get_authenticated_perfil),
+    gateway: HttpSupabaseGateway = Depends(get_supabase_gateway),
+):
+    if caller["role"] != "adm":
+        raise HTTPException(status_code=403, detail="Apenas o ADM pode gerar backup manual.")
+    try:
+        return executar_backup_diario(gateway, force=True)
+    except SupabaseGatewayError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc))
+
+
+@router.post("/backup-local", dependencies=[Depends(verificar_origem_confiavel)])
+def registrar_backup_local_usuario(
+    payload: BackupLocalRequestSchema,
+    background_tasks: BackgroundTasks,
+    caller: Dict[str, Any] = Depends(get_authenticated_perfil),
+    gateway: HttpSupabaseGateway = Depends(get_supabase_gateway),
+):
+    autor_user = str(caller.get("usuario") or "usuario")
+    vistoria_dict = {
+        "id": payload.id,
+        "id_fiscalizacao": payload.id_fiscalizacao,
+        "concessao": payload.concessao,
+        "modalidade": payload.modalidade,
+        "payload_json": payload.payload_json,
+    }
+    background_tasks.add_task(
+        salvar_backup_vistoria_entrada,
+        gateway,
+        vistoria_dict,
+        payload.nomes_fotos,
+        autor_user,
+        "daily_local",
+    )
+    return {"ok": True}
+
+
+@router.get("/backups")
+def listar_backups_adm(
+    caller: Dict[str, Any] = Depends(get_authenticated_perfil),
+    gateway: HttpSupabaseGateway = Depends(get_supabase_gateway),
+):
+    try:
+        usuario_filtro = None if caller["role"] == "adm" else str(caller.get("usuario") or "")
+        return listar_backups_por_usuario(gateway, usuario_alvo=usuario_filtro)
     except SupabaseGatewayError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc))

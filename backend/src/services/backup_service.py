@@ -1,0 +1,305 @@
+# -*- coding: utf-8 -*-
+"""Serviço de Backup Diário (TTL 24h) separado por usuário e origem (daily_nuvem / daily_local) e Lixeira."""
+
+from datetime import datetime, timedelta, timezone
+import json
+import re
+import threading
+from typing import Any, Dict, List, Literal, Optional
+
+from services.supabase_gateway import HttpSupabaseGateway, SupabaseGatewayError
+
+TTL_BACKUP_SEGUNDOS = 24 * 3600
+BRT_TZ = timezone(timedelta(hours=-3))
+BackupOrigemLiteral = Literal["daily_nuvem", "daily_local"]
+_backup_lock = threading.Lock()
+_ultima_limpeza_ts: float = 0.0
+
+
+def _sanitizar_segmento(raw: str, fallback: str = "item") -> str:
+    limpo = re.sub(r"[^a-zA-Z0-9._-]+", "_", (raw or "").strip())
+    return limpo.strip("_")[:64] or fallback
+
+
+def _sanitizar_usuario(raw: str) -> str:
+    return _sanitizar_segmento((raw or "").lower(), fallback="usuario")
+
+
+def _extrair_epoch_objeto(obj: Dict[str, Any]) -> Optional[float]:
+    name = str(obj.get("name") or "")
+    m = re.match(r"^(\d{10,13})_", name)
+    if m:
+        return float(m.group(1))
+    created = str(obj.get("created_at") or obj.get("updated_at") or "")
+    if created:
+        try:
+            dt = datetime.fromisoformat(created.replace("Z", "+00:00"))
+            return dt.timestamp()
+        except ValueError:
+            return None
+    return None
+
+
+def _listar_usuarios_com_backup(gateway: HttpSupabaseGateway) -> List[str]:
+    try:
+        itens = gateway.list_storage_objects("_backups")
+    except SupabaseGatewayError:
+        return []
+    usuarios: List[str] = []
+    for item in itens:
+        if not isinstance(item, dict):
+            continue
+        nome = str(item.get("name") or "").strip()
+        # Pastas no Supabase Storage list vêm com id=None ou sem extensão .json
+        if nome and nome not in ("daily", "lixeira") and not nome.endswith(".json"):
+            usuarios.append(nome)
+    return usuarios
+
+
+def _limpar_prefixo_expirado(gateway: HttpSupabaseGateway, prefixo: str, agora: float) -> int:
+    try:
+        objetos = gateway.list_storage_objects(prefixo)
+    except SupabaseGatewayError:
+        return 0
+    expirados: List[str] = []
+    for obj in objetos:
+        if not isinstance(obj, dict):
+            continue
+        name = str(obj.get("name") or "")
+        if not name.endswith(".json"):
+            continue
+        epoch = _extrair_epoch_objeto(obj)
+        if epoch is not None and (agora - epoch) >= TTL_BACKUP_SEGUNDOS:
+            expirados.append(f"{prefixo}/{name}")
+    if expirados:
+        try:
+            gateway.delete_storage_objects(expirados)
+        except SupabaseGatewayError:
+            return 0
+    return len(expirados)
+
+
+def limpar_backups_daily_expirados(gateway: HttpSupabaseGateway) -> int:
+    """Remove automaticamente backups (daily_nuvem e daily_local) com >= 24h de todos os usuários."""
+    if not gateway.is_configured():
+        return 0
+    agora = datetime.now(timezone.utc).timestamp()
+    removidos = _limpar_prefixo_expirado(gateway, "_backups/daily", agora)
+    for usuario in _listar_usuarios_com_backup(gateway):
+        removidos += _limpar_prefixo_expirado(gateway, f"_backups/{usuario}/daily_nuvem", agora)
+        removidos += _limpar_prefixo_expirado(gateway, f"_backups/{usuario}/daily_local", agora)
+    return removidos
+
+
+def limpar_backups_daily_silencioso(gateway: HttpSupabaseGateway) -> None:
+    """Executa limpeza periódica em background sem impactar a requisição."""
+    global _ultima_limpeza_ts
+    agora = datetime.now(timezone.utc).timestamp()
+    if (agora - _ultima_limpeza_ts) < 60:
+        return
+    with _backup_lock:
+        if (agora - _ultima_limpeza_ts) < 60:
+            return
+        _ultima_limpeza_ts = agora
+        try:
+            limpar_backups_daily_expirados(gateway)
+        except Exception:
+            pass
+
+
+def salvar_backup_vistoria_entrada(
+    gateway: HttpSupabaseGateway,
+    vistoria: Dict[str, Any],
+    fotos: List[Any],
+    autor_usuario: str,
+    origem: BackupOrigemLiteral = "daily_nuvem",
+) -> Optional[str]:
+    """Salva backup individual (sem substituição) na pasta do usuário (daily_nuvem ou daily_local) com TTL 24h."""
+    if not gateway.is_configured():
+        return None
+    agora_utc = datetime.now(timezone.utc)
+    agora_brt = agora_utc.astimezone(BRT_TZ)
+    expira_utc = agora_utc + timedelta(seconds=TTL_BACKUP_SEGUNDOS)
+
+    user_seg = _sanitizar_usuario(autor_usuario)
+    id_fisc = str(vistoria.get("id_fiscalizacao") or vistoria.get("id") or "vistoria")
+    horario_str = agora_brt.strftime("%H:%M:%S")
+    nome_exibicao = f"{id_fisc} ({horario_str})"
+    epoch = int(agora_utc.timestamp())
+    chave = (
+        f"_backups/{user_seg}/{origem}/"
+        f"{epoch}_{_sanitizar_segmento(id_fisc)}_{agora_brt.strftime('%H-%M-%S')}.json"
+    )
+
+    snapshot = {
+        "usuario": user_seg,
+        "origem": origem,
+        "nome_exibicao": nome_exibicao,
+        "criado_em": agora_utc.isoformat(),
+        "expira_em": expira_utc.isoformat(),
+        "ttl_horas": 24,
+        "vistoria": vistoria,
+        "fotos": fotos,
+    }
+    try:
+        gateway.upload_storage_object(
+            chave,
+            json.dumps(snapshot, ensure_ascii=False).encode("utf-8"),
+            content_type="application/json",
+        )
+        limpar_backups_daily_expirados(gateway)
+        return chave
+    except Exception:
+        return None
+
+
+def _formatar_lista_prefixo(
+    gateway: HttpSupabaseGateway,
+    prefixo: str,
+    agora: float,
+) -> List[Dict[str, Any]]:
+    try:
+        objetos = gateway.list_storage_objects(prefixo)
+    except SupabaseGatewayError:
+        return []
+    ativos: List[Dict[str, Any]] = []
+    for obj in objetos:
+        if not isinstance(obj, dict):
+            continue
+        name = str(obj.get("name") or "")
+        if not name.endswith(".json"):
+            continue
+        epoch = _extrair_epoch_objeto(obj) or agora
+        restante = max(0, int(TTL_BACKUP_SEGUNDOS - (agora - epoch)))
+        criado_brt = datetime.fromtimestamp(epoch, tz=timezone.utc).astimezone(BRT_TZ)
+        expira_utc = datetime.fromtimestamp(epoch + TTL_BACKUP_SEGUNDOS, tz=timezone.utc)
+        nome_legivel = name
+        m = re.match(r"^\d{10,13}_(.+)_(\d{2}-\d{2}-\d{2})\.json$", name)
+        if m:
+            nome_legivel = f"{m.group(1)} ({m.group(2).replace('-', ':')})"
+        ativos.append(
+            {
+                "arquivo": name,
+                "nome": nome_legivel,
+                "criado_em": criado_brt.isoformat(),
+                "expira_em": expira_utc.isoformat(),
+                "segundos_restantes": restante,
+            }
+        )
+    ativos.sort(key=lambda x: x["criado_em"], reverse=True)
+    return ativos
+
+
+def listar_backups_por_usuario(
+    gateway: HttpSupabaseGateway,
+    usuario_alvo: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Limpa expirados (>=24h) e retorna backups separados por usuário -> daily_nuvem e daily_local."""
+    if not gateway.is_configured():
+        return {"por_usuario": {}}
+    limpar_backups_daily_expirados(gateway)
+    agora = datetime.now(timezone.utc).timestamp()
+
+    usuarios = (
+        [_sanitizar_usuario(usuario_alvo)]
+        if usuario_alvo
+        else _listar_usuarios_com_backup(gateway)
+    )
+    por_usuario: Dict[str, Dict[str, List[Dict[str, Any]]]] = {}
+    for u in usuarios:
+        por_usuario[u] = {
+            "daily_nuvem": _formatar_lista_prefixo(gateway, f"_backups/{u}/daily_nuvem", agora),
+            "daily_local": _formatar_lista_prefixo(gateway, f"_backups/{u}/daily_local", agora),
+        }
+    return {"por_usuario": por_usuario}
+
+
+def _buscar_tabela(
+    gateway: HttpSupabaseGateway,
+    tabela: str,
+    select: str = "*",
+) -> List[Dict[str, Any]]:
+    res = gateway._client.get(
+        f"{gateway.base_url}/rest/v1/{tabela}",
+        headers=gateway._admin_headers(),
+        params={"select": select},
+        timeout=15.0,
+    )
+    if res.status_code != 200:
+        return []
+    dados = res.json()
+    return dados if isinstance(dados, list) else []
+
+
+def executar_backup_diario(
+    gateway: HttpSupabaseGateway,
+    force: bool = False,
+) -> Dict[str, Any]:
+    """Gera snapshot JSON manual/diário das tabelas e aplica limpeza de 24h."""
+    if not gateway.is_configured():
+        return {"ok": False, "motivo": "gateway_nao_configurado"}
+
+    agora_utc = datetime.now(timezone.utc)
+    agora_brt = agora_utc.astimezone(BRT_TZ)
+    epoch = int(agora_utc.timestamp())
+    chave = f"_backups/daily/{epoch}_snapshot_completo_{agora_brt.strftime('%H-%M-%S')}.json"
+
+    vistorias = _buscar_tabela(gateway, "vistorias_transito", "*")
+    fotos = _buscar_tabela(gateway, "vistorias_fotos_temp", "*")
+    perfis = _buscar_tabela(gateway, "perfis", "id,usuario,nome_completo,role,ativo")
+    historico = _buscar_tabela(gateway, "historico_achados", "*")
+
+    snapshot = {
+        "nome_exibicao": f"snapshot_completo ({agora_brt.strftime('%H:%M:%S')})",
+        "criado_em": agora_utc.isoformat(),
+        "expira_em": (agora_utc + timedelta(seconds=TTL_BACKUP_SEGUNDOS)).isoformat(),
+        "ttl_horas": 24,
+        "vistorias_transito": vistorias,
+        "vistorias_fotos_temp": fotos,
+        "perfis": perfis,
+        "historico_achados": historico,
+    }
+    payload_bytes = json.dumps(snapshot, ensure_ascii=False).encode("utf-8")
+    gateway.upload_storage_object(chave, payload_bytes, content_type="application/json")
+    limpar_backups_daily_expirados(gateway)
+
+    return {
+        "ok": True,
+        "chave": chave,
+        "bytes": len(payload_bytes),
+        "vistorias": len(vistorias),
+        "fotos_meta": len(fotos),
+        "perfis": len(perfis),
+        "historico": len(historico),
+    }
+
+
+def salvar_snapshot_lixeira(
+    gateway: HttpSupabaseGateway,
+    vistoria: Dict[str, Any],
+    fotos: List[Dict[str, Any]],
+    ator_id: str,
+    autor_usuario: str = "usuario",
+) -> Optional[str]:
+    """Salva cópia completa da vistoria na lixeira do usuário antes de removê-la do banco."""
+    if not gateway.is_configured():
+        return None
+    user_seg = _sanitizar_usuario(autor_usuario)
+    vid = str(vistoria.get("id") or "sem_id")
+    ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    chave = f"_backups/{user_seg}/lixeira/{vid}_{ts}.json"
+    snapshot = {
+        "excluida_em": datetime.now(timezone.utc).isoformat(),
+        "excluida_por": ator_id,
+        "vistoria": vistoria,
+        "fotos": fotos,
+    }
+    try:
+        gateway.upload_storage_object(
+            chave,
+            json.dumps(snapshot, ensure_ascii=False).encode("utf-8"),
+            content_type="application/json",
+        )
+        return chave
+    except Exception:
+        return None

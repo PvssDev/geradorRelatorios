@@ -250,16 +250,18 @@ class SocicamMonitoramentoReport(BaseMonitoramentoMixin, SocicamReport, IReportC
             run_t.font.size = Pt(11)
             return p
 
+        local_val = row.get("Local", "") if hasattr(row, "get") else row["Local"]
+
         # 1. INTRODUÇÃO
         adicionar_titulo_secao(doc, "1. INTRODUÇÃO")
         doc.add_paragraph()
-        for p_runs in get_socicam_monitoramento_intro_paragraphs(n_curr_str, ctr_num, data_extenso):
+        for p_runs in get_socicam_monitoramento_intro_paragraphs(n_curr_str, ctr_num, data_extenso, local_val=local_val):
             add_p(p_runs[0][0])
 
         # 2. OBJETIVO
         adicionar_titulo_secao(doc, "2. OBJETIVO")
         doc.add_paragraph()
-        for p_runs in get_socicam_monitoramento_objective_paragraphs(n_curr_str, ctr_num):
+        for p_runs in get_socicam_monitoramento_objective_paragraphs(n_curr_str, ctr_num, local_val=local_val):
             add_p(p_runs[0][0])
 
         # 3. RESULTADO DAS VISTORIAS
