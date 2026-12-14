@@ -111,7 +111,7 @@
 @keyframes revealDown {
   from {
     opacity: 0;
-    transform: translateY(-14px);
+    transform: translateY(-6px);
   }
   to {
     opacity: 1;
@@ -120,7 +120,7 @@
 }
 
 .animate-reveal {
-  animation: revealDown 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: revealDown 0.22s ease-out forwards;
 }
 
 /* ==========================================================================
@@ -131,8 +131,8 @@
 .perf-mode [class*="backdrop-blur"] {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
-  transition-duration: 0.001ms !important;
-  animation-duration: 0.001ms !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
 }
 
 .perf-mode {
@@ -363,8 +363,8 @@
 
 @keyframes carouselSlideDown {
   0% {
-    opacity: 0.35;
-    transform: translateY(-35px) scale(0.94);
+    opacity: 0.5;
+    transform: translateY(-18px) scale(0.97);
   }
   100% {
     opacity: 1;
@@ -374,8 +374,8 @@
 
 @keyframes carouselSlideUp {
   0% {
-    opacity: 0.35;
-    transform: translateY(35px) scale(0.94);
+    opacity: 0.5;
+    transform: translateY(18px) scale(0.97);
   }
   100% {
     opacity: 1;
@@ -384,17 +384,17 @@
 }
 
 .anim-v-slide-next {
-  animation: carouselSlideDown 400ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: carouselSlideDown 240ms ease-out forwards;
 }
 
 .anim-v-slide-prev {
-  animation: carouselSlideUp 400ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: carouselSlideUp 240ms ease-out forwards;
 }
 
 @keyframes carouselSlideRight {
   0% {
-    opacity: 0.35;
-    transform: translateX(45px) scale(0.94);
+    opacity: 0.5;
+    transform: translateX(22px) scale(0.97);
   }
   100% {
     opacity: 1;
@@ -404,8 +404,8 @@
 
 @keyframes carouselSlideLeft {
   0% {
-    opacity: 0.35;
-    transform: translateX(-45px) scale(0.94);
+    opacity: 0.5;
+    transform: translateX(-22px) scale(0.97);
   }
   100% {
     opacity: 1;
@@ -414,9 +414,9 @@
 }
 
 .anim-slide-next {
-  animation: carouselSlideRight 400ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: carouselSlideRight 240ms ease-out forwards;
 }
 
 .anim-slide-prev {
-  animation: carouselSlideLeft 400ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: carouselSlideLeft 240ms ease-out forwards;
 }

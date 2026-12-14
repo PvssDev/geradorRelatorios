@@ -123,7 +123,7 @@ export const PrazosPanel: React.FC<PrazosPanelProps> = ({
     <>
       <section
         aria-label="Prazos"
-        className={`space-y-4 rounded-3xl p-4 sm:p-5 shadow-[0_10px_28px_-10px_rgba(7,29,54,0.12)] ${GENERATOR_CARD_CLS}`}
+        className={`space-y-4 rounded-3xl p-4 sm:p-5 ${GENERATOR_CARD_CLS}`}
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">

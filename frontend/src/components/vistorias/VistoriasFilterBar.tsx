@@ -206,9 +206,6 @@ export const VistoriasFilterBar: React.FC<VistoriasFilterBarProps> = ({
                 </p>
               </div>
             </div>
-            <span className="rounded-full bg-secondary px-2.5 py-1 text-xs font-extrabold text-navy">
-              {locaisCount}
-            </span>
           </div>
 
           <div
@@ -228,9 +225,6 @@ export const VistoriasFilterBar: React.FC<VistoriasFilterBarProps> = ({
                 </p>
               </div>
             </div>
-            <span className="rounded-full bg-secondary px-2.5 py-1 text-xs font-extrabold text-navy">
-              {nuvemCount}
-            </span>
           </div>
         </div>
       )}

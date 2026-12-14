@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertTriangle,
   Camera,
@@ -113,6 +113,8 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
   const isDownloadingZip = isBusy && busyAction === "zip";
   const [salvandoNome, setSalvandoNome] = useState(false);
   const [expanded, setExpanded] = useState(!compactDefault);
+  const [isHovered, setIsHovered] = useState(false);
+  const abertoHover = fechadaMode || isHovered || isBusy || editandoNome;
 
   const iniciarRenomeio = async () => {
     if (!isOwner || isBusy || editandoNome) return;
@@ -184,10 +186,17 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
         compactDefault && !isPerf ? { opacity: 0, scale: 0.97, y: 4 } : false
       }
       animate={{ opacity: 1, scale: 1, y: 0 }}
-      whileHover={isPerf ? undefined : { y: -2 }}
-      transition={
-        isPerf ? { duration: 0 } : { duration: 0.2, ease: [0.22, 1, 0.36, 1] }
-      }
+      whileHover={{ y: -2 }}
+      transition={{
+        duration: isPerf ? 0.12 : 0.18,
+        ease: [0.22, 1, 0.36, 1],
+      }}
+      onMouseEnter={() => {
+        if (!fechadaMode) setIsHovered(true);
+      }}
+      onMouseLeave={() => {
+        if (!fechadaMode) setIsHovered(false);
+      }}
       onClick={
         compactDefault
           ? (e) => {
@@ -211,13 +220,43 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
     >
       {/* Barra lateral temática da concessão/modalidade */}
       <div
-        className={fechadaMode ? "border-l-4 p-3.5" : "border-l-4 p-5 min-h-[232px] flex flex-col justify-between"}
+        className={fechadaMode ? "border-l-4 p-3.5" : "border-l-4 p-4 sm:p-5"}
         style={{ borderLeftColor: theme.primary }}
       >
         <div className="flex flex-wrap items-start justify-between gap-3">
           {/* Esquerda: Identidade e Metadados */}
-          <div className={`min-w-0 flex-1 ${fechadaMode ? "space-y-1.5" : "space-y-2.5"}`}>
+          <div className={`min-w-0 flex-1 ${fechadaMode ? "space-y-1.5" : "space-y-2"}`}>
             <div className="flex flex-wrap items-center gap-2">
+              <AnimatePresence initial={false}>
+                {!fechadaMode && !abertoHover && (
+                  <motion.div
+                    key="compact-avatar"
+                    initial={{ opacity: 0, scale: 0.85, width: 0, marginRight: -8 }}
+                    animate={{ opacity: 1, scale: 1, width: 22, marginRight: 0 }}
+                    exit={{
+                      opacity: 0,
+                      scale: 0.85,
+                      width: 0,
+                      marginRight: -8,
+                      transition: {
+                        opacity: { duration: 0.1 },
+                        scale: { duration: 0.1 },
+                        width: { duration: 0.16, delay: 0.04, ease: [0.22, 1, 0.36, 1] },
+                        marginRight: { duration: 0.16, delay: 0.04, ease: [0.22, 1, 0.36, 1] },
+                      },
+                    }}
+                    transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                    className="inline-flex shrink-0 items-center"
+                    title={`${item.autorNome} (@${item.autorUsuario})`}
+                  >
+                    <UserAvatar
+                      nomeCompleto={item.autorNome}
+                      usuario={item.autorUsuario}
+                      size={20}
+                    />
+                  </motion.div>
+                )}
+              </AnimatePresence>
               {fechadaMode && editandoNome ? (
                 <div className="flex items-center gap-1.5">
                   <input
@@ -436,27 +475,56 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
                   </p>
                 </div>
 
-                {/* Autor + Data padronizados em linhas fixas */}
-                <div className="flex flex-col items-start gap-1.5 pt-1 text-xs">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <UserAvatar
-                      nomeCompleto={item.autorNome}
-                      usuario={item.autorUsuario}
-                      size={26}
-                    />
-                    <span className="font-semibold text-foreground">
-                      {item.autorNome}
-                    </span>
-                    <span className="font-mono text-[11px] text-muted-foreground">
-                      @{item.autorUsuario}
-                    </span>
-                  </div>
+                <AnimatePresence initial={false}>
+                  {abertoHover && (
+                    <motion.div
+                      key="author-date-expand"
+                      initial={{ opacity: 0, y: -4, height: 0 }}
+                      animate={{
+                        opacity: 1,
+                        y: 0,
+                        height: "auto",
+                        transition: {
+                          height: { duration: 0.18, ease: [0.22, 1, 0.36, 1] },
+                          opacity: { duration: 0.18, delay: 0.03 },
+                          y: { duration: 0.18 },
+                        },
+                      }}
+                      exit={{
+                        opacity: 0,
+                        y: -4,
+                        height: 0,
+                        transition: {
+                          opacity: { duration: 0.1 },
+                          y: { duration: 0.1 },
+                          height: { duration: 0.16, delay: 0.04, ease: [0.22, 1, 0.36, 1] },
+                        },
+                      }}
+                      className="overflow-hidden"
+                    >
+                      <div className="flex flex-col items-start gap-1.5 pt-1 text-xs">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <UserAvatar
+                            nomeCompleto={item.autorNome}
+                            usuario={item.autorUsuario}
+                            size={26}
+                          />
+                          <span className="font-semibold text-foreground">
+                            {item.autorNome}
+                          </span>
+                          <span className="font-mono text-[11px] text-muted-foreground">
+                            @{item.autorUsuario}
+                          </span>
+                        </div>
 
-                  <span className="font-mono text-[11px] text-muted-foreground">
-                    {item.dataVistoria ? `${item.dataVistoria} · ` : ""}
-                    Atualizada {formatarDataHoraPt(item.atualizadoEm)}
-                  </span>
-                </div>
+                        <span className="font-mono text-[11px] text-muted-foreground">
+                          {item.dataVistoria ? `${item.dataVistoria} · ` : ""}
+                          Atualizada {formatarDataHoraPt(item.atualizadoEm)}
+                        </span>
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </>
             )}
           </div>
@@ -561,11 +629,38 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
 
         {extraAlertSlot}
 
-        {/* Barra de Ações */}
-        <div
-          className={`flex flex-wrap items-center justify-between gap-2 border-t border-border/70 ${fechadaMode ? "mt-2.5 pt-2" : "mt-3 pt-2.5"
-            }`}
-        >
+        {/* Barra de Ações (no modo aberto, expande suavemente ao passar o mouse) */}
+        <AnimatePresence initial={false}>
+          {abertoHover && (
+            <motion.div
+              key="actions-expand"
+              initial={{ opacity: 0, y: -4, height: 0 }}
+              animate={{
+                opacity: 1,
+                y: 0,
+                height: "auto",
+                transition: {
+                  height: { duration: 0.18, ease: [0.22, 1, 0.36, 1] },
+                  opacity: { duration: 0.18, delay: 0.03 },
+                  y: { duration: 0.18 },
+                },
+              }}
+              exit={{
+                opacity: 0,
+                y: -4,
+                height: 0,
+                transition: {
+                  opacity: { duration: 0.1 },
+                  y: { duration: 0.1 },
+                  height: { duration: 0.16, delay: 0.04, ease: [0.22, 1, 0.36, 1] },
+                },
+              }}
+              className="overflow-hidden"
+            >
+              <div
+                className={`flex flex-wrap items-center justify-between gap-2 border-t border-border/70 ${fechadaMode ? "mt-2.5 pt-2" : "mt-3 pt-2.5"
+                  }`}
+              >
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
@@ -679,7 +774,10 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
               )}
             </div>
           )}
-        </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     </motion.article>
   );

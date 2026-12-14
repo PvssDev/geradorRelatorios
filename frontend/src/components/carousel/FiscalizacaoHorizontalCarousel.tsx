@@ -89,7 +89,7 @@ export const FiscalizacaoHorizontalCarousel: React.FC<
           <span className="flex items-center gap-2 text-white">
             <span
               className="h-2 w-2 rounded-full animate-pulse"
-              style={{ backgroundColor: themePrimary }}
+              style={{ backgroundColor: isPerf ? "#60a5fa" : themePrimary }}
             />
             Foto Selecionada
           </span>
@@ -136,7 +136,7 @@ export const FiscalizacaoHorizontalCarousel: React.FC<
 
           <span
             className="rounded-lg bg-white/10 px-2.5 py-1 font-mono text-[11px] font-bold"
-            style={{ color: themePrimary }}
+            style={{ color: isPerf ? "#93c5fd" : themePrimary }}
           >
             {totalFotos ? `${fotoIdx + 1} / ${totalFotos}` : "0 fotos"}
           </span>
@@ -204,7 +204,7 @@ export const FiscalizacaoHorizontalCarousel: React.FC<
                   }`}
                   style={{
                     aspectRatio: "4 / 3",
-                    borderColor: themePrimary,
+                    borderColor: isPerf ? "#60a5fa" : themePrimary,
                     boxShadow: isPerf ? undefined : "0 20px 50px rgba(0,0,0,0.6)",
                   }}
                 >

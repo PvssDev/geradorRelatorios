@@ -169,25 +169,25 @@ export const PainelView: React.FC<PainelViewProps> = ({
       key: "fechadas",
       valor: metricas.fechadasCount,
       titulo: "Vistorias Fechadas",
-      colorCls: "text-indigo-600",
+      colorCls: isPerf ? "text-[#244c80]" : "text-indigo-600",
     },
     {
       key: "nc-novas",
       valor: metricas.achados.ncSurgiram,
       titulo: "NCs Novas",
-      colorCls: "text-amber-500",
+      colorCls: isPerf ? "text-[#c4851d]" : "text-amber-500",
     },
     {
       key: "nc-sanadas",
       valor: metricas.achados.ncSanadas,
       titulo: "NCs Sanadas",
-      colorCls: "text-emerald-600",
+      colorCls: isPerf ? "text-[#2d8a66]" : "text-emerald-600",
     },
     {
       key: "nc-pendentes",
       valor: metricas.achados.ncNaoSanadas,
       titulo: "NCs Pendentes",
-      colorCls: "text-rose-500",
+      colorCls: isPerf ? "text-[#bf4954]" : "text-rose-500",
     },
   ];
 
@@ -247,10 +247,10 @@ export const PainelView: React.FC<PainelViewProps> = ({
               <AnimatePresence>
                 {openFilter === "concessao" && (
                   <motion.div
-                    initial={isPerf ? false : { opacity: 0, y: 6, scale: 0.97 }}
+                    initial={{ opacity: 0, y: 4, scale: 0.98 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={isPerf ? undefined : { opacity: 0, y: 4, scale: 0.97 }}
-                    transition={{ duration: 0.15 }}
+                    exit={{ opacity: 0, y: 3, scale: 0.98 }}
+                    transition={{ duration: isPerf ? 0.1 : 0.15 }}
                     className="absolute right-0 z-30 mt-1.5 w-44 rounded-2xl border border-border bg-white p-1.5 shadow-lg"
                   >
                     {CONCESSOES_FILTRO.map((c) => {
@@ -304,10 +304,10 @@ export const PainelView: React.FC<PainelViewProps> = ({
               <AnimatePresence>
                 {openFilter === "modalidade" && (
                   <motion.div
-                    initial={isPerf ? false : { opacity: 0, y: 6, scale: 0.97 }}
+                    initial={{ opacity: 0, y: 4, scale: 0.98 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={isPerf ? undefined : { opacity: 0, y: 4, scale: 0.97 }}
-                    transition={{ duration: 0.15 }}
+                    exit={{ opacity: 0, y: 3, scale: 0.98 }}
+                    transition={{ duration: isPerf ? 0.1 : 0.15 }}
                     className="absolute right-0 z-30 mt-1.5 w-48 rounded-2xl border border-border bg-white p-1.5 shadow-lg"
                   >
                     {MODALIDADES_FILTRO.map((m) => {
@@ -359,10 +359,10 @@ export const PainelView: React.FC<PainelViewProps> = ({
               <AnimatePresence>
                 {openFilter === "periodo" && (
                   <motion.div
-                    initial={isPerf ? false : { opacity: 0, y: 6, scale: 0.97 }}
+                    initial={{ opacity: 0, y: 4, scale: 0.98 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={isPerf ? undefined : { opacity: 0, y: 4, scale: 0.97 }}
-                    transition={{ duration: 0.15 }}
+                    exit={{ opacity: 0, y: 3, scale: 0.98 }}
+                    transition={{ duration: isPerf ? 0.1 : 0.15 }}
                     className="absolute right-0 z-30 mt-1.5 w-48 rounded-2xl border border-border bg-white p-1.5 shadow-lg"
                   >
                     {PERIODOS_FILTRO.map((p) => {
@@ -430,17 +430,11 @@ export const PainelView: React.FC<PainelViewProps> = ({
       <div className="mx-auto max-w-7xl space-y-6 px-6 py-8">
         {/* Linha 1: 4 Cards limpos e simétricos */}
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-          {kpiCards.map((card, idx) => (
+          {kpiCards.map((card) => (
             <motion.div
               key={card.key}
-              initial={isPerf ? false : { opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              whileHover={isPerf ? undefined : { y: -2 }}
-              transition={
-                isPerf
-                  ? { duration: 0 }
-                  : { duration: 0.24, delay: idx * 0.04 }
-              }
+              whileHover={{ y: -2 }}
+              transition={{ duration: 0.14 }}
               className={`flex flex-col items-center justify-center rounded-3xl px-4 py-6 text-center ${GENERATOR_CARD_CLS}`}
             >
               <span className="text-xs font-semibold text-slate-400">
@@ -455,24 +449,11 @@ export const PainelView: React.FC<PainelViewProps> = ({
 
         {/* Linha 2: Gráfico de Área Suave (esquerda) + Prazos com Data Final (direita) */}
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.6fr_1fr] lg:items-stretch">
-          <motion.div
-            initial={isPerf ? false : { opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={isPerf ? { duration: 0 } : { duration: 0.28, delay: 0.06 }}
-          >
-            <TimelineAreaCard timeline={metricas.timeline} />
-          </motion.div>
-
-          <motion.div
-            initial={isPerf ? false : { opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={isPerf ? { duration: 0 } : { duration: 0.28, delay: 0.1 }}
-          >
-            <PrazosDeadlinesCard
-              proximosPrazos={metricas.proximosPrazos}
-              prazosResumo={metricas.prazos}
-            />
-          </motion.div>
+          <TimelineAreaCard timeline={metricas.timeline} />
+          <PrazosDeadlinesCard
+            proximosPrazos={metricas.proximosPrazos}
+            prazosResumo={metricas.prazos}
+          />
         </div>
 
         {/* Linha 3: Anéis + Concessões (+ Desempenho por Usuário apenas para Coordenador/ADM) */}
@@ -481,50 +462,20 @@ export const PainelView: React.FC<PainelViewProps> = ({
             podeVerUsuarios ? "lg:grid-cols-3" : "lg:grid-cols-2"
           }`}
         >
-          <motion.div
-            initial={isPerf ? false : { opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={isPerf ? { duration: 0 } : { duration: 0.28, delay: 0.12 }}
-          >
-            <AneisResumoCard achados={metricas.achados} prazos={metricas.prazos} />
-          </motion.div>
-
-          <motion.div
-            initial={isPerf ? false : { opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={isPerf ? { duration: 0 } : { duration: 0.28, delay: 0.16 }}
-          >
-            <ConcessoesResumoCard porConcessao={metricas.porConcessao} />
-          </motion.div>
-
+          <AneisResumoCard achados={metricas.achados} prazos={metricas.prazos} />
+          <ConcessoesResumoCard porConcessao={metricas.porConcessao} />
           {podeVerUsuarios && (
-            <motion.div
-              initial={isPerf ? false : { opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={isPerf ? { duration: 0 } : { duration: 0.28, delay: 0.2 }}
-            >
-              <DesempenhoUsuariosCard porAutor={metricas.porAutor} />
-            </motion.div>
+            <DesempenhoUsuariosCard porAutor={metricas.porAutor} />
           )}
         </div>
 
         {/* Comentários no Final */}
-        <motion.div
-          initial={isPerf ? false : { opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={
-            isPerf
-              ? { duration: 0 }
-              : { duration: 0.28, delay: 0.1, ease: [0.22, 1, 0.36, 1] }
-          }
-        >
-          <PainelComentarios
-            filtrosAtuais={filtros}
-            currentUsuario={perfil?.usuario || "usuario"}
-            currentNome={perfil?.nome_completo || perfil?.usuario || "Usuário"}
-            isAdm={perfil?.role === "adm"}
-          />
-        </motion.div>
+        <PainelComentarios
+          filtrosAtuais={filtros}
+          currentUsuario={perfil?.usuario || "usuario"}
+          currentNome={perfil?.nome_completo || perfil?.usuario || "Usuário"}
+          isAdm={perfil?.role === "adm"}
+        />
       </div>
     </div>
   );

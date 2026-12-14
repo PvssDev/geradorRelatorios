@@ -180,7 +180,7 @@ const AppContent: React.FC = () => {
 
   return (
     <div
-      className={`relative min-h-screen ${performanceMode ? "perf-mode" : "transition-colors duration-700 ease-in-out"}`}
+      className={`relative min-h-screen ${performanceMode ? "perf-mode" : "transition-colors duration-300 ease-in-out"}`}
       style={{
         backgroundColor: activeBgTheme.pastelBg,
       }}
@@ -188,15 +188,15 @@ const AppContent: React.FC = () => {
       {/* Fundo Pastel Temático + Faixas Diagonais (estilo Login, da metade esquerda até ~80% da base direita) */}
       <div
         aria-hidden="true"
-        className={`pointer-events-none fixed inset-0 z-0 overflow-hidden ${performanceMode ? "" : "transition-colors duration-700 ease-in-out"}`}
+        className={`pointer-events-none fixed inset-0 z-0 overflow-hidden ${performanceMode ? "" : "transition-colors duration-300 ease-in-out"}`}
         style={{
           backgroundColor: activeBgTheme.pastelBg,
         }}
       >
         {[
-          { points: "0,495 800,1000 0,1300", color: activeBgTheme.stripeColors[0], z: 1, shadow: "drop-shadow(0px -5px 12px rgba(4, 14, 28, 0.16))" },
-          { points: "0,585 800,1000 0,1300", color: activeBgTheme.stripeColors[1], z: 2, shadow: "drop-shadow(0px -5px 12px rgba(4, 14, 28, 0.18))" },
-          { points: "0,675 800,1000 0,1300", color: activeBgTheme.stripeColors[2], z: 3, shadow: "drop-shadow(0px -5px 12px rgba(4, 14, 28, 0.2))" },
+          { points: "0,495 800,1000 0,1300", color: activeBgTheme.stripeColors[0], z: 1, shadow: "drop-shadow(0px -2px 6px rgba(4, 14, 28, 0.07))" },
+          { points: "0,585 800,1000 0,1300", color: activeBgTheme.stripeColors[1], z: 2, shadow: "drop-shadow(0px -2px 6px rgba(4, 14, 28, 0.08))" },
+          { points: "0,675 800,1000 0,1300", color: activeBgTheme.stripeColors[2], z: 3, shadow: "drop-shadow(0px -2px 6px rgba(4, 14, 28, 0.09))" },
         ].map((stripe, idx) => (
           <svg
             key={idx}
@@ -287,14 +287,13 @@ const AppContent: React.FC = () => {
         <AnimatePresence mode="wait">
           <motion.div
             key={activeTab}
-            initial={performanceMode ? false : { opacity: 0, y: 10 }}
+            initial={{ opacity: 0, y: 4 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={performanceMode ? undefined : { opacity: 0, y: -8 }}
-            transition={
-              performanceMode
-                ? { duration: 0 }
-                : { duration: 0.22, ease: [0.22, 1, 0.36, 1] }
-            }
+            exit={{ opacity: 0, y: -3 }}
+            transition={{
+              duration: 0.15,
+              ease: [0.22, 1, 0.36, 1],
+            }}
           >
         {activeTab === "vistorias" ? (
           <VistoriasView

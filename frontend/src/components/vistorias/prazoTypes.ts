@@ -1,4 +1,5 @@
 import { CategoriaRelatorio, TipoRelatorio } from "../../types/report.types";
+import { isPerformanceModeActive } from "../../utils/concessionTheme";
 import { VistoriaUnificadaItem } from "./vistoriaTypes";
 
 export interface PrazoItem {
@@ -61,16 +62,20 @@ export function calcularUrgenciaPrazo(
   hoje: Date = new Date()
 ): PrazoUrgenciaInfo {
   const dias = calcularDiasRestantesPrazo(dataFinalIso, hoje);
+  const perf = isPerformanceModeActive();
 
   if (dias < 0) {
     return {
       diasRestantes: dias,
       nivel: "critico",
       label: `Atrasado ${Math.abs(dias)}d`,
-      cardCls:
-        "border-red-500/80 bg-red-500 text-white hover:bg-red-600 shadow-sm shadow-red-500/20",
-      badgeCls: "bg-red-100 text-red-700 border border-red-200",
-      dotCls: "bg-red-500",
+      cardCls: perf
+        ? "border-[#b33e47] bg-[#c84b54] text-white hover:bg-[#b33e47]"
+        : "border-[#c2414c] bg-[#d64e59] text-white hover:bg-[#c2414c]",
+      badgeCls: perf
+        ? "bg-[#f8e4e6] text-[#9e333c] border border-[#e3b8bc]"
+        : "bg-red-100 text-red-700 border border-red-200",
+      dotCls: perf ? "bg-[#c84b54]" : "bg-[#d64e59]",
     };
   }
   if (dias === 0) {
@@ -78,10 +83,13 @@ export function calcularUrgenciaPrazo(
       diasRestantes: 0,
       nivel: "critico",
       label: "Vence hoje",
-      cardCls:
-        "border-red-500/80 bg-red-500 text-white hover:bg-red-600 shadow-sm shadow-red-500/20",
-      badgeCls: "bg-red-100 text-red-700 border border-red-200",
-      dotCls: "bg-red-500",
+      cardCls: perf
+        ? "border-[#b33e47] bg-[#c84b54] text-white hover:bg-[#b33e47]"
+        : "border-[#c2414c] bg-[#d64e59] text-white hover:bg-[#c2414c]",
+      badgeCls: perf
+        ? "bg-[#f8e4e6] text-[#9e333c] border border-[#e3b8bc]"
+        : "bg-red-100 text-red-700 border border-red-200",
+      dotCls: perf ? "bg-[#c84b54]" : "bg-[#d64e59]",
     };
   }
   if (dias <= 3) {
@@ -89,10 +97,13 @@ export function calcularUrgenciaPrazo(
       diasRestantes: dias,
       nivel: "critico",
       label: dias === 1 ? "Vence amanhã" : `${dias}d restantes`,
-      cardCls:
-        "border-red-500/80 bg-red-500 text-white hover:bg-red-600 shadow-sm shadow-red-500/20",
-      badgeCls: "bg-red-100 text-red-700 border border-red-200",
-      dotCls: "bg-red-500",
+      cardCls: perf
+        ? "border-[#b33e47] bg-[#c84b54] text-white hover:bg-[#b33e47]"
+        : "border-[#c2414c] bg-[#d64e59] text-white hover:bg-[#c2414c]",
+      badgeCls: perf
+        ? "bg-[#f8e4e6] text-[#9e333c] border border-[#e3b8bc]"
+        : "bg-red-100 text-red-700 border border-red-200",
+      dotCls: perf ? "bg-[#c84b54]" : "bg-[#d64e59]",
     };
   }
   if (dias <= 7) {
@@ -100,10 +111,13 @@ export function calcularUrgenciaPrazo(
       diasRestantes: dias,
       nivel: "laranja",
       label: `${dias}d restantes`,
-      cardCls:
-        "border-orange-500/80 bg-orange-500 text-white hover:bg-orange-600 shadow-sm shadow-orange-500/20",
-      badgeCls: "bg-orange-100 text-orange-700 border border-orange-200",
-      dotCls: "bg-orange-500",
+      cardCls: perf
+        ? "border-[#bd672f] bg-[#d4783b] text-white hover:bg-[#bd672f]"
+        : "border-[#c76a2e] bg-[#de7b3a] text-white hover:bg-[#c76a2e]",
+      badgeCls: perf
+        ? "bg-[#f8ebe1] text-[#a35622] border border-[#e5c4ab]"
+        : "bg-orange-100 text-orange-700 border border-orange-200",
+      dotCls: perf ? "bg-[#d4783b]" : "bg-[#de7b3a]",
     };
   }
   if (dias <= 14) {
@@ -111,10 +125,13 @@ export function calcularUrgenciaPrazo(
       diasRestantes: dias,
       nivel: "amarelo",
       label: `${dias}d restantes`,
-      cardCls:
-        "border-amber-400 bg-amber-400 text-amber-950 hover:bg-amber-500 shadow-sm shadow-amber-400/20",
-      badgeCls: "bg-amber-100 text-amber-800 border border-amber-200",
-      dotCls: "bg-amber-400",
+      cardCls: perf
+        ? "border-[#cba02f] bg-[#dfb13b] text-[#1e293b] hover:bg-[#cba02f]"
+        : "border-[#cf9f2e] bg-[#e6b540] text-amber-950 hover:bg-[#d6a533]",
+      badgeCls: perf
+        ? "bg-[#f8f1dc] text-[#8c6914] border border-[#e4d3a3]"
+        : "bg-amber-100 text-amber-800 border border-amber-200",
+      dotCls: perf ? "bg-[#cba02f]" : "bg-[#e6b540]",
     };
   }
 
@@ -122,10 +139,13 @@ export function calcularUrgenciaPrazo(
     diasRestantes: dias,
     nivel: "verde",
     label: `${dias}d restantes`,
-    cardCls:
-      "border-emerald-500/80 bg-emerald-500 text-white hover:bg-emerald-600 shadow-sm shadow-emerald-500/20",
-    badgeCls: "bg-emerald-100 text-emerald-700 border border-emerald-200",
-    dotCls: "bg-emerald-500",
+    cardCls: perf
+      ? "border-[#2f8060] bg-[#399672] text-white hover:bg-[#2f8060]"
+      : "border-[#28855f] bg-[#319c71] text-white hover:bg-[#28855f]",
+    badgeCls: perf
+      ? "bg-[#e2f2eb] text-[#246b50] border border-[#b6dbc9]"
+      : "bg-emerald-100 text-emerald-700 border border-emerald-200",
+    dotCls: perf ? "bg-[#399672]" : "bg-[#319c71]",
   };
 }
 

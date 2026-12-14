@@ -63,6 +63,9 @@ export const TimelineAreaCard: React.FC<{
   const fiscVals = timeline.map((p) => p.fiscalizacao);
   const monVals = timeline.map((p) => p.monitoramento);
   const activePoint = hoverIdx !== null ? timeline[hoverIdx] : null;
+  const fiscColor = isPerf ? "#bf4954" : "#f43f5e";
+  const fiscColorEnd = isPerf ? "#d4783b" : "#fb923c";
+  const monColor = isPerf ? "#244c80" : "#6366f1";
 
   return (
     <div className={`flex h-full flex-col justify-between rounded-3xl p-5 sm:p-6 ${GENERATOR_CARD_CLS}`}>
@@ -80,11 +83,17 @@ export const TimelineAreaCard: React.FC<{
           ) : (
             <>
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-rose-500" />
+                <span
+                  className="h-2 w-2 rounded-full"
+                  style={{ backgroundColor: fiscColor }}
+                />
                 Fiscalização
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-indigo-500" />
+                <span
+                  className="h-2 w-2 rounded-full"
+                  style={{ backgroundColor: monColor }}
+                />
                 Monitoramento
               </span>
             </>
@@ -96,12 +105,12 @@ export const TimelineAreaCard: React.FC<{
         <svg viewBox={`0 0 ${width} ${height + 24}`} className="h-48 w-full">
           <defs>
             <linearGradient id="painelGradFisc" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#f43f5e" stopOpacity="0.45" />
-              <stop offset="100%" stopColor="#fb923c" stopOpacity="0.12" />
+              <stop offset="0%" stopColor={fiscColor} stopOpacity={isPerf ? "0.28" : "0.45"} />
+              <stop offset="100%" stopColor={fiscColorEnd} stopOpacity={isPerf ? "0.05" : "0.12"} />
             </linearGradient>
             <linearGradient id="painelGradMon" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#6366f1" stopOpacity="0.28" />
-              <stop offset="100%" stopColor="#6366f1" stopOpacity="0.03" />
+              <stop offset="0%" stopColor={monColor} stopOpacity={isPerf ? "0.22" : "0.28"} />
+              <stop offset="100%" stopColor={monColor} stopOpacity="0.03" />
             </linearGradient>
           </defs>
 
@@ -125,7 +134,7 @@ export const TimelineAreaCard: React.FC<{
           <motion.path
             d={buildSmoothPath(fiscVals)}
             fill="none"
-            stroke="#f43f5e"
+            stroke={fiscColor}
             strokeWidth="2.5"
             strokeLinecap="round"
             initial={isPerf ? false : { pathLength: 0 }}
@@ -135,7 +144,7 @@ export const TimelineAreaCard: React.FC<{
           <motion.path
             d={buildSmoothPath(monVals)}
             fill="none"
-            stroke="#6366f1"
+            stroke={monColor}
             strokeWidth="2.5"
             strokeLinecap="round"
             initial={isPerf ? false : { pathLength: 0 }}
@@ -168,7 +177,7 @@ export const TimelineAreaCard: React.FC<{
                       cy={cf.y}
                       r={4.5}
                       fill="#fff"
-                      stroke="#f43f5e"
+                      stroke={fiscColor}
                       strokeWidth="2.5"
                     />
                     <circle
@@ -176,7 +185,7 @@ export const TimelineAreaCard: React.FC<{
                       cy={cm.y}
                       r={4.5}
                       fill="#fff"
-                      stroke="#6366f1"
+                      stroke={monColor}
                       strokeWidth="2.5"
                     />
                   </>
@@ -206,6 +215,12 @@ export const PrazosDeadlinesCard: React.FC<{
 
   const barColor = (dataFinal: string) => {
     const dias = calcularDiasRestantesPrazo(dataFinal);
+    if (isPerf) {
+      if (dias < 0 || dias <= 3) return "bg-[#c84b54]";
+      if (dias <= 7) return "bg-[#d4783b]";
+      if (dias <= 14) return "bg-[#dfb13b]";
+      return "bg-[#399672]";
+    }
     if (dias < 0 || dias <= 3) return "bg-rose-500";
     if (dias <= 7) return "bg-orange-400";
     if (dias <= 14) return "bg-amber-400";
@@ -277,20 +292,26 @@ export const AneisResumoCard: React.FC<{
     {
       label: "NCs Sanadas",
       pct: achados.taxaSaneamentoNc,
-      color: "#10b981",
-      tagCls: "bg-emerald-50 text-emerald-700",
+      color: isPerf ? "#399672" : "#10b981",
+      tagCls: isPerf
+        ? "bg-[#e2f2eb] text-[#246b50]"
+        : "bg-emerald-50 text-emerald-700",
     },
     {
       label: "No Prazo",
       pct: prazos.taxaCumprimentoNoPrazo,
-      color: "#6366f1",
-      tagCls: "bg-indigo-50 text-indigo-700",
+      color: isPerf ? "#244c80" : "#6366f1",
+      tagCls: isPerf
+        ? "bg-[#e3ebf5] text-[#1d3e69]"
+        : "bg-indigo-50 text-indigo-700",
     },
     {
       label: "PAs Sanadas",
       pct: taxaPa,
-      color: "#f59e0b",
-      tagCls: "bg-amber-50 text-amber-700",
+      color: isPerf ? "#d49a2a" : "#f59e0b",
+      tagCls: isPerf
+        ? "bg-[#f8f1dc] text-[#8c6914]"
+        : "bg-amber-50 text-amber-700",
     },
   ];
 
@@ -356,11 +377,18 @@ const CONCESSAO_CORES: Record<string, string> = {
   SOCICAM: "#7c3aed",
 };
 
+const CONCESSAO_CORES_PERF: Record<string, string> = {
+  CRA: "#2b5d9e",
+  CRC: "#2d8a7e",
+  SOCICAM: "#6a4fa3",
+};
+
 export const ConcessoesResumoCard: React.FC<{
   porConcessao: PainelConcessaoResumo[];
 }> = ({ porConcessao }) => {
   const isPerf = isPerformanceModeActive();
   const maxFechadas = Math.max(1, ...porConcessao.map((c) => c.fechadas));
+  const paleta = isPerf ? CONCESSAO_CORES_PERF : CONCESSAO_CORES;
 
   return (
     <div className={`flex h-full flex-col justify-between rounded-3xl p-5 sm:p-6 ${GENERATOR_CARD_CLS}`}>
@@ -368,7 +396,7 @@ export const ConcessoesResumoCard: React.FC<{
 
       <div className="my-4 space-y-3.5">
         {porConcessao.map((c) => {
-          const cor = CONCESSAO_CORES[c.concessao] || "#071d36";
+          const cor = paleta[c.concessao] || "#071d36";
           const pct = Math.round((c.fechadas / maxFechadas) * 100);
           return (
             <div key={c.concessao} className="space-y-1">
@@ -440,7 +468,7 @@ export const DesempenhoUsuariosCard: React.FC<{
                     initial={isPerf ? false : { width: 0 }}
                     animate={{ width: `${Math.max(total > 0 ? 6 : 0, pct)}%` }}
                     transition={{ duration: 0.4 }}
-                    className="h-full rounded-full bg-indigo-500"
+                    className={`h-full rounded-full ${isPerf ? "bg-[#244c80]" : "bg-indigo-500"}`}
                   />
                 </div>
               </div>

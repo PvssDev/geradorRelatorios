@@ -80,7 +80,7 @@ export const VerticalMonitorCarousel: React.FC<VerticalMonitorCarouselProps> = (
         <span className="flex min-w-0 items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-300">
           <span
             className="h-1.5 w-1.5 shrink-0 rounded-full"
-            style={{ backgroundColor: themePrimary }}
+            style={{ backgroundColor: isPerf ? "#60a5fa" : themePrimary }}
           />
           <span className="truncate">{title}</span>
         </span>
@@ -99,7 +99,7 @@ export const VerticalMonitorCarousel: React.FC<VerticalMonitorCarouselProps> = (
           )}
           <span
             className="shrink-0 whitespace-nowrap rounded-lg bg-white/10 px-2 py-0.5 font-mono text-[11px] font-bold"
-            style={{ color: themePrimary }}
+            style={{ color: isPerf ? "#93c5fd" : themePrimary }}
           >
             {total > 0 ? `${currentIndex + 1} / ${total}` : "0 fotos"}
           </span>
@@ -156,7 +156,7 @@ export const VerticalMonitorCarousel: React.FC<VerticalMonitorCarouselProps> = (
                 }`
           }`}
           style={{
-            borderColor: themePrimary,
+            borderColor: isPerf ? "#60a5fa" : themePrimary,
             boxShadow: isPerf ? undefined : `0 0 20px ${themePrimary}38`,
           }}
         >

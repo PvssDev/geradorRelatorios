@@ -5,7 +5,7 @@ import { ServiceStatus } from "../../types/auth.types";
  * (mesma sombra azul-marinho e elevação suave no hover de Card.tsx).
  */
 export const GENERATOR_CARD_CLS =
-  "border border-[#d2e2f3] bg-white shadow-[0_12px_32px_-8px_rgba(7,29,54,0.18)] transition-all duration-300 ease-out hover:shadow-[0_20px_42px_-10px_rgba(7,29,54,0.26)] hover:border-slate-300 hover:-translate-y-0.5";
+  "border border-[#d2e2f3] bg-white shadow-[0_4px_14px_-4px_rgba(7,29,54,0.08)] transition-all duration-200 ease-out hover:shadow-[0_8px_20px_-6px_rgba(7,29,54,0.12)] hover:border-slate-300";
 
 export interface PendingAdminAction {
   title: string;

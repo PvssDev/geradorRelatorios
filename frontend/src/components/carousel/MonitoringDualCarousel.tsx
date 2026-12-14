@@ -112,7 +112,7 @@ export const MonitoringDualCarousel: React.FC<MonitoringDualCarouselProps> = ({
           <span className="flex items-center gap-2 text-white">
             <span
               className="h-2 w-2 rounded-full animate-pulse"
-              style={{ backgroundColor: themePrimary }}
+              style={{ backgroundColor: isPerf ? "#60a5fa" : themePrimary }}
             />
             Comparação Fotográfica · {oldItem?.display_label || oldItem?.id_nc}
           </span>
@@ -214,7 +214,7 @@ export const MonitoringDualCarousel: React.FC<MonitoringDualCarouselProps> = ({
             <div className="mt-4 flex flex-1 flex-col gap-1.5 rounded-2xl border border-white/10 bg-white/5 p-4 text-xs text-slate-300 shadow-sm">
               <span
                 className="block text-[10px] font-bold uppercase tracking-wider text-slate-400"
-                style={{ color: themePrimary }}
+                style={{ color: isPerf ? "#93c5fd" : themePrimary }}
               >
                 Legenda Antiga
               </span>
@@ -290,7 +290,7 @@ export const MonitoringDualCarousel: React.FC<MonitoringDualCarouselProps> = ({
             <div className="mt-4 flex flex-1 flex-col gap-1.5 rounded-2xl border border-white/10 bg-white/5 p-4 text-xs text-slate-300 shadow-sm">
               <span
                 className="block text-[10px] font-bold uppercase tracking-wider text-slate-400"
-                style={{ color: themePrimary }}
+                style={{ color: isPerf ? "#93c5fd" : themePrimary }}
               >
                 Constatação Antiga
               </span>
