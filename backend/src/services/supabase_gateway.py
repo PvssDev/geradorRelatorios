@@ -569,6 +569,8 @@ class HttpSupabaseGateway:
             {
                 "to": tok,
                 "sound": "default",
+                "priority": "high",
+                "ttl": 86400,
                 "title": titulo,
                 "body": corpo,
                 "data": dados or {},

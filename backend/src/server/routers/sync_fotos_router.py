@@ -4,6 +4,7 @@
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from pydantic import BaseModel, Field
 
 from core.rules.auth_sync_rules import (
     PRESIGN_EXPIRES_SECONDS,
@@ -27,6 +28,11 @@ from services.supabase_gateway import HttpSupabaseGateway, SupabaseGatewayError,
 from services.sync_vistorias_service import garantir_nao_fechada, recuperar_fotos_storage_se_vazio
 
 router = APIRouter(prefix="/api/sync", tags=["sync-fotos-notificacoes"])
+
+
+class NotificarAtualizacaoRequestSchema(BaseModel):
+    versao: str = Field(..., min_length=3, max_length=32)
+    resumo: Optional[str] = Field(default=None, max_length=240)
 
 
 @router.post(
@@ -239,6 +245,40 @@ def registrar_push_token(
             plataforma=payload.plataforma.strip() or "android",
         )
         return {"ok": True}
+    except SupabaseGatewayError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc))
+
+
+@router.post("/notificar-atualizacao")
+def notificar_atualizacao_app(
+    payload: NotificarAtualizacaoRequestSchema,
+    caller: Dict[str, Any] = Depends(get_authenticated_perfil),
+    gateway: HttpSupabaseGateway = Depends(get_supabase_gateway),
+):
+    """Dispara push FCM de alta prioridade para todos os dispositivos avisando de nova versão OTA."""
+    if caller.get("role") != "adm":
+        raise HTTPException(status_code=403, detail="Apenas o ADM pode notificar atualização do aplicativo.")
+    try:
+        tokens = gateway.list_push_tokens_by_roles()
+        corpo = (
+            payload.resumo.strip()
+            if payload.resumo and payload.resumo.strip()
+            else f"Nova versão v{payload.versao.strip()} disponível. Abra o app com internet para atualizar."
+        )
+        gateway.enviar_expo_push(
+            tokens,
+            f"Atualização v{payload.versao.strip()} disponível",
+            corpo,
+            {"tipo": "atualizacao", "versao": payload.versao.strip()},
+        )
+        gateway.insert_audit_log(
+            ator_id=str(caller["id"]),
+            acao="APP_ATUALIZACAO_DISPONIVEL",
+            alvo=payload.versao.strip(),
+            ip="admin-push",
+            detalhes={"versao": payload.versao.strip(), "tokens_notificados": len(tokens)},
+        )
+        return {"ok": True, "tokens_notificados": len(tokens)}
     except SupabaseGatewayError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc))
 
