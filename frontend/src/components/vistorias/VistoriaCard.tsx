@@ -184,6 +184,7 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
         compactDefault && !isPerf ? { opacity: 0, scale: 0.97, y: 4 } : false
       }
       animate={{ opacity: 1, scale: 1, y: 0 }}
+      whileHover={isPerf ? undefined : { y: -2 }}
       transition={
         isPerf ? { duration: 0 } : { duration: 0.2, ease: [0.22, 1, 0.36, 1] }
       }
@@ -205,12 +206,12 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
       className={`group relative w-full overflow-hidden rounded-3xl ${compactDefault ? "cursor-pointer " : ""
         }${GENERATOR_CARD_CLS} ${softShadow
           ? "!shadow-[0_2px_8px_-3px_rgba(7,29,54,0.06)]"
-          : "shadow-[0_10px_28px_-10px_rgba(7,29,54,0.14)]"
+          : ""
         }`}
     >
       {/* Barra lateral temática da concessão/modalidade */}
       <div
-        className={fechadaMode ? "border-l-4 p-3.5" : "border-l-4 p-5"}
+        className={fechadaMode ? "border-l-4 p-3.5" : "border-l-4 p-5 min-h-[232px] flex flex-col justify-between"}
         style={{ borderLeftColor: theme.primary }}
       >
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -425,17 +426,19 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
                       {item.idFiscalizacao}
                     </h3>
                   )}
-                  {item.localOuTrecho && (
-                    <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-                      <MapPin className="h-3.5 w-3.5 shrink-0 text-slate-blue" />
-                      <span className="truncate">{item.localOuTrecho}</span>
-                    </p>
-                  )}
+                  <p className="mt-0.5 flex min-h-[18px] items-center gap-1.5 text-xs text-muted-foreground">
+                    {item.localOuTrecho && (
+                      <>
+                        <MapPin className="h-3.5 w-3.5 shrink-0 text-slate-blue" />
+                        <span className="truncate">{item.localOuTrecho}</span>
+                      </>
+                    )}
+                  </p>
                 </div>
 
-                {/* Autor + Data + Contadores */}
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1 text-xs">
-                  <div className="flex items-center gap-2">
+                {/* Autor + Data padronizados em linhas fixas */}
+                <div className="flex flex-col items-start gap-1.5 pt-1 text-xs">
+                  <div className="flex flex-wrap items-center gap-2">
                     <UserAvatar
                       nomeCompleto={item.autorNome}
                       usuario={item.autorUsuario}
@@ -560,7 +563,7 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
 
         {/* Barra de Ações */}
         <div
-          className={`flex flex-wrap items-center justify-between gap-2 border-t border-border/70 ${fechadaMode ? "mt-2.5 pt-2" : "mt-4 pt-3"
+          className={`flex flex-wrap items-center justify-between gap-2 border-t border-border/70 ${fechadaMode ? "mt-2.5 pt-2" : "mt-3 pt-2.5"
             }`}
         >
           <div className="flex flex-wrap items-center gap-1.5">

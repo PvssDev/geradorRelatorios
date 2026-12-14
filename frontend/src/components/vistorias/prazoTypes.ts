@@ -64,7 +64,7 @@ export function calcularUrgenciaPrazo(
       nivel: "critico",
       label: `Atrasado ${Math.abs(dias)}d`,
       cardCls:
-        "border-border/80 border-l-red-500 bg-red-50/40 hover:border-red-300 hover:bg-red-50/70",
+        "border-red-500/80 bg-red-500 text-white hover:bg-red-600 shadow-sm shadow-red-500/20",
       badgeCls: "bg-red-100 text-red-700 border border-red-200",
       dotCls: "bg-red-500",
     };
@@ -75,7 +75,7 @@ export function calcularUrgenciaPrazo(
       nivel: "critico",
       label: "Vence hoje",
       cardCls:
-        "border-border/80 border-l-red-500 bg-red-50/40 hover:border-red-300 hover:bg-red-50/70",
+        "border-red-500/80 bg-red-500 text-white hover:bg-red-600 shadow-sm shadow-red-500/20",
       badgeCls: "bg-red-100 text-red-700 border border-red-200",
       dotCls: "bg-red-500",
     };
@@ -86,7 +86,7 @@ export function calcularUrgenciaPrazo(
       nivel: "critico",
       label: dias === 1 ? "Vence amanhã" : `${dias}d restantes`,
       cardCls:
-        "border-border/80 border-l-red-500 bg-red-50/30 hover:border-red-300 hover:bg-red-50/60",
+        "border-red-500/80 bg-red-500 text-white hover:bg-red-600 shadow-sm shadow-red-500/20",
       badgeCls: "bg-red-100 text-red-700 border border-red-200",
       dotCls: "bg-red-500",
     };
@@ -97,7 +97,7 @@ export function calcularUrgenciaPrazo(
       nivel: "laranja",
       label: `${dias}d restantes`,
       cardCls:
-        "border-border/80 border-l-orange-500 bg-orange-50/30 hover:border-orange-300 hover:bg-orange-50/60",
+        "border-orange-500/80 bg-orange-500 text-white hover:bg-orange-600 shadow-sm shadow-orange-500/20",
       badgeCls: "bg-orange-100 text-orange-700 border border-orange-200",
       dotCls: "bg-orange-500",
     };
@@ -108,7 +108,7 @@ export function calcularUrgenciaPrazo(
       nivel: "amarelo",
       label: `${dias}d restantes`,
       cardCls:
-        "border-border/80 border-l-amber-400 bg-amber-50/30 hover:border-amber-300 hover:bg-amber-50/60",
+        "border-amber-400 bg-amber-400 text-amber-950 hover:bg-amber-500 shadow-sm shadow-amber-400/20",
       badgeCls: "bg-amber-100 text-amber-800 border border-amber-200",
       dotCls: "bg-amber-400",
     };
@@ -119,7 +119,7 @@ export function calcularUrgenciaPrazo(
     nivel: "verde",
     label: `${dias}d restantes`,
     cardCls:
-      "border-border/80 border-l-emerald-500 bg-emerald-50/25 hover:border-emerald-300 hover:bg-emerald-50/55",
+      "border-emerald-500/80 bg-emerald-500 text-white hover:bg-emerald-600 shadow-sm shadow-emerald-500/20",
     badgeCls: "bg-emerald-100 text-emerald-700 border border-emerald-200",
     dotCls: "bg-emerald-500",
   };

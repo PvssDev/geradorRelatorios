@@ -23,8 +23,6 @@ import {
   calcularUrgenciaPrazo,
   carregarPrazosLocal,
   filtrarVistoriasCompativeisParaPrazo,
-  formatarDataCurtaBr,
-  formatarTituloPrazo,
   salvarPrazosLocal,
 } from "./prazoTypes";
 
@@ -222,26 +220,18 @@ export const PrazosPanel: React.FC<PrazosPanelProps> = ({
                               setVistoriaSelecionadaKey("");
                             }
                           }}
-                          className={`group relative cursor-pointer rounded-xl border border-l-[3px] px-2.5 py-2 transition-all shadow-2xs ${urgencia.cardCls}`}
+                          className={`group relative cursor-pointer rounded-xl border px-3 py-2.5 transition-all ${urgencia.cardCls}`}
                         >
-                          <div className="flex items-start justify-between gap-1.5">
-                            <div className="min-w-0 flex-1 space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="min-w-0 flex-1 space-y-0.5">
                               <div
-                                className="truncate font-mono text-[11px] font-bold text-navy"
-                                title={formatarTituloPrazo(prazo)}
+                                className="truncate text-xs font-bold leading-tight"
+                                title={prazo.nome}
                               >
-                                {formatarTituloPrazo(prazo)}
+                                {prazo.nome}
                               </div>
-                              <div className="flex flex-wrap items-center justify-between gap-1">
-                                <span
-                                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${urgencia.badgeCls}`}
-                                >
-                                  <span className={`h-1.5 w-1.5 rounded-full ${urgencia.dotCls}`} />
-                                  {urgencia.label}
-                                </span>
-                                <span className="text-[10px] font-medium text-slate-500">
-                                  {formatarDataCurtaBr(prazo.dataFinal)}
-                                </span>
+                              <div className="text-[11px] font-medium opacity-90">
+                                {urgencia.label}
                               </div>
                             </div>
 
@@ -250,9 +240,9 @@ export const PrazosPanel: React.FC<PrazosPanelProps> = ({
                               onClick={(e) => handleRemoverPrazo(e, prazo.id)}
                               title="Remover prazo"
                               aria-label={`Remover prazo ${prazo.nome}`}
-                              className="opacity-0 group-hover:opacity-100 grid h-5 w-5 shrink-0 place-items-center rounded-md text-slate-400 transition hover:bg-white hover:text-red-600"
+                              className="opacity-0 group-hover:opacity-100 grid h-6 w-6 shrink-0 place-items-center rounded-lg text-current/80 transition hover:bg-black/15 hover:text-current"
                             >
-                              <Trash2 className="h-3 w-3" />
+                              <Trash2 className="h-3.5 w-3.5" />
                             </button>
                           </div>
                         </motion.div>
@@ -354,8 +344,14 @@ export const PrazosPanel: React.FC<PrazosPanelProps> = ({
         </ThemedModalShell>
       )}
 
-      {/* Modal: Concluir Prazo selecionando Vistoria correspondente */}
-      {prazoParaConcluir && (
+      {/* Modal: Concluir Prazo selecionando Vistoria Fechada correspondente */}
+      {prazoParaConcluir && (() => {
+        const prazoTheme = getConcessionTheme(
+          prazoParaConcluir.concessao,
+          prazoParaConcluir.modalidade,
+          true
+        );
+        return (
         <ThemedModalShell
           icon={<Check className="h-4 w-4 text-white" />}
           title="Concluir Prazo"
@@ -365,7 +361,7 @@ export const PrazosPanel: React.FC<PrazosPanelProps> = ({
         >
           <form onSubmit={handleConfirmarConclusao} className="space-y-4 p-5">
             <p className="text-xs text-muted-foreground">
-              Selecione a vistoria de{" "}
+              Selecione a vistoria fechada de{" "}
               <strong className="text-navy">
                 {prazoParaConcluir.concessao} · {prazoParaConcluir.modalidade}
               </strong>{" "}
@@ -374,11 +370,11 @@ export const PrazosPanel: React.FC<PrazosPanelProps> = ({
 
             {vistoriasCompativeis.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-border bg-[#f8fafc] p-5 text-center text-xs text-muted-foreground">
-                Nenhuma vistoria de{" "}
+                Nenhuma vistoria fechada de{" "}
                 <strong>
                   {prazoParaConcluir.concessao} · {prazoParaConcluir.modalidade}
                 </strong>{" "}
-                encontrada (local ou nuvem).
+                encontrada.
               </div>
             ) : (
               <div className="max-h-60 space-y-2 overflow-y-auto pr-1">
@@ -389,10 +385,19 @@ export const PrazosPanel: React.FC<PrazosPanelProps> = ({
                       key={v.key}
                       type="button"
                       onClick={() => setVistoriaSelecionadaKey(v.key)}
+                      style={
+                        ativo
+                          ? {
+                              borderColor: `${prazoTheme.primary}80`,
+                              backgroundColor: `${prazoTheme.primary}12`,
+                              boxShadow: `0 0 0 1px ${prazoTheme.primary}26`,
+                            }
+                          : undefined
+                      }
                       className={`flex w-full items-center justify-between gap-3 rounded-2xl border p-3 text-left transition ${
                         ativo
-                          ? "border-navy bg-secondary/70"
-                          : "border-border bg-white hover:border-accent"
+                          ? ""
+                          : "border-border/80 bg-white hover:border-slate-300 hover:bg-slate-50/70"
                       }`}
                     >
                       <div className="min-w-0 space-y-0.5">
@@ -400,7 +405,10 @@ export const PrazosPanel: React.FC<PrazosPanelProps> = ({
                           {v.origemTipo === "local" ? (
                             <HardDrive className="h-3.5 w-3.5 text-ok shrink-0" />
                           ) : (
-                            <Cloud className="h-3.5 w-3.5 text-accent shrink-0" />
+                            <Cloud
+                              className="h-3.5 w-3.5 shrink-0"
+                              style={{ color: prazoTheme.primary }}
+                            />
                           )}
                           <span className="truncate">{v.idFiscalizacao}</span>
                         </div>
@@ -409,7 +417,12 @@ export const PrazosPanel: React.FC<PrazosPanelProps> = ({
                           {v.dataVistoria || "Sem data"}
                         </div>
                       </div>
-                      {ativo && <Check className="h-4 w-4 shrink-0 text-navy" />}
+                      {ativo && (
+                        <Check
+                          className="h-4 w-4 shrink-0"
+                          style={{ color: prazoTheme.primary }}
+                        />
+                      )}
                     </button>
                   );
                 })}
@@ -434,7 +447,8 @@ export const PrazosPanel: React.FC<PrazosPanelProps> = ({
             </div>
           </form>
         </ThemedModalShell>
-      )}
+        );
+      })()}
     </>
   );
 };

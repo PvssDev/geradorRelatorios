@@ -2,10 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { AnimatePresence, motion } from "framer-motion";
 import {
   ClipboardList,
-  Cloud,
   FolderCheck,
   FolderOpen,
-  HardDrive,
   Menu,
   RefreshCw,
 } from "lucide-react";
@@ -36,6 +34,7 @@ import {
   desbloquearEdicaoVistoriaNuvemApi,
   enviarVistoriaParaNuvemApi,
   fecharVistoriaNuvemApi,
+  listarVistoriasFechadasApi,
   listarVistoriasNuvemApi,
   obterVistoriaNuvemSomenteLeituraApi,
   puxarVistoriaDaNuvemApi,
@@ -112,6 +111,7 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
     useState<VistoriaModoVisualizacao>("todos");
   const [locais, setLocais] = useState<VistoriaUnificadaItem[]>([]);
   const [nuvem, setNuvem] = useState<VistoriaUnificadaItem[]>([]);
+  const [fechadas, setFechadas] = useState<VistoriaUnificadaItem[]>([]);
   const [localError, setLocalError] = useState<string | null>(null);
   const [cloudError, setCloudError] = useState<string | null>(null);
   const [loadingLocal, setLoadingLocal] = useState(true);
@@ -165,8 +165,12 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
     if (!silencioso) setLoadingCloud(true);
     setCloudError(null);
     try {
-      const cloudList = await listarVistoriasNuvemApi();
+      const [cloudList, fechadasList] = await Promise.all([
+        listarVistoriasNuvemApi(),
+        listarVistoriasFechadasApi().catch(() => []),
+      ]);
       setNuvem(cloudList.map(converterNuvemParaItem));
+      setFechadas(fechadasList.map(converterNuvemParaItem));
       ultimaAssinaturaNuvemRef.current = cloudList
         .map(
           (r) =>
@@ -826,7 +830,7 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
               : { duration: 0.25, ease: [0.22, 1, 0.36, 1] }
           }
         >
-          <PrazosPanel vistoriasDisponiveis={[...locais, ...nuvem]} />
+          <PrazosPanel vistoriasDisponiveis={fechadas} />
         </motion.div>
 
         <motion.div
@@ -845,11 +849,13 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
             onChangeModoVisualizacao={setModoVisualizacao}
             autores={autores}
             mostrarFiltroUsuario={mostrarFiltroUsuario}
+            locaisCount={locaisFiltrados.length}
+            nuvemCount={nuvemFiltrados.length}
           />
         </motion.div>
 
         {/* Tela dividida ao meio: Locais (esquerda) | Nuvem (direita) */}
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_1px_1fr] lg:items-start">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_1px_minmax(0,1fr)] lg:items-start">
           {/* Coluna Esquerda: Vistorias Locais */}
           <motion.section
             aria-label="Vistorias Locais"
@@ -862,23 +868,6 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
             }
             className="min-w-0 space-y-4"
           >
-            <div className="flex items-center justify-between gap-3 rounded-2xl border border-border/80 bg-white/90 px-4 py-3 shadow-[0_10px_26px_-10px_rgba(7,29,54,0.14)]">
-              <div className="flex items-center gap-2.5">
-                <div className="grid h-9 w-9 place-items-center rounded-xl bg-amber-50 text-amber-600 border border-amber-200/70">
-                  <HardDrive className="h-4 w-4" />
-                </div>
-                <div>
-                  <h2 className="text-sm font-extrabold text-navy">Vistorias Locais</h2>
-                  <p className="text-[11px] text-muted-foreground">
-                    Pasta geradorBD no computador
-                  </p>
-                </div>
-              </div>
-              <span className="rounded-full bg-secondary px-2.5 py-1 text-xs font-extrabold text-navy">
-                {locaisFiltrados.length}
-              </span>
-            </div>
-
             <AnimatePresence mode="popLayout">
               <motion.div
                 key={`locais-${modoVisualizacao}-${filtros.usuarios.join(",")}-${filtros.ordemData}`}
@@ -979,23 +968,6 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
             }
             className="min-w-0 space-y-4"
           >
-            <div className="flex items-center justify-between gap-3 rounded-2xl border border-border/80 bg-white/90 px-4 py-3 shadow-[0_10px_26px_-10px_rgba(7,29,54,0.14)]">
-              <div className="flex items-center gap-2.5">
-                <div className="grid h-9 w-9 place-items-center rounded-xl bg-sky-50 text-sky-600 border border-sky-200/70">
-                  <Cloud className="h-4 w-4" />
-                </div>
-                <div>
-                  <h2 className="text-sm font-extrabold text-navy">Vistorias na Nuvem</h2>
-                  <p className="text-[11px] text-muted-foreground">
-                    Sincronizadas no servidor ARPE
-                  </p>
-                </div>
-              </div>
-              <span className="rounded-full bg-secondary px-2.5 py-1 text-xs font-extrabold text-navy">
-                {nuvemFiltrados.length}
-              </span>
-            </div>
-
             <AnimatePresence mode="popLayout">
               <motion.div
                 key={`nuvem-${modoVisualizacao}-${filtros.usuarios.join(",")}-${filtros.ordemData}`}

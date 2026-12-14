@@ -2,6 +2,8 @@ import React from "react";
 import { motion } from "framer-motion";
 import {
   ArrowUpDown,
+  Cloud,
+  HardDrive,
   Layers,
   List,
   RotateCcw,
@@ -24,6 +26,8 @@ interface VistoriasFilterBarProps {
   onChangeModoVisualizacao: (modo: VistoriaModoVisualizacao) => void;
   autores: Array<{ usuario: string; nome: string; total: number }>;
   mostrarFiltroUsuario: boolean;
+  locaisCount?: number;
+  nuvemCount?: number;
 }
 
 export const VistoriasFilterBar: React.FC<VistoriasFilterBarProps> = ({
@@ -33,6 +37,8 @@ export const VistoriasFilterBar: React.FC<VistoriasFilterBarProps> = ({
   onChangeModoVisualizacao,
   autores,
   mostrarFiltroUsuario,
+  locaisCount,
+  nuvemCount,
 }) => {
   const isPerf = isPerformanceModeActive();
   const modoModalidade = modoVisualizacao === "modalidade";
@@ -182,6 +188,50 @@ export const VistoriasFilterBar: React.FC<VistoriasFilterBarProps> = ({
               </motion.button>
             );
           })}
+        </div>
+      )}
+
+      {/* Cabeçalhos acoplados de Vistorias Locais e Vistorias na Nuvem */}
+      {locaisCount !== undefined && nuvemCount !== undefined && (
+        <div className="grid grid-cols-1 items-center gap-3 border-t border-border/60 pt-3 sm:grid-cols-[minmax(0,1fr)_1px_minmax(0,1fr)]">
+          <div className="flex items-center justify-between gap-3 px-1">
+            <div className="flex items-center gap-2.5">
+              <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-amber-200/70 bg-amber-50 text-amber-600">
+                <HardDrive className="h-4 w-4" />
+              </div>
+              <div>
+                <h2 className="text-sm font-extrabold text-navy">Vistorias Locais</h2>
+                <p className="text-[11px] text-muted-foreground">
+                  Pasta geradorBD no computador
+                </p>
+              </div>
+            </div>
+            <span className="rounded-full bg-secondary px-2.5 py-1 text-xs font-extrabold text-navy">
+              {locaisCount}
+            </span>
+          </div>
+
+          <div
+            aria-hidden="true"
+            className="hidden h-8 w-px bg-border/60 sm:block"
+          />
+
+          <div className="flex items-center justify-between gap-3 px-1">
+            <div className="flex items-center gap-2.5">
+              <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-sky-200/70 bg-sky-50 text-sky-600">
+                <Cloud className="h-4 w-4" />
+              </div>
+              <div>
+                <h2 className="text-sm font-extrabold text-navy">Vistorias na Nuvem</h2>
+                <p className="text-[11px] text-muted-foreground">
+                  Sincronizadas no servidor ARPE
+                </p>
+              </div>
+            </div>
+            <span className="rounded-full bg-secondary px-2.5 py-1 text-xs font-extrabold text-navy">
+              {nuvemCount}
+            </span>
+          </div>
         </div>
       )}
     </div>
