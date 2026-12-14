@@ -29,6 +29,7 @@ import { AdminView } from "./components/admin/AdminView";
 import { GestionamentoView } from "./components/gestionamento/GestionamentoView";
 import { VistoriasView } from "./components/vistorias/VistoriasView";
 import { VistoriasFechadasView } from "./components/vistorias/VistoriasFechadasView";
+import { PainelView } from "./components/painel/PainelView";
 import { sendHeartbeatWebApi } from "./services/authApi";
 
 const AppContent: React.FC = () => {
@@ -302,6 +303,10 @@ const AppContent: React.FC = () => {
           />
         ) : activeTab === "vistorias_fechadas" ? (
           <VistoriasFechadasView
+            onToggleMobileMenu={() => setMobileMenuOpen((prev) => !prev)}
+          />
+        ) : activeTab === "painel" ? (
+          <PainelView
             onToggleMobileMenu={() => setMobileMenuOpen((prev) => !prev)}
           />
         ) : activeTab === "admin" && perfil?.role === "adm" ? (

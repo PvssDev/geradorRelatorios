@@ -8,6 +8,10 @@ export interface PrazoItem {
   readonly concessao: TipoRelatorio;
   readonly modalidade: CategoriaRelatorio;
   readonly criadoEm: string;
+  readonly concluidoEm?: string; // ISO timestamp quando concluído
+  readonly vistoriaConclusaoId?: string;
+  readonly vistoriaConclusaoNome?: string;
+  readonly diasAntecedencia?: number; // > 0 antecipado, 0 no dia, < 0 atrasado
 }
 
 export interface PrazoSlotConfig {
@@ -149,7 +153,7 @@ export function formatarDataCurtaBr(dataIso: string): string {
 
 const STORAGE_KEY = "arpe_vistorias_prazos_v1";
 
-export function carregarPrazosLocal(): PrazoItem[] {
+export function carregarTodosPrazosLocal(): PrazoItem[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return [];
@@ -160,9 +164,41 @@ export function carregarPrazosLocal(): PrazoItem[] {
   }
 }
 
+export function carregarPrazosLocal(): PrazoItem[] {
+  return carregarTodosPrazosLocal().filter((p) => !p.concluidoEm);
+}
+
 export function salvarPrazosLocal(prazos: PrazoItem[]): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(prazos));
+    const existentes = carregarTodosPrazosLocal();
+    const concluidos = existentes.filter((p) => Boolean(p.concluidoEm));
+    const mapa = new Map<string, PrazoItem>();
+    for (const c of concluidos) mapa.set(c.id, c);
+    for (const p of prazos) mapa.set(p.id, p);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(Array.from(mapa.values())));
+  } catch {
+    // ignora erro de quota
+  }
+}
+
+export function registrarConclusaoPrazoLocal(
+  prazo: PrazoItem,
+  vistoria?: VistoriaUnificadaItem
+): void {
+  const todos = carregarTodosPrazosLocal();
+  const diasAntecedencia = calcularDiasRestantesPrazo(prazo.dataFinal, new Date());
+  const atualizado: PrazoItem = {
+    ...prazo,
+    concluidoEm: new Date().toISOString(),
+    vistoriaConclusaoId: vistoria?.id,
+    vistoriaConclusaoNome: vistoria?.idFiscalizacao,
+    diasAntecedencia,
+  };
+  const next = todos.some((p) => p.id === prazo.id)
+    ? todos.map((p) => (p.id === prazo.id ? atualizado : p))
+    : [...todos, atualizado];
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
   } catch {
     // ignora erro de quota
   }

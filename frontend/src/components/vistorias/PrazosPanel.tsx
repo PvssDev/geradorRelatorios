@@ -23,6 +23,7 @@ import {
   calcularUrgenciaPrazo,
   carregarPrazosLocal,
   filtrarVistoriasCompativeisParaPrazo,
+  registrarConclusaoPrazoLocal,
   salvarPrazosLocal,
 } from "./prazoTypes";
 
@@ -107,6 +108,7 @@ export const PrazosPanel: React.FC<PrazosPanelProps> = ({
     const vistoria = vistoriasCompativeis.find(
       (v) => v.key === vistoriaSelecionadaKey
     );
+    registrarConclusaoPrazoLocal(prazoParaConcluir, vistoria);
     setPrazos((prev) => prev.filter((p) => p.id !== prazoParaConcluir.id));
     toast.success(
       `Prazo "${prazoParaConcluir.nome}" concluído com a vistoria ${
