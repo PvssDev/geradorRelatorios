@@ -56,29 +56,45 @@ export const StaffManagerModal: React.FC<{
         funcao: funcao.trim(),
       },
     ];
-    if (isResp) {
-      setResponsaveis(nextList);
-      await saveResponsaveisApi(nextList).catch(() => {});
-    } else {
-      setCoordenadores(nextList);
-      await saveCoordenadoresApi(nextList).catch(() => {});
+    try {
+      if (isResp) {
+        const saved = await saveResponsaveisApi(nextList);
+        setResponsaveis(saved);
+      } else {
+        const saved = await saveCoordenadoresApi(nextList);
+        setCoordenadores(saved);
+      }
+      toast.success(`'${nome.trim()}' adicionado e sincronizado na nuvem!`);
+      setNome("");
+      setMatricula("");
+      setOpenSection("cadastrados");
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Falha ao salvar na nuvem. Tente novamente."
+      );
     }
-    toast.success(`'${nome.trim()}' adicionado com sucesso!`);
-    setNome("");
-    setMatricula("");
-    setOpenSection("cadastrados");
   };
 
   const handleRemove = async (idx: number) => {
     const nextList = items.filter((_, i) => i !== idx);
-    if (isResp) {
-      setResponsaveis(nextList);
-      await saveResponsaveisApi(nextList).catch(() => {});
-    } else {
-      setCoordenadores(nextList);
-      await saveCoordenadoresApi(nextList).catch(() => {});
+    try {
+      if (isResp) {
+        const saved = await saveResponsaveisApi(nextList);
+        setResponsaveis(saved);
+      } else {
+        const saved = await saveCoordenadoresApi(nextList);
+        setCoordenadores(saved);
+      }
+      toast.info("Item removido da nuvem.");
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Falha ao remover da nuvem. Tente novamente."
+      );
     }
-    toast.info("Item removido.");
   };
 
   return (

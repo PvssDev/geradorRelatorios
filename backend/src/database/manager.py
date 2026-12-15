@@ -1,6 +1,7 @@
 import os
 import json
 import tempfile
+import time
 
 DB_DIR = os.path.dirname(os.path.abspath(__file__))
 TMP_DB_DIR = os.path.join(tempfile.gettempdir(), "arpe_db_cache")
@@ -12,6 +13,8 @@ CUSTOM_NCS_FILE = os.path.join(DB_DIR, "custom_ncs.json")
 CUSTOM_NCS_SOCICAM_FILE = os.path.join(DB_DIR, "custom_ncs_socicam.json")
 
 _RUNTIME_CACHE: dict[str, list] = {}
+_CLOUD_CACHE_TS: dict[str, float] = {}
+_CLOUD_CACHE_TTL_SEC = 15.0
 
 DEFAULT_RESPONSAVEIS = [
     {
@@ -88,9 +91,43 @@ def _write_json_with_fallback(primary_path: str, cache_key: str, lista: list) ->
             return False
 
 
+def _read_cloud_config(chave: str):
+    agora = time.monotonic()
+    if chave in _RUNTIME_CACHE and (agora - _CLOUD_CACHE_TS.get(chave, 0.0)) < _CLOUD_CACHE_TTL_SEC:
+        return [item.copy() if isinstance(item, dict) else item for item in _RUNTIME_CACHE[chave]]
+    try:
+        from services.supabase_gateway import get_supabase_gateway
+        gw = get_supabase_gateway()
+        val = gw.get_config_sistema(chave)
+        if isinstance(val, list) and val:
+            _RUNTIME_CACHE[chave] = val
+            _CLOUD_CACHE_TS[chave] = agora
+            return [item.copy() if isinstance(item, dict) else item for item in val]
+    except Exception:
+        pass
+    return None
+
+
+def _write_cloud_config(chave: str, lista: list) -> bool:
+    try:
+        from services.supabase_gateway import get_supabase_gateway
+        gw = get_supabase_gateway()
+        ok = gw.upsert_config_sistema(chave, lista)
+        if ok:
+            _RUNTIME_CACHE[chave] = list(lista)
+            _CLOUD_CACHE_TS[chave] = time.monotonic()
+        return ok
+    except Exception:
+        return False
+
+
 # --- RESPONSÁVEIS ---
 def carregar_responsaveis():
-    """Carrega a lista de responsáveis do banco de dados local (JSON) ou cache em memória."""
+    """Carrega a lista de responsáveis da nuvem (Supabase) com fallback local JSON."""
+    cloud_data = _read_cloud_config("responsaveis")
+    if cloud_data is not None:
+        return cloud_data
+
     data = _read_json_with_fallback(RESPONSAVEIS_FILE, "responsaveis")
     if data is None:
         salvar_responsaveis(DEFAULT_RESPONSAVEIS)
@@ -113,13 +150,19 @@ def carregar_responsaveis():
 
 
 def salvar_responsaveis(lista):
-    """Salva a lista de responsáveis no banco de dados local (JSON) com fallback serverless."""
-    return _write_json_with_fallback(RESPONSAVEIS_FILE, "responsaveis", lista)
+    """Salva a lista de responsáveis na nuvem (Supabase) e no cache/JSON local."""
+    cloud_ok = _write_cloud_config("responsaveis", lista)
+    local_ok = _write_json_with_fallback(RESPONSAVEIS_FILE, "responsaveis", lista)
+    return cloud_ok or local_ok
 
 
 # --- COORDENADORES ---
 def carregar_coordenadores():
-    """Carrega a lista de coordenadores do banco de dados local (JSON) ou cache em memória."""
+    """Carrega a lista de coordenadores da nuvem (Supabase) com fallback local JSON."""
+    cloud_data = _read_cloud_config("coordenadores")
+    if cloud_data is not None:
+        return cloud_data
+
     data = _read_json_with_fallback(COORDENADORES_FILE, "coordenadores")
     if data is None:
         salvar_coordenadores(DEFAULT_COORDENADORES)
@@ -142,8 +185,10 @@ def carregar_coordenadores():
 
 
 def salvar_coordenadores(lista):
-    """Salva a lista de coordenadores no banco de dados local (JSON) com fallback serverless."""
-    return _write_json_with_fallback(COORDENADORES_FILE, "coordenadores", lista)
+    """Salva a lista de coordenadores na nuvem (Supabase) e no cache/JSON local."""
+    cloud_ok = _write_cloud_config("coordenadores", lista)
+    local_ok = _write_json_with_fallback(COORDENADORES_FILE, "coordenadores", lista)
+    return cloud_ok or local_ok
 
 
 # --- CONTRATOS ---

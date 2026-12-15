@@ -1280,6 +1280,43 @@ class HttpSupabaseGateway:
                 agrupado.setdefault(vid, []).append(f)
         return agrupado
 
+    def get_config_sistema(self, chave: str) -> Optional[Any]:
+        if not self.is_configured():
+            return None
+        try:
+            res = self._client.get(
+                f"{self.base_url}/rest/v1/config_sistema",
+                headers=self._admin_headers(),
+                params={"chave": f"eq.{chave}", "select": "valor"},
+                timeout=6.0,
+            )
+            if res.status_code != 200:
+                return None
+            rows = res.json()
+            if isinstance(rows, list) and rows:
+                return rows[0].get("valor")
+            return None
+        except httpx.HTTPError:
+            return None
+
+    def upsert_config_sistema(self, chave: str, valor: Any) -> bool:
+        if not self.is_configured():
+            return False
+        try:
+            res = self._client.post(
+                f"{self.base_url}/rest/v1/config_sistema",
+                headers=self._admin_headers(prefer="resolution=merge-duplicates"),
+                json={
+                    "chave": chave,
+                    "valor": valor,
+                    "atualizado_em": datetime.now(timezone.utc).isoformat(),
+                },
+                timeout=6.0,
+            )
+            return res.status_code in (200, 201, 204)
+        except httpx.HTTPError:
+            return False
+
 
 _default_gateway = HttpSupabaseGateway()
 

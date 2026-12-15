@@ -109,16 +109,22 @@ export const createCatalogSlice: StateCreator<ReportStore, [], [], CatalogSlice>
     const localCustomNcs = localStorage.getItem("arpe_custom_ncs");
     const localCustomSoc = localStorage.getItem("arpe_custom_ncs_socicam");
 
-    const responsaveis = localResp
-      ? JSON.parse(localResp)
-      : cfg.responsaveis?.length
+    const responsaveis = cfg.responsaveis?.length
       ? cfg.responsaveis
+      : localResp
+      ? JSON.parse(localResp)
       : DEFAULT_RESPONSAVEIS;
-    const coordenadores = localCoord
-      ? JSON.parse(localCoord)
-      : cfg.coordenadores?.length
+    const coordenadores = cfg.coordenadores?.length
       ? cfg.coordenadores
+      : localCoord
+      ? JSON.parse(localCoord)
       : DEFAULT_COORDENADORES;
+    if (cfg.responsaveis?.length) {
+      localStorage.setItem("arpe_responsaveis", JSON.stringify(cfg.responsaveis));
+    }
+    if (cfg.coordenadores?.length) {
+      localStorage.setItem("arpe_coordenadores", JSON.stringify(cfg.coordenadores));
+    }
     const contratos = localContratos
       ? JSON.parse(localContratos)
       : cfg.contratos?.length
