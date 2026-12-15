@@ -1,5 +1,4 @@
 import React, { useMemo, useState, useCallback, useEffect } from "react";
-import { createPortal } from "react-dom";
 import {
   Table2,
   Trash2,
@@ -11,7 +10,6 @@ import {
   Sparkles,
   Inbox,
   Image as ImageIcon,
-  X,
   RotateCcw,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -23,6 +21,7 @@ import {
   contarAchadosUnicosNoGrupo,
 } from "../utils/reportFormatting";
 import { ConfirmDeleteModal } from "./Modals";
+import { PhotoZoomLightbox } from "./carousel/PhotoZoomLightbox";
 import { useLockBodyScroll } from "../hooks/useLockBodyScroll";
 
 interface RegistrosCadastradosPanelProps {
@@ -675,30 +674,7 @@ export const RegistrosCadastradosPanel: React.FC<RegistrosCadastradosPanelProps>
       </div>
 
       {/* Modal de Zoom Lightbox */}
-      {zoomUrl &&
-        createPortal(
-          <div
-            className="fixed inset-0 z-60 flex items-center justify-center bg-black/90 p-4"
-            onClick={() => setZoomUrl(null)}
-          >
-            <div className="relative max-h-[90vh] max-w-4xl animate-in fade-in zoom-in-95 duration-200">
-              <button
-                type="button"
-                aria-label="Fechar ampliação"
-                onClick={() => setZoomUrl(null)}
-                className="absolute -right-3 -top-3 rounded-full bg-white p-2 text-slate-900 shadow-xl hover:scale-110 active:scale-95 transition-all"
-              >
-                <X className="h-5 w-5" />
-              </button>
-              <img
-                src={zoomUrl}
-                alt="Zoom"
-                className="max-h-[85vh] rounded-2xl object-contain shadow-2xl ring-1 ring-white/20"
-              />
-            </div>
-          </div>,
-          document.body
-        )}
+      <PhotoZoomLightbox zoomUrl={zoomUrl} onClose={() => setZoomUrl(null)} />
 
       {/* Confirmação de Exclusão */}
       {confirmMode && (

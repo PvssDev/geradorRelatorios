@@ -79,8 +79,44 @@ def _limpar_prefixo_expirado(gateway: HttpSupabaseGateway, prefixo: str, agora: 
     return len(expirados)
 
 
+def _limpar_fotos_backup_expiradas(gateway: HttpSupabaseGateway, prefixo_fotos: str, agora: float) -> int:
+    try:
+        subpastas = gateway.list_storage_objects(prefixo_fotos)
+    except SupabaseGatewayError:
+        return 0
+    removidos = 0
+    for sub in subpastas:
+        if not isinstance(sub, dict):
+            continue
+        sub_nome = str(sub.get("name") or "").strip()
+        if not sub_nome:
+            continue
+        sub_prefixo = f"{prefixo_fotos}/{sub_nome}"
+        try:
+            arqs = gateway.list_storage_objects(sub_prefixo)
+        except SupabaseGatewayError:
+            continue
+        expirados: List[str] = []
+        for arq in arqs:
+            if not isinstance(arq, dict):
+                continue
+            arq_nome = str(arq.get("name") or "")
+            if not arq_nome:
+                continue
+            epoch = _extrair_epoch_objeto(arq)
+            if epoch is not None and (agora - epoch) >= TTL_BACKUP_SEGUNDOS:
+                expirados.append(f"{sub_prefixo}/{arq_nome}")
+        if expirados:
+            try:
+                gateway.delete_storage_objects(expirados)
+                removidos += len(expirados)
+            except SupabaseGatewayError:
+                pass
+    return removidos
+
+
 def limpar_backups_daily_expirados(gateway: HttpSupabaseGateway) -> int:
-    """Remove automaticamente backups (daily_nuvem e daily_local) com >= 24h de todos os usuários."""
+    """Remove automaticamente backups e fotos de backup (>= 24h) de todos os usuários."""
     if not gateway.is_configured():
         return 0
     agora = datetime.now(timezone.utc).timestamp()
@@ -88,7 +124,66 @@ def limpar_backups_daily_expirados(gateway: HttpSupabaseGateway) -> int:
     for usuario in _listar_usuarios_com_backup(gateway):
         removidos += _limpar_prefixo_expirado(gateway, f"_backups/{usuario}/daily_nuvem", agora)
         removidos += _limpar_prefixo_expirado(gateway, f"_backups/{usuario}/daily_local", agora)
+        removidos += _limpar_fotos_backup_expiradas(gateway, f"_backups/{usuario}/fotos", agora)
     return removidos
+
+
+def preparar_presign_fotos_backup_local(
+    gateway: HttpSupabaseGateway,
+    autor_usuario: str,
+    vistoria_id: str,
+    nomes_fotos: List[str],
+) -> List[Dict[str, Any]]:
+    """Emite presigned PUT URLs apenas para fotos ainda não presentes no backup de 24h do usuário."""
+    if not gateway.is_configured() or not nomes_fotos:
+        return []
+    user_seg = _sanitizar_usuario(autor_usuario)
+    vist_seg = _sanitizar_segmento(vistoria_id, fallback="vistoria")
+    prefixo = f"_backups/{user_seg}/fotos/{vist_seg}"
+
+    existentes_set = set()
+    try:
+        for obj in gateway.list_storage_objects(prefixo):
+            if isinstance(obj, dict) and obj.get("name"):
+                existentes_set.add(str(obj["name"]))
+    except SupabaseGatewayError:
+        pass
+
+    itens: List[Dict[str, Any]] = []
+    chaves_para_assinar: List[str] = []
+    for nome_raw in nomes_fotos:
+        arq_seg = _sanitizar_segmento(nome_raw, fallback="foto.jpg")
+        storage_key = f"{prefixo}/{arq_seg}"
+        ja_existe = arq_seg in existentes_set
+        itens.append(
+            {
+                "nome_arquivo": nome_raw,
+                "storage_key": storage_key,
+                "upload_url": None,
+                "_precisa": not ja_existe,
+            }
+        )
+        if not ja_existe:
+            chaves_para_assinar.append(storage_key)
+
+    if chaves_para_assinar:
+        batch_fn = getattr(gateway, "create_presigned_upload_urls_batch", None)
+        if callable(batch_fn):
+            urls_map = batch_fn(chaves_para_assinar)
+        else:
+            urls_map = {k: gateway.create_presigned_upload_url(k) for k in chaves_para_assinar}
+        for item in itens:
+            if item["_precisa"]:
+                item["upload_url"] = urls_map.get(item["storage_key"])
+
+    return [
+        {
+            "nome_arquivo": item["nome_arquivo"],
+            "storage_key": item["storage_key"],
+            "upload_url": item["upload_url"],
+        }
+        for item in itens
+    ]
 
 
 def limpar_backups_daily_silencioso(gateway: HttpSupabaseGateway) -> None:

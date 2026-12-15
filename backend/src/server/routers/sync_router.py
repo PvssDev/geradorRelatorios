@@ -2,7 +2,7 @@
 """Router FastAPI principal de Sincronização Mobile <-> Web (CRUD e handoff de vistorias)."""
 
 from datetime import datetime, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 
@@ -18,6 +18,7 @@ from core.rules.auth_sync_rules import (
 )
 from server.auth_sync_schemas import (
     AtribuirVistoriaRequestSchema,
+    BackupLocalPresignRequestSchema,
     BackupLocalRequestSchema,
     ConcessaoLiteral,
     ModalidadeLiteral,
@@ -29,6 +30,7 @@ from services.backup_service import (
     executar_backup_diario,
     limpar_backups_daily_silencioso,
     listar_backups_por_usuario,
+    preparar_presign_fotos_backup_local,
     salvar_backup_vistoria_entrada,
     salvar_snapshot_lixeira,
 )
@@ -562,6 +564,16 @@ def forcar_backup_diario_adm(
         raise HTTPException(status_code=exc.status_code, detail=str(exc))
 
 
+@router.post("/backup-local/presign-fotos", dependencies=[Depends(verificar_origem_confiavel)])
+def presign_fotos_backup_local_usuario(
+    payload: BackupLocalPresignRequestSchema,
+    caller: Dict[str, Any] = Depends(get_authenticated_perfil),
+    gateway: HttpSupabaseGateway = Depends(get_supabase_gateway),
+):
+    # Backup em tempo real desativado para preservar cota/egress do Supabase
+    return {"itens": [], "desativado": True}
+
+
 @router.post("/backup-local", dependencies=[Depends(verificar_origem_confiavel)])
 def registrar_backup_local_usuario(
     payload: BackupLocalRequestSchema,
@@ -569,23 +581,8 @@ def registrar_backup_local_usuario(
     caller: Dict[str, Any] = Depends(get_authenticated_perfil),
     gateway: HttpSupabaseGateway = Depends(get_supabase_gateway),
 ):
-    autor_user = str(caller.get("usuario") or "usuario")
-    vistoria_dict = {
-        "id": payload.id,
-        "id_fiscalizacao": payload.id_fiscalizacao,
-        "concessao": payload.concessao,
-        "modalidade": payload.modalidade,
-        "payload_json": payload.payload_json,
-    }
-    background_tasks.add_task(
-        salvar_backup_vistoria_entrada,
-        gateway,
-        vistoria_dict,
-        payload.nomes_fotos,
-        autor_user,
-        "daily_local",
-    )
-    return {"ok": True}
+    # Backup em tempo real desativado para preservar cota/egress do Supabase
+    return {"ok": True, "desativado": True}
 
 
 @router.get("/backups")

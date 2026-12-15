@@ -107,6 +107,7 @@ const SYNC_ENDPOINTS = Object.freeze({
   presignUpload: `${AUTH_API_BASE}/api/sync/presign-upload`,
   presignUploadBatch: `${AUTH_API_BASE}/api/sync/presign-upload-batch`,
   backupLocal: `${AUTH_API_BASE}/api/sync/backup-local`,
+  backupLocalPresign: `${AUTH_API_BASE}/api/sync/backup-local/presign-fotos`,
 });
 
 export async function enviarBackupLocalSilenciosoApi(params: {
@@ -118,6 +119,49 @@ export async function enviarBackupLocalSilenciosoApi(params: {
   snapshot: InspectionSessionSnapshot;
 }): Promise<void> {
   try {
+    const fotosMeta: Array<{ nome_arquivo: string; storage_key: string }> = [];
+    if (params.snapshot.photos.length > 0) {
+      const presignRes = await authFetch(
+        SYNC_ENDPOINTS.backupLocalPresign,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            vistoria_id: params.id.slice(0, 95),
+            nomes_fotos: params.snapshot.photos.map((p) => p.name),
+          }),
+        },
+        8_000
+      );
+      if (presignRes.ok) {
+        const presignData = (await presignRes.json()) as {
+          itens?: Array<{
+            nome_arquivo: string;
+            storage_key: string;
+            upload_url: string | null;
+          }>;
+        };
+        const itens = presignData.itens || [];
+        const photoByName = new Map(
+          params.snapshot.photos.map((p) => [p.name, p])
+        );
+        await mapWithConcurrency(itens, 12, async (item) => {
+          fotosMeta.push({
+            nome_arquivo: item.nome_arquivo,
+            storage_key: item.storage_key,
+          });
+          if (!item.upload_url) return;
+          const photo = photoByName.get(item.nome_arquivo);
+          if (!photo) return;
+          const compressed = await comprimirFotoParaEnvio(photo.file);
+          await fetch(item.upload_url, {
+            method: "PUT",
+            headers: { "Content-Type": "image/jpeg" },
+            body: compressed,
+          });
+        });
+      }
+    }
+
     await authFetch(
       SYNC_ENDPOINTS.backupLocal,
       {
@@ -137,6 +181,7 @@ export async function enviarBackupLocalSilenciosoApi(params: {
             documento_anterior_meta: params.snapshot.documentoAnteriorMeta,
           },
           nomes_fotos: params.snapshot.photos.map((p) => p.name),
+          fotos: fotosMeta,
         }),
       },
       8_000
@@ -146,7 +191,7 @@ export async function enviarBackupLocalSilenciosoApi(params: {
   }
 }
 
-async function mapWithConcurrency<T, R>(
+export async function mapWithConcurrency<T, R>(
   items: readonly T[],
   limit: number,
   worker: (item: T, index: number) => Promise<R>
@@ -232,7 +277,7 @@ export async function enviarVistoriaParaNuvemApi(params: {
   if (params.snapshot.photos.length > 0) {
     const comprimidas = await mapWithConcurrency(
       params.snapshot.photos,
-      4,
+      8,
       async (photo) => {
         const fileToSend = await comprimirFotoParaEnvio(photo.file);
         const tamanhoKb = Math.max(
@@ -261,7 +306,7 @@ export async function enviarVistoriaParaNuvemApi(params: {
         }>(batchRes, "Falha ao emitir URLs de upload para as fotos.");
         return batchData.itens;
       }
-      return mapWithConcurrency(comprimidas, 5, async (c) => {
+      return mapWithConcurrency(comprimidas, 12, async (c) => {
         const presignRes = await authFetch(SYNC_ENDPOINTS.presignUpload, {
           method: "POST",
           body: JSON.stringify({
@@ -280,7 +325,7 @@ export async function enviarVistoriaParaNuvemApi(params: {
 
     const uploaded = await mapWithConcurrency(
       comprimidas,
-      5,
+      12,
       async ({ photo, tamanhoKb, fileToSend }, idx) => {
         const presign = presignItems[idx];
         const putRes = await fetch(presign.upload_url, {
@@ -388,7 +433,7 @@ async function hidratarVistoriaNuvem(
   let fotosComFalha = 0;
   const downloadedPhotos = await mapWithConcurrency(
     fotosList,
-    5,
+    12,
     async (f, i): Promise<UploadedPhotoItem | null> => {
       try {
         let blob: Blob | null = null;

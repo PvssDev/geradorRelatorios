@@ -120,7 +120,7 @@ const NO_AUTO_REFRESH_URLS = new Set<string>([
 export async function authFetch(
   url: string,
   init: RequestInit = {},
-  timeoutMs: number = 8000,
+  timeoutMs: number = 20000,
   allowAutoRefresh: boolean = true
 ): Promise<Response> {
   const exec = async (): Promise<Response> => {
@@ -146,6 +146,18 @@ export async function authFetch(
           ...(init.headers || {}),
         },
       });
+    } catch (err: unknown) {
+      if (
+        controller.signal.aborted ||
+        (err instanceof DOMException &&
+          (err.name === "AbortError" || err.name === "TimeoutError"))
+      ) {
+        throw new AuthApiError(
+          "Tempo limite de conexão com o servidor excedido. Tente novamente.",
+          408
+        );
+      }
+      throw err;
     } finally {
       window.clearTimeout(timer);
     }

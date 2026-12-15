@@ -194,14 +194,6 @@ export async function salvarVistoriaLocalUsuario(params: {
   await wr.close();
 
   await salvarHandleIndexedDB(params.dirHandle);
-  void enviarBackupLocalSilenciosoApi({
-    id: pastaId,
-    idFiscalizacao: idFisc,
-    tipo: params.tipo,
-    categoria: params.categoria,
-    cabecalho: params.cabecalho,
-    snapshot: params.snapshot,
-  });
   return meta;
 }
 

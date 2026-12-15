@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from "react";
-import { Edit3, Trash2, Save, AlertTriangle, Search, FileText } from "lucide-react";
+import { Edit3, Save, ChevronLeft, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 import { useReportStore, derivarProximaCodificacao } from "../../store/useReportStore";
 import { SituacaoNC, obterTermosUI } from "../../types/report.types";
@@ -165,7 +165,7 @@ export const EditRecordsModal: React.FC<{
     if (!currentNc) return;
     const siglasJoined = editSiglas.join(", ");
 
-    if (isMonitoring && (tipoRelatorio === "CRC" || tipoRelatorio === "SOCICAM")) {
+    if (isMonitoring) {
       updateRegistroNcAt(currentNc["ID da Fiscalização"], currentNc["Nº"], {
         Situação: editNcSit,
         "Legenda da Foto": editNcLegendaFoto,
@@ -173,22 +173,7 @@ export const EditRecordsModal: React.FC<{
         Observações: editNcObs,
         "Análise ARPE": editNcAnalise,
       });
-    } else if (isMonitoring && tipoRelatorio === "CRA") {
-      updateRegistroNcAt(currentNc["ID da Fiscalização"], currentNc["Nº"], {
-        Pista: editNcPista,
-        Trecho: editNcTrecho,
-        Situação: editNcSit,
-        "Não Conformidade": siglasJoined || currentNc["Não Conformidade"],
-        Identificação:
-          editIdentificacao.trim() || siglasJoined || currentNc.Identificação,
-        "Legenda da Foto": editNcLegendaFoto,
-        Observações: editNcObs,
-        "Direção (faixa)": editNcDir,
-        "Fundamento da infração": editNcFund,
-        Determinação: editNcDet,
-        "Análise ARPE": editNcAnalise,
-      });
-    } else if (tipoRelatorio === "CRA" && !isMonitoring) {
+    } else if (tipoRelatorio === "CRA") {
       updateRegistroNcAt(currentNc["ID da Fiscalização"], currentNc["Nº"], {
         Pista: editNcPista,
         Trecho: editNcTrecho,
@@ -234,37 +219,39 @@ export const EditRecordsModal: React.FC<{
       maxWidthClass="max-w-2xl"
       onClose={onClose}
     >
-      {/* Abas */}
-      <div className="flex gap-2 border-b border-border bg-muted px-5 pt-3">
-        <button
-          type="button"
-          onClick={() => setActiveTab("fisc")}
-          className={`rounded-t-lg border-b-2 px-4 py-2 text-xs font-bold transition ${
-            activeTab === "fisc"
-              ? "border-[var(--modal-primary)] bg-card text-foreground"
-              : "border-transparent text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          {terms.term_fisc_plural} ({ws.fiscalizacoes.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setActiveTab("nc");
-            if (!filterIdForNc && idsComNc[0]) setFilterIdForNc(idsComNc[0]);
-            setSelectedNcLocalIdx(0);
-          }}
-          className={`rounded-t-lg border-b-2 px-4 py-2 text-xs font-bold transition ${
-            activeTab === "nc"
-              ? "border-[var(--modal-primary)] bg-card text-foreground"
-              : "border-transparent text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          {tipoRelatorio === "CRA" && !isMonitoring
-            ? `Não Conformidades e Pontos de Atenção (${ws.registrosNc.length})`
-            : `Não Conformidades (${ws.registrosNc.length})`}
-        </button>
-      </div>
+      {/* Abas (ocultas quando aberto diretamente em Edição em Lote de ocorrências) */}
+      {initialTab !== "nc" && (
+        <div className="flex gap-2 border-b border-border bg-muted px-5 pt-3">
+          <button
+            type="button"
+            onClick={() => setActiveTab("fisc")}
+            className={`rounded-t-lg border-b-2 px-4 py-2 text-xs font-bold transition ${
+              activeTab === "fisc"
+                ? "border-[var(--modal-primary)] bg-card text-foreground"
+                : "border-transparent text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            {terms.term_fisc_plural} ({ws.fiscalizacoes.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab("nc");
+              if (!filterIdForNc && idsComNc[0]) setFilterIdForNc(idsComNc[0]);
+              setSelectedNcLocalIdx(0);
+            }}
+            className={`rounded-t-lg border-b-2 px-4 py-2 text-xs font-bold transition ${
+              activeTab === "nc"
+                ? "border-[var(--modal-primary)] bg-card text-foreground"
+                : "border-transparent text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            {tipoRelatorio === "CRA" && !isMonitoring
+              ? `Não Conformidades e Pontos de Atenção (${ws.registrosNc.length})`
+              : `Não Conformidades (${ws.registrosNc.length})`}
+          </button>
+        </div>
+      )}
 
         <div className="overflow-y-auto p-5">
           {activeTab === "fisc" ? (
@@ -429,58 +416,86 @@ export const EditRecordsModal: React.FC<{
               Nenhum registro de ocorrência cadastrado.
             </p>
           ) : (
-            <form onSubmit={handleSaveNc} className="space-y-4">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-blue">
-                    Filtrar por ID {terms.term_fisc_prep}
-                  </label>
-                  <select
-                    value={filterIdForNc}
-                    onChange={(e) => {
-                      setFilterIdForNc(e.target.value);
-                      setSelectedNcLocalIdx(0);
-                    }}
-                    className={modalInputCls}
-                  >
-                    {idsComNc.map((id) => (
-                      <option key={id} value={id}>
-                        {id}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-blue">
-                    Selecione o Item para editar
-                  </label>
-                  <select
-                    value={selectedNcLocalIdx}
-                    onChange={(e) =>
-                      setSelectedNcLocalIdx(Number(e.target.value))
-                    }
-                    className={modalInputCls}
-                  >
-                    {ncsFiltradas.map((nc, i) => {
-                      const tipoTag =
-                        nc["Ponto de Atenção"] && !nc["Não Conformidade"]
-                          ? "PA"
-                          : "NC";
-                      const desc =
-                        nc["Não Conformidade"] ||
-                        nc["Ponto de Atenção"] ||
-                        nc.Identificação ||
-                        "Sem descrição";
-                      return (
-                        <option
-                          key={`${nc["ID da Fiscalização"]}_${nc["Nº"]}`}
-                          value={i}
-                        >
-                          Item nº {nc["Nº"]} [{tipoTag}] — {desc.slice(0, 42)}
-                        </option>
-                      );
-                    })}
-                  </select>
+            <form onSubmit={handleSaveNc} className="space-y-5">
+              <div className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-3.5 space-y-3">
+                <div className={`grid gap-3 ${idsComNc.length > 1 ? "sm:grid-cols-2" : "grid-cols-1"}`}>
+                  {idsComNc.length > 1 && (
+                    <div>
+                      <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                        Filtrar por ID {terms.term_fisc_prep}
+                      </label>
+                      <select
+                        value={filterIdForNc}
+                        onChange={(e) => {
+                          setFilterIdForNc(e.target.value);
+                          setSelectedNcLocalIdx(0);
+                        }}
+                        className={modalInputCls}
+                      >
+                        {idsComNc.map((id) => (
+                          <option key={id} value={id}>
+                            {id}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                  <div>
+                    <div className="mb-1.5 flex items-center justify-between">
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                        Item em edição ({selectedNcLocalIdx + 1} de {ncsFiltradas.length})
+                      </label>
+                      {ncsFiltradas.length > 1 && (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={selectedNcLocalIdx <= 0}
+                            onClick={() => setSelectedNcLocalIdx((i) => Math.max(0, i - 1))}
+                            className="flex h-6 w-6 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40"
+                            title="Item anterior"
+                          >
+                            <ChevronLeft className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={selectedNcLocalIdx >= ncsFiltradas.length - 1}
+                            onClick={() => setSelectedNcLocalIdx((i) => Math.min(ncsFiltradas.length - 1, i + 1))}
+                            className="flex h-6 w-6 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40"
+                            title="Próximo item"
+                          >
+                            <ChevronRight className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                    <select
+                      value={selectedNcLocalIdx}
+                      onChange={(e) =>
+                        setSelectedNcLocalIdx(Number(e.target.value))
+                      }
+                      className={modalInputCls}
+                    >
+                      {ncsFiltradas.map((nc, i) => {
+                        const tipoTag =
+                          nc["Ponto de Atenção"] && !nc["Não Conformidade"]
+                            ? "PA"
+                            : "NC";
+                        const desc =
+                          nc["Não Conformidade"] ||
+                          nc["Ponto de Atenção"] ||
+                          nc.Identificação ||
+                          "Sem descrição";
+                        return (
+                          <option
+                            key={`${nc["ID da Fiscalização"]}_${nc["Nº"]}`}
+                            value={i}
+                          >
+                            Item #{nc["Nº"]} [{tipoTag}] — {desc.slice(0, 48)}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
                 </div>
               </div>
 
@@ -514,11 +529,10 @@ export const EditRecordsModal: React.FC<{
                     </div>
                   )}
 
-                  {(tipoRelatorio === "CRA" ||
-                    (tipoRelatorio === "CRC" && !isMonitoring)) && (
+                  {!isMonitoring && (tipoRelatorio === "CRA" || tipoRelatorio === "CRC") && (
                     <div className="grid gap-3 sm:grid-cols-3">
                       <div>
-                        <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-blue">
+                        <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
                           Pista
                         </label>
                         <input
@@ -529,7 +543,7 @@ export const EditRecordsModal: React.FC<{
                         />
                       </div>
                       <div>
-                        <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-blue">
+                        <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
                           Trecho
                         </label>
                         <input
@@ -541,7 +555,7 @@ export const EditRecordsModal: React.FC<{
                       </div>
                       {tipoRelatorio === "CRA" && (
                         <div>
-                          <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-blue">
+                          <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
                             Direção / Faixa
                           </label>
                           <select
@@ -558,10 +572,10 @@ export const EditRecordsModal: React.FC<{
                     </div>
                   )}
 
-                  {(!isMonitoring || tipoRelatorio === "CRA") && (
+                  {!isMonitoring && (
                     <>
                       <div>
-                        <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-blue">
+                        <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
                           Codificação
                         </label>
                         <input
@@ -573,7 +587,7 @@ export const EditRecordsModal: React.FC<{
                       </div>
 
                       <div>
-                        <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-blue">
+                        <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
                           Siglas Selecionadas
                         </label>
                         <div className="flex flex-wrap gap-1.5">
@@ -603,10 +617,10 @@ export const EditRecordsModal: React.FC<{
                   )}
 
                   {isMonitoring ? (
-                    <>
+                    <div className="space-y-4">
                       <div className="grid gap-3 sm:grid-cols-2">
                         <div>
-                          <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-blue">
+                          <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
                             Situação
                           </label>
                           <select
@@ -624,7 +638,7 @@ export const EditRecordsModal: React.FC<{
                           </select>
                         </div>
                         <div>
-                          <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-blue">
+                          <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
                             Legenda da Foto Atual
                           </label>
                           <input
@@ -639,7 +653,7 @@ export const EditRecordsModal: React.FC<{
                       </div>
 
                       <div>
-                        <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-blue">
+                        <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
                           {tipoRelatorio === "SOCICAM"
                             ? "Informação SOCICAM"
                             : `Posicionamento ${tipoRelatorio}`}
@@ -648,34 +662,34 @@ export const EditRecordsModal: React.FC<{
                           rows={2}
                           value={editNcDet}
                           onChange={(e) => setEditNcDet(e.target.value)}
-                          className={modalInputCls}
+                          className={`${modalInputCls} resize-y`}
                         />
                       </div>
 
                       <div>
-                        <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-blue">
+                        <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
                           Constatação
                         </label>
                         <textarea
                           rows={2}
                           value={editNcObs}
                           onChange={(e) => setEditNcObs(e.target.value)}
-                          className={modalInputCls}
+                          className={`${modalInputCls} resize-y`}
                         />
                       </div>
 
                       <div>
-                        <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-blue">
+                        <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
                           Análise ARPE
                         </label>
                         <textarea
                           rows={2}
                           value={editNcAnalise}
                           onChange={(e) => setEditNcAnalise(e.target.value)}
-                          className={modalInputCls}
+                          className={`${modalInputCls} resize-y`}
                         />
                       </div>
-                    </>
+                    </div>
                   ) : (
                     <>
                       <div>

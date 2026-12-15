@@ -82,6 +82,8 @@ def encontrar_quadro1_table(doc: Optional[Document]) -> Optional[Table]:
 
     for t in doc.tables:
         header_text = " ".join([c.text.upper() for r in t.rows[:min(2, len(t.rows))] for c in r.cells])
+        if "SIGLA" in header_text and ("DEFINIÇÃO" in header_text or "DEFINICAO" in header_text):
+            continue
         if any(k in header_text for k in chaves_cabecalho):
             return t
 
@@ -154,7 +156,7 @@ def extrair_metadados_anterior(documento_anterior: Any) -> MetadadosMonitorament
                 meta_dict["data_vistoria_prev"] = m.group(1)
                 break
 
-        pattern_oficio = re.compile(r'Of(?:í|i)cio\s+ARPE\s+DTO\s+(?:n|N)(?:º|o)?\s*([\w/.-]+),\s*de\s*(\d{2}/\d{2}/\d{4})', re.IGNORECASE)
+        pattern_oficio = re.compile(r'Of(?:í|i)cio\s+ARPE[/\s]+DTO\s+(?:n|N)?(?:º|o|\.)?\s*([\w/.-]+),\s*de\s*(\d{2}/\d{2}/\d{4})', re.IGNORECASE)
         for p in doc.paragraphs:
             m = pattern_oficio.search(p.text)
             if m:
@@ -162,13 +164,18 @@ def extrair_metadados_anterior(documento_anterior: Any) -> MetadadosMonitorament
                 meta_dict["oficio_data_prev"] = m.group(2)
                 break
 
-        pattern_carta = re.compile(r'Carta\s+(?:CRC/REG|SAP/PER/ARPE|CRA/REG)\s+(?:n|N)(?:º|o)?\s*([\w/.-]+),\s*de\s*(\d{2}/\d{2}/\d{4})\s*\(\s*Doc\.\s*SEI\s*(?:n|N)(?:º|o)?\s*([\w/.-]+)\)', re.IGNORECASE)
+        pattern_carta = re.compile(
+            r'Carta\s+(?:CRC[/\s]*REG|SAP/PER/ARPE|CRA[/\s]*REG|SOCICAM[\w/\s]*)\s+(?:n|N)?(?:º|o|\.)?\s*([\w/.-]+)(?:,\s*de\s*(\d{2}/\d{2}/\d{4}))?(?:\s*\(\s*Doc\.\s*SEI\s*(?:n|N)?(?:º|o|\.)?\s*([\w/.-]+)\))?',
+            re.IGNORECASE,
+        )
         for p in doc.paragraphs:
             m = pattern_carta.search(p.text)
             if m:
                 meta_dict["carta_num_prev"] = m.group(1)
-                meta_dict["carta_data_prev"] = m.group(2)
-                meta_dict["carta_sei_prev"] = m.group(3)
+                if m.group(2):
+                    meta_dict["carta_data_prev"] = m.group(2)
+                if m.group(3):
+                    meta_dict["carta_sei_prev"] = m.group(3)
                 break
 
         # Inspecionar Quadro 1 para data_vistoria_prev e contagem de pendências
@@ -199,7 +206,7 @@ def extrair_metadados_anterior(documento_anterior: Any) -> MetadadosMonitorament
                         continue
                     if len(cells) >= 3 and cells[0].text.strip() == cells[1].text.strip() == cells[2].text.strip():
                         continue
-                    if "pendente" in txt_last or meta_dict["is_fiscalizacao"] or "não sanad" in txt_last:
+                    if "parcial" in txt_last or "pendente" in txt_last or meta_dict["is_fiscalizacao"] or "não sanad" in txt_last:
                         p_count += 1
                     elif len(cells) >= 3 and not any(ok in txt_last for ok in ["sanad", "atendid", "resolvid", "cumprid"]):
                         p_count += 1
@@ -242,7 +249,9 @@ def extrair_linhas_quadro1_anterior(documento_anterior: Any) -> List[Quadro1Item
                     txt = cell.text.strip().upper()
                     if any(k in txt for k in ["REFERÊNCIA", "REFERENCIA", "IDENTIFICAÇÃO", "IDENTIFICACAO", "ID.NC", "ID NC", "ID_NC", "ITEM"]):
                         col_id = c_idx
-                    elif any(k in txt for k in ["CONSTATAÇÃO", "CONSTATACAO", "DESCRIÇÃO", "DESCRICAO", "INFORMAÇÃO", "INFORMACAO", "NÃO CONFORMIDADE", "NAO CONFORMIDADE"]):
+                    elif c_idx == 0 and ("NÃO CONFORMIDADE" in txt or "NAO CONFORMIDADE" in txt):
+                        col_id = 0
+                    elif any(k in txt for k in ["CONSTATAÇÃO", "CONSTATACAO", "DESCRIÇÃO", "DESCRICAO", "INFORMAÇÃO", "INFORMACAO"]):
                         if c_idx != col_id:
                             col_desc = c_idx
 
@@ -305,18 +314,20 @@ def extrair_ncs_e_fotos_anterior(
             for r_idx in range(min(2, len(quadro1.rows))):
                 for c_idx, cell in enumerate(quadro1.rows[r_idx].cells):
                     txt = cell.text.strip().upper()
-                    if "IDENTIFICAÇÃO" in txt or "ID.NC" in txt:
+                    if "IDENTIFICAÇÃO" in txt or "ID.NC" in txt or (c_idx == 0 and "NÃO CONFORMIDADE" in txt):
                         col_id = c_idx
                     elif "DESCRIÇÃO" in txt or "CONSTATAÇÃO" in txt:
                         col_desc = c_idx
                     elif "REGISTRO FOTOGRÁFICO" in txt:
                         col_foto = c_idx
-                    elif "DETERMINAÇÃO" in txt or "SITUAÇÃO" in txt:
+                    elif "DETERMINAÇÃO" in txt or "SITUAÇÃO" in txt or "AVALIAÇÃO" in txt:
                         col_det = c_idx
 
             for row in quadro1.rows:
                 cells = [c.text.strip() for c in row.cells]
                 if not cells or len(cells) <= max(col_id, col_desc):
+                    continue
+                if len(cells) >= 3 and cells[0] == cells[1] == cells[2]:
                     continue
 
                 txt_id = cells[col_id]
@@ -332,6 +343,14 @@ def extrair_ncs_e_fotos_anterior(
                     "constatacao": txt_desc,
                     "foto_ref": txt_foto
                 }
+                m_code_id = re.search(nc_pattern, txt_id)
+                if m_code_id:
+                    short_id = m_code_id.group(1).strip()
+                    status_ncs[short_id] = txt_det
+                    nc_details[short_id] = {
+                        "constatacao": txt_desc,
+                        "foto_ref": txt_foto
+                    }
 
                 if txt_foto:
                     foto_to_id_map[txt_foto.upper().strip()] = txt_id

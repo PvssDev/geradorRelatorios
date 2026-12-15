@@ -468,3 +468,468 @@ class BaseMonitoramentoMixin:
         new_title = title.replace("FISCALIZAÇÃO", "MONITORAMENTO") if title else None
         return (new_title, self._replace_text(paragraphs))
 
+    # =========================================================================
+    # ESQUELETO ESTRUTURAL UNIFICADO DE MONITORAMENTO (CRA / CRC / SOCICAM)
+    # =========================================================================
+
+    @property
+    def default_ctr_fallback(self) -> str:
+        return "01/2026"
+
+    @property
+    def quadro1_nota_rodape(self) -> str:
+        return ""
+
+    @property
+    def default_local_apendice(self) -> str:
+        return "Concessão"
+
+    def get_capa_contrato_linhas(self, row) -> list:
+        return [f"CONTRATO {self.default_contrato}"]
+
+    def get_process_sei_texts(self, row, ano=None) -> list:
+        from utils import extrair_mes_ano_numerico, extrair_ano
+
+        if isinstance(row, (str, int)) and ano is None:
+            ano_str = str(row)
+            mes_ano = f"01/{ano_str}"
+            id_fallback = mes_ano
+        else:
+            data_val = ""
+            if row is not None:
+                data_val = row.get("Data", "") if hasattr(row, "get") else (row["Data"] if "Data" in row else "")
+            ano = ano or extrair_ano(data_val)
+            mes_ano = extrair_mes_ano_numerico(data_val)
+            id_fallback = self._resolver_id_monitoramento(row, "") or mes_ano or self.default_ctr_fallback
+
+        n_curr_str = f"{self.N_curr}º" if getattr(self, "N_curr", None) else "1º"
+        ctr_val = id_fallback
+        sei_raw = str(getattr(self, "processo_sei_prev", "") or "").strip()
+        sei_val = (
+            sei_raw
+            if (sei_raw and "xxxx" not in sei_raw.lower())
+            else PROCESSO_SEI_PLACEHOLDER
+        )
+        return [
+            f"RELATÓRIO DO {n_curr_str} MONITORAMENTO DO PROCESSO DE FISCALIZAÇÃO TÉCNICO-OPERACIONAL CTR Nº {ctr_val}",
+            f"PROCESSO SEI Nº {sei_val}",
+        ]
+
+    def get_quadro1_headers_monitoramento(self, datas_vistoria: str, carta_ref: str) -> list:
+        return [
+            "NÃO CONFORMIDADE",
+            "MANIFESTAÇÃO CONCESSIONÁRIA",
+            f"CONSTATAÇÃO ARPE\n({datas_vistoria})" if datas_vistoria else "CONSTATAÇÃO ARPE",
+            "AVALIAÇÃO ARPE",
+        ]
+
+    def get_quadro1_col_widths_monitoramento(self) -> list:
+        from docx.shared import Inches
+        return [Inches(2.53), Inches(1.60), Inches(1.56), Inches(1.60)]
+
+    def get_resultados_distribuicao_complemento(self, row, ncs_reais) -> str:
+        return ""
+
+    def get_pos_quadro1_complemento(self, contagens: dict) -> str:
+        if int(contagens.get("acompanhamento", 0)) > 0:
+            return (
+                " Nos itens ainda não solucionados integralmente, permanecem registros que "
+                "demandam continuidade das intervenções corretivas e acompanhamento técnico."
+            )
+        return ""
+
+    def _hidratar_metadados_anteriores(self, documento_anterior) -> object:
+        from services.previous_report.previous_report_audit_service import extrair_metadados_anterior
+
+        if documento_anterior is not None:
+            self.documento_anterior = documento_anterior
+        meta = extrair_metadados_anterior(getattr(self, "documento_anterior", None))
+        if documento_anterior is not None or getattr(self, "ctr_num", "XX/XXXX") == "XX/XXXX":
+            self.N_prev = meta.n_prev
+            self.N_curr = meta.n_curr
+            self.ctr_num = meta.ctr_num if meta.ctr_num != "XX/XXXX" else (
+                self.ctr_num if getattr(self, "ctr_num", "XX/XXXX") != "XX/XXXX" else self.default_ctr_fallback
+            )
+            self.processo_sei_prev = (
+                meta.processo_sei_prev
+                if meta.processo_sei_prev not in ("XXXXXXXX", "xxxxxxxx", "xxxxxxxx-xxx", "")
+                else getattr(self, "processo_sei_prev", "xxxxxxxx-xxx")
+            )
+            self.data_vistoria_prev = meta.data_vistoria_prev
+            self.oficio_num_prev = meta.oficio_num_prev
+            self.oficio_data_prev = meta.oficio_data_prev
+            self.carta_num_prev = meta.carta_num_prev
+            self.carta_data_prev = meta.carta_data_prev
+            self.carta_sei_prev = meta.carta_sei_prev
+            self.N_ncs_pendentes_prev = meta.n_ncs_pendentes_prev
+        return meta
+
+    def _filtrar_ncs_monitoramento(self, row, nc_df):
+        import pandas as pd
+
+        if nc_df is None or nc_df.empty:
+            return pd.DataFrame()
+
+        id_fisc = self._resolver_id_monitoramento(row, "")
+        current_ncs = nc_df.copy()
+        if id_fisc and "ID da Fiscalização" in nc_df.columns:
+            mask_id = nc_df["ID da Fiscalização"].astype(str).str.strip() == id_fisc
+            filtradas = nc_df[mask_id].copy()
+            if not filtradas.empty:
+                current_ncs = filtradas
+
+        cols_check = [
+            c
+            for c in [
+                "Não Conformidade",
+                "Identificação",
+                "Observações",
+                "Legenda da Foto",
+                "Determinação",
+                "Foto",
+                "Fotos",
+            ]
+            if c in current_ncs.columns
+        ]
+        if cols_check:
+            mask_nc = (
+                current_ncs[cols_check]
+                .fillna("")
+                .astype(str)
+                .apply(lambda r_c: any(v.strip() != "" for v in r_c), axis=1)
+            )
+            return current_ncs[mask_nc].copy()
+        return current_ncs
+
+    def gerar_capa_monitoramento(self, doc, logo_path: str, row, documento_anterior) -> None:
+        """Renderiza a capa padronizada de Monitoramento (CRA, CRC e SOCICAM)."""
+        import os
+        from docx.shared import Pt, Inches
+        from docx.enum.text import WD_ALIGN_PARAGRAPH
+
+        style = doc.styles["Normal"]
+        style.font.name = "Aptos"
+
+        section = doc.sections[0]
+        section.page_width = Inches(8.27)
+        section.page_height = Inches(11.69)
+        section.top_margin = Inches(0.5)
+        section.bottom_margin = Inches(0.5)
+        section.left_margin = Inches(0.5)
+        section.right_margin = Inches(0.5)
+
+        meta = self._hidratar_metadados_anteriores(documento_anterior)
+        n_curr_str = f"{self.N_curr}º" if getattr(self, "N_curr", None) else "1º"
+        ctr_display = (
+            self.ctr_num
+            if meta.ctr_num != "XX/XXXX"
+            else self._resolver_id_monitoramento(row, self.ctr_num)
+        )
+
+        def add_cover_p(text: str, bold: bool = True, size_pt: int = 12, space_after: int = 6):
+            p = doc.add_paragraph()
+            p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            p.paragraph_format.space_after = Pt(space_after)
+            p.paragraph_format.space_before = Pt(0)
+            p.paragraph_format.line_spacing = 1.15
+            if text:
+                run = p.add_run(text)
+                run.font.name = "Aptos"
+                run.font.size = Pt(size_pt)
+                run.bold = bold
+            return p
+
+        add_cover_p("", bold=False, size_pt=12, space_after=6)
+        add_cover_p("", bold=False, size_pt=12, space_after=6)
+        add_cover_p("COORDENADORIA DE TRANSPORTES E RODOVIAS", bold=True, size_pt=12, space_after=4)
+        add_cover_p(f"RELATÓRIO DO {n_curr_str} MONITORAMENTO DO PROCESSO", bold=True, size_pt=12, space_after=4)
+        add_cover_p(f"DE FISCALIZAÇÃO TÉCNICO-OPERACIONAL CTR Nº {ctr_display}", bold=True, size_pt=12, space_after=12)
+
+        base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        capa_mon = os.path.join(base_dir, "assets", "capa_monitoramento.png")
+        if not os.path.exists(capa_mon):
+            capa_mon = os.path.join(base_dir, "assets", "capa_1.png")
+        if not os.path.exists(capa_mon):
+            capa_mon = logo_path
+
+        if capa_mon and os.path.exists(capa_mon):
+            doc.add_picture(capa_mon, width=Inches(5.90))
+            doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
+            doc.paragraphs[-1].paragraph_format.space_after = Pt(14)
+            doc.paragraphs[-1].paragraph_format.space_before = Pt(12)
+
+        add_cover_p("", bold=False, size_pt=11, space_after=6)
+        for linha_ct in self.get_capa_contrato_linhas(row):
+            add_cover_p(linha_ct, bold=True, size_pt=11, space_after=4)
+
+        sei_raw = str(getattr(self, "processo_sei_prev", "") or "").strip()
+        sei_display = (
+            sei_raw
+            if (sei_raw and "xxxx" not in sei_raw.lower())
+            else PROCESSO_SEI_PLACEHOLDER
+        )
+        add_cover_p("", bold=False, size_pt=11, space_after=6)
+        add_cover_p(f"PROCESSO SEI Nº {sei_display}", bold=True, size_pt=11, space_after=6)
+
+    def get_sumario_linhas_monitoramento(self, row, nc_df=None) -> list:
+        from utils import formatar_mes_ano
+        from core.rules.monitoramento_rules import formatar_datas_vistoria_monitoramento
+
+        try:
+            data_val = row.get("Data", "") if hasattr(row, "get") else row["Data"]
+            mes_ano = formatar_mes_ano(data_val).upper().replace(", ", "/")
+        except Exception:
+            mes_ano = "NOVEMBRO/2026"
+
+        datas_vistoria = formatar_datas_vistoria_monitoramento(row)
+        return [
+            "1.\tINTRODUÇÃO\t4",
+            "2.\tOBJETIVO\t4",
+            f"3.\tRESULTADOS DO MONITORAMENTO – {mes_ano}\t5",
+            "4.\tCONCLUSÃO E RECOMENDAÇÃO\t7",
+            f"\tAPÊNDICE - MEMORIAL FOTOGRÁFICO - VISTORIAS REALIZADAS EM {datas_vistoria}\t8",
+        ]
+
+    def gerar_secoes_monitoramento(self, doc, row, nc_df, total_achados: int, documento_anterior=None) -> None:
+        """Gera as Seções 1, 2 e o cabeçalho/introdução da Seção 3 no padrão unificado."""
+        from docx.shared import Pt
+        from docx.enum.text import WD_ALIGN_PARAGRAPH
+        from utils import adicionar_titulo_secao, formatar_data_extenso, formatar_mes_ano
+        from services.previous_report.previous_report_audit_service import extrair_linhas_quadro1_anterior
+        from core.rules.monitoramento_rules import (
+            numero_feminino_por_extenso,
+            formatar_datas_vistoria_monitoramento,
+            formatar_equipe_especialistas,
+        )
+
+        if documento_anterior is not None:
+            self._hidratar_metadados_anteriores(documento_anterior)
+
+        N_prev = getattr(self, "N_prev", 0)
+        N_curr = getattr(self, "N_curr", 1)
+        ctr_num = getattr(self, "ctr_num", self.default_ctr_fallback)
+        n_prev_str = f"{N_prev}º" if N_prev else "1º"
+        n_curr_str = f"{N_curr}º"
+
+        data_raw = row.get("Data", "") if hasattr(row, "get") else row["Data"]
+        data_extenso = formatar_data_extenso(data_raw)
+        datas_vistoria = formatar_datas_vistoria_monitoramento(row)
+        try:
+            mes_ano_cap = formatar_mes_ano(data_raw).upper().replace(", ", "/")
+        except Exception:
+            mes_ano_cap = "NOVEMBRO/2026"
+
+        itens_prev = extrair_linhas_quadro1_anterior(getattr(self, "documento_anterior", None))
+        ncs_reais = self._filtrar_ncs_monitoramento(row, nc_df)
+
+        qtd_analisadas = (
+            len(ncs_reais)
+            if not ncs_reais.empty
+            else (getattr(self, "N_ncs_pendentes_prev", 0) or len(itens_prev) or int(total_achados or 0))
+        )
+
+        raw_resp = row.get("Pessoal Responsável", "") if hasattr(row, "get") else ""
+        equipe_fmt = formatar_equipe_especialistas(raw_resp)
+
+        def add_p(text: str, bold: bool = False):
+            p = doc.add_paragraph()
+            p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+            p.paragraph_format.space_after = Pt(6)
+            p.paragraph_format.line_spacing = 1.15
+            run = p.add_run(text)
+            run.font.name = "Aptos"
+            run.font.size = Pt(11)
+            run.bold = bold
+            return p
+
+        # 1. INTRODUÇÃO
+        adicionar_titulo_secao(doc, "1. INTRODUÇÃO")
+        doc.add_paragraph()
+        for p_runs in self._obter_paragrafos_intro_monitoramento(
+            row=row,
+            ctr_num=ctr_num,
+            n_curr_str=n_curr_str,
+            n_prev_str=n_prev_str,
+            is_fiscalizacao=(N_prev == 0),
+            data_extenso=data_extenso,
+            val_ncs=getattr(self, "N_ncs_pendentes_prev", 0) or qtd_analisadas,
+        ):
+            add_p(p_runs[0][0])
+
+        # 2. OBJETIVO
+        adicionar_titulo_secao(doc, "2. OBJETIVO")
+        doc.add_paragraph()
+        for p_runs in self._obter_paragrafos_objetivo_monitoramento(
+            row=row,
+            ctr_num=ctr_num,
+            n_curr_str=n_curr_str,
+            datas_vistoria=datas_vistoria,
+            equipe_formatada=equipe_fmt,
+        ):
+            add_p(p_runs[0][0])
+
+        # 3. RESULTADOS DO MONITORAMENTO – MÊS/ANO
+        adicionar_titulo_secao(doc, f"3. RESULTADOS DO MONITORAMENTO – {mes_ano_cap}")
+        doc.add_paragraph()
+        complemento_dist = self.get_resultados_distribuicao_complemento(row, ncs_reais)
+        if qtd_analisadas <= 0:
+            add_p(
+                "Não há não conformidades pendentes registradas para análise neste ciclo de monitoramento."
+            )
+        elif qtd_analisadas == 1:
+            add_p(
+                f"Foi analisada uma não conformidade ainda pendente{complemento_dist}. "
+                "O Quadro 1, a seguir, reúne o registro e a avaliação correspondente."
+            )
+        else:
+            qtd_ext = numero_feminino_por_extenso(qtd_analisadas)
+            add_p(
+                f"Foram analisadas as {qtd_ext} não conformidades ainda pendentes{complemento_dist}. "
+                "O Quadro 1, a seguir, reúne os principais registros e a avaliação correspondente."
+            )
+
+    def render_quadros_monitoramento(self, doc, row, nc_df) -> None:
+        """Renderiza o Quadro 1 (4 colunas) + nota opcional + parágrafo síntese quantitativo pós-Quadro 1."""
+        from docx.shared import Pt
+        from docx.enum.text import WD_ALIGN_PARAGRAPH
+        from services.previous_report.previous_report_audit_service import extrair_linhas_quadro1_anterior
+        from monitoramento_utils import criar_tabela_quadro1_monitoramento
+        from core.rules.monitoramento_rules import (
+            calcular_contagens_situacao_monitoramento,
+            formatar_sintese_pos_quadro1,
+            formatar_datas_vistoria_monitoramento,
+        )
+
+        ncs_reais = self._filtrar_ncs_monitoramento(row, nc_df)
+        itens_prev = extrair_linhas_quadro1_anterior(getattr(self, "documento_anterior", None))
+        ncs_from_prev = [
+            {"id_nc": it.id_nc, "info_ou_constatacao": it.info_ou_constatacao}
+            for it in itens_prev
+        ]
+
+        p_q = doc.add_paragraph()
+        p_q.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        p_q.paragraph_format.space_before = Pt(4)
+        p_q.paragraph_format.space_after = Pt(6)
+        r_q = p_q.add_run("Quadro 1 – Análise das Não Conformidades Pendentes")
+        r_q.bold = True
+        r_q.font.name = "Aptos"
+        r_q.font.size = Pt(11)
+
+        datas_vistoria = formatar_datas_vistoria_monitoramento(row)
+        carta_ref = getattr(self, "carta_num_prev", "")
+        headers = self.get_quadro1_headers_monitoramento(datas_vistoria, carta_ref)
+        col_widths = self.get_quadro1_col_widths_monitoramento()
+        local_val = ""
+        if row is not None:
+            local_val = str(row.get("Local", "") if hasattr(row, "get") else (row["Local"] if "Local" in row else "")).strip()
+
+        criar_tabela_quadro1_monitoramento(
+            doc,
+            headers,
+            ncs_from_prev,
+            ncs_reais,
+            col_widths,
+            concessao=self.key,
+            fallback_local=local_val,
+        )
+
+        if self.quadro1_nota_rodape:
+            p_nota = doc.add_paragraph()
+            p_nota.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+            p_nota.paragraph_format.space_before = Pt(4)
+            p_nota.paragraph_format.space_after = Pt(6)
+            p_nota.paragraph_format.line_spacing = 1.15
+            run_nota = p_nota.add_run(self.quadro1_nota_rodape)
+            run_nota.font.name = "Aptos"
+            run_nota.font.size = Pt(10)
+            run_nota.italic = True
+        else:
+            doc.add_paragraph()
+
+        registros_list = (
+            ncs_reais.to_dict("records")
+            if not ncs_reais.empty
+            else [{"Situação": "Pendente"} for _ in ncs_from_prev]
+        )
+        contagens = calcular_contagens_situacao_monitoramento(registros_list)
+        if contagens["total"] > 0:
+            sintese = formatar_sintese_pos_quadro1(contagens)
+            comp = self.get_pos_quadro1_complemento(contagens)
+            p_pos = doc.add_paragraph()
+            p_pos.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+            p_pos.paragraph_format.space_before = Pt(4)
+            p_pos.paragraph_format.space_after = Pt(6)
+            p_pos.paragraph_format.line_spacing = 1.15
+            r_pos = p_pos.add_run(f"A análise da ARPE, conforme o Quadro 1, indica {sintese}.{comp}")
+            r_pos.font.name = "Aptos"
+            r_pos.font.size = Pt(11)
+
+    def render_apendices_monitoramento(
+        self,
+        doc,
+        row,
+        ncs_reais,
+        fotos_dir,
+        data_fisc,
+        criar_grade_fotos_fn,
+    ) -> None:
+        """Renderiza o Apêndice comparativo no padrão unificado mantendo a grade fotográfica."""
+        from docx.shared import Pt
+        from docx.enum.text import WD_ALIGN_PARAGRAPH
+        from utils import adicionar_titulo_secao
+        from core.rules.monitoramento_rules import formatar_datas_vistoria_monitoramento
+
+        datas_vistoria = formatar_datas_vistoria_monitoramento(row)
+        if datas_vistoria == "XX/XX/XXXX" and data_fisc:
+            datas_vistoria = str(data_fisc)
+
+        p_ap = adicionar_titulo_secao(
+            doc,
+            f"APÊNDICE - MEMORIAL FOTOGRÁFICO - VISTORIAS REALIZADAS EM {datas_vistoria}",
+        )
+        p_ap.paragraph_format.page_break_before = True
+
+        n_prev = getattr(self, "N_prev", 0)
+        n_curr = getattr(self, "N_curr", 1) or 1
+        origem_esq = (
+            "na fiscalização inicial"
+            if not n_prev or n_prev <= 0
+            else f"no {n_prev}º monitoramento"
+        )
+        n_curr_str = f"{n_curr}º"
+
+        p_desc = doc.add_paragraph()
+        p_desc.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+        p_desc.paragraph_format.space_before = Pt(6)
+        p_desc.paragraph_format.space_after = Pt(12)
+        p_desc.paragraph_format.line_spacing = 1.15
+        r_desc = p_desc.add_run(
+            f"Apresentam-se, a seguir, os registros fotográficos das não conformidades identificadas durante o monitoramento, "
+            f"mediante comparação entre as evidências coletadas {origem_esq} (Foto à esquerda) e no {n_curr_str} monitoramento "
+            f"(Foto à direita). As imagens permitem visualizar a evolução das condições observadas, corroborando as constatações "
+            "descritas no Quadro 1."
+        )
+        r_desc.font.name = "Aptos"
+        r_desc.font.size = Pt(11)
+
+        local_val = ""
+        if row is not None:
+            local_val = str(
+                row.get("Local", "")
+                if hasattr(row, "get")
+                else (row["Local"] if "Local" in row else "")
+            ).strip()
+        if not local_val or local_val in ("=Local=", "nan", "None"):
+            local_val = self.default_local_apendice
+
+        ncs_filtradas = self._filtrar_ncs_monitoramento(row, ncs_reais)
+        if not ncs_filtradas.empty:
+            criar_grade_fotos_fn(doc, ncs_filtradas, local_val, fotos_dir, data_fisc, self.key)
+        else:
+            p_empty = doc.add_paragraph()
+            r_empty = p_empty.add_run("Nenhuma foto de não conformidade anexada.")
+            r_empty.font.name = "Aptos"
+            r_empty.font.size = Pt(11)
+
+

@@ -81,22 +81,24 @@ export const RegistroActionFooter: React.FC<RegistroActionFooterProps> = ({
           </span>
         </button>
 
-        <button
-          type="button"
-          className={`${registroBtn.secondary} py-3.5 px-5`}
-          disabled={!podeRelacionar || Boolean(registroExistenteComFoto)}
-          title={
-            registroExistenteComFoto
-              ? `Esta foto já possui cadastro próprio (Item #${registroExistenteComFoto["Nº"]}) e não pode ser relacionada como 2ª foto`
-              : podeRelacionar
-              ? "Abrir janela para vincular uma 2ª foto a uma ocorrência já registrada (máx. 2 fotos por NC)"
-              : "Cadastre ao menos uma ocorrência e envie fotos para habilitar o relacionamento"
-          }
-          onClick={onOpenRelacionar}
-        >
-          <Link2 className="h-4 w-4" />
-          Relacionar Foto
-        </button>
+        {!isMonitoring && (
+          <button
+            type="button"
+            className={`${registroBtn.secondary} py-3.5 px-5`}
+            disabled={!podeRelacionar || Boolean(registroExistenteComFoto)}
+            title={
+              registroExistenteComFoto
+                ? `Esta foto já possui cadastro próprio (Item #${registroExistenteComFoto["Nº"]}) e não pode ser relacionada como 2ª foto`
+                : podeRelacionar
+                ? "Abrir janela para vincular uma 2ª foto a uma ocorrência já registrada (máx. 2 fotos por NC)"
+                : "Cadastre ao menos uma ocorrência e envie fotos para habilitar o relacionamento"
+            }
+            onClick={onOpenRelacionar}
+          >
+            <Link2 className="h-4 w-4" />
+            Relacionar Foto
+          </button>
+        )}
       </div>
 
       {isFotoBloqueada && blockedSummaryItem && (

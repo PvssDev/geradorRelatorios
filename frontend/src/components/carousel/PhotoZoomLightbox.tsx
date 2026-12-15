@@ -15,7 +15,7 @@ export const PhotoZoomLightbox: React.FC<PhotoZoomLightboxProps> = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 animate-in fade-in"
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/85 p-4 animate-in fade-in"
       onClick={onClose}
     >
       <div

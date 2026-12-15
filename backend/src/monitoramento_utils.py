@@ -219,45 +219,140 @@ def contar_registros_quadros_anterior(documento_anterior):
         print(f"Erro ao contar registros dos quadros: {e}")
     return total
 
-def criar_tabela_quadro1_monitoramento(doc, headers, ncs_from_prev, ncs_reais, col_widths=None):
+def criar_tabela_quadro1_monitoramento(
+    doc,
+    headers,
+    ncs_from_prev,
+    ncs_reais,
+    col_widths=None,
+    concessao: str = "",
+    fallback_local: str = "",
+):
     """
-    Cria a tabela comparativa do Quadro 1 (3 colunas) para relatórios de monitoramento.
+    Cria a tabela comparativa do Quadro 1 para relatórios de monitoramento.
+    Suporta o padrão unificado de 4 colunas (NÃO CONFORMIDADE | MANIFESTAÇÃO | CONSTATAÇÃO ARPE | AVALIAÇÃO ARPE)
+    com faixas separadoras mescladas por sentido/terminal, mantendo retrocompatibilidade caso 3 cabeçalhos sejam passados.
     """
+    import re
+    import pandas as pd
     from docx.shared import Pt, Inches
     from docx.enum.text import WD_ALIGN_PARAGRAPH
     from docx.enum.table import WD_TABLE_ALIGNMENT, WD_CELL_VERTICAL_ALIGNMENT
     from sections.quadros.quadros import set_cell_shading, set_cell_margins, set_table_borders
+    from core.rules.monitoramento_rules import (
+        normalizar_situacao_monitoramento,
+        normalizar_faixa_grupo_quadro1,
+    )
 
-    ncs_from_prev = [
+    ncs_prev_clean = [
         item for item in (ncs_from_prev or [])
         if isinstance(item, dict) and item.get("type") != "section" and item.get("id_nc")
     ]
 
-    if not ncs_from_prev:
-        if ncs_reais is None or ncs_reais.empty:
-            p_empty = doc.add_paragraph()
-            p_empty.alignment = WD_ALIGN_PARAGRAPH.CENTER
-            run = p_empty.add_run("Nenhuma Não Conformidade registrada.")
-            run.font.name = 'Aptos'
-            run.font.size = Pt(10)
-            return None
-        for _, nc_row in ncs_reais.iterrows():
-            ident = str(nc_row.get("Identificação", "")).strip()
-            desc = str(nc_row.get("Não Conformidade", "")).strip()
-            ncs_from_prev.append({
-                "id_nc": f"{ident} - {desc}" if ident else desc,
-                "info_ou_constatacao": str(nc_row.get("Observações", nc_row.get("Legenda da Foto", ""))).strip()
+    num_cols = len(headers) if headers else 4
+
+    # Monta linhas normalizadas combinando ncs_reais e fallback de ncs_prev_clean
+    rows_data = []
+    if ncs_reais is not None and not ncs_reais.empty:
+        for row_idx, (_, nc_row) in enumerate(ncs_reais.reset_index(drop=True).iterrows()):
+            def _s(col_name: str) -> str:
+                val = nc_row.get(col_name, "")
+                if val is None or (isinstance(val, float) and pd.isna(val)):
+                    return ""
+                txt = re.sub(r"\s+", " ", str(val)).strip()
+                return "" if txt.lower() in ("nan", "none") else txt
+
+            ident = _s("Identificação")
+            prev_match = None
+            if ident and not ident.lower().startswith("foto"):
+                for p_it in ncs_prev_clean:
+                    pid = str(p_it.get("id_nc", "")).strip()
+                    if pid and (ident.lower() == pid.lower() or ident.lower() in pid.lower()):
+                        prev_match = p_it
+                        break
+            if not prev_match and row_idx < len(ncs_prev_clean):
+                prev_match = ncs_prev_clean[row_idx]
+                if not ident or ident.lower().startswith("foto"):
+                    raw_pid = str(prev_match.get("id_nc", "")).strip()
+                    ident = raw_pid.splitlines()[0].strip() if raw_pid else ""
+
+            nc_desc = _s("Não Conformidade")
+            if not nc_desc and prev_match:
+                raw_pid = str(prev_match.get("id_nc", "")).strip()
+                if "\n" in raw_pid:
+                    nc_desc = " ".join(l.strip() for l in raw_pid.splitlines()[1:] if l.strip())
+                else:
+                    nc_desc = str(prev_match.get("info_ou_constatacao", "")).strip()
+
+            manifestacao = _s("Determinação")
+            constatacao = _s("Observações") or _s("Legenda da Foto")
+            if not constatacao and prev_match:
+                constatacao = str(prev_match.get("info_ou_constatacao", "")).strip()
+
+            situacao_canon = normalizar_situacao_monitoramento(_s("Situação") or "Pendente")
+            analise = _s("Análise ARPE")
+            pista_ou_term = _s("Terminal") if "SOCICAM" in str(concessao).upper() else _s("Pista")
+
+            rows_data.append({
+                "ident": ident,
+                "nc_desc": nc_desc,
+                "manifestacao": manifestacao,
+                "constatacao": constatacao,
+                "situacao": situacao_canon,
+                "analise": analise,
+                "grupo": normalizar_faixa_grupo_quadro1(concessao, pista_ou_term, fallback_local) if concessao else None,
+            })
+    elif ncs_prev_clean:
+        for p_it in ncs_prev_clean:
+            raw_pid = str(p_it.get("id_nc", "")).strip()
+            lines_pid = [l.strip() for l in raw_pid.splitlines() if l.strip()]
+            ident = lines_pid[0] if lines_pid else raw_pid
+            nc_desc = " ".join(lines_pid[1:]) if len(lines_pid) > 1 else ""
+            rows_data.append({
+                "ident": ident,
+                "nc_desc": nc_desc,
+                "manifestacao": "",
+                "constatacao": str(p_it.get("info_ou_constatacao", "")).strip(),
+                "situacao": "Pendente",
+                "analise": "",
+                "grupo": None,
             })
 
-    table = doc.add_table(rows=1 + len(ncs_from_prev), cols=3)
-    table.style = 'Table Grid'
+    if not rows_data:
+        p_empty = doc.add_paragraph()
+        p_empty.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        run = p_empty.add_run("Nenhuma Não Conformidade registrada.")
+        run.font.name = "Aptos"
+        run.font.size = Pt(10)
+        return None
+
+    # Constrói sequência de linhas (intercalando faixas de grupo quando houver mudança)
+    render_sequence = []
+    ultimo_grupo = None
+    grupos_distintos = [r["grupo"] for r in rows_data if r.get("grupo")]
+    usar_faixas = num_cols == 4 and len(grupos_distintos) > 0 and (
+        "SOCICAM" not in str(concessao).upper() or len(set(grupos_distintos)) > 1
+    )
+
+    for r_item in rows_data:
+        grp = r_item.get("grupo")
+        if usar_faixas and grp and grp != ultimo_grupo:
+            render_sequence.append({"type": "group", "label": grp})
+            ultimo_grupo = grp
+        render_sequence.append({"type": "data", "data": r_item})
+
+    table = doc.add_table(rows=1 + len(render_sequence), cols=num_cols)
+    table.style = "Table Grid"
     set_table_borders(table)
     table.alignment = WD_TABLE_ALIGNMENT.CENTER
     table.autofit = False
     table.allow_autofit = False
 
     if not col_widths:
-        col_widths = [Inches(2.50), Inches(3.80), Inches(1.27)]
+        if num_cols == 4:
+            col_widths = [Inches(2.53), Inches(1.60), Inches(1.56), Inches(1.60)]
+        else:
+            col_widths = [Inches(2.50), Inches(3.80), Inches(1.27)]
 
     for r in table.rows:
         for c_idx, width in enumerate(col_widths):
@@ -267,71 +362,151 @@ def criar_tabela_quadro1_monitoramento(doc, headers, ncs_from_prev, ncs_reais, c
     # Cabeçalho
     for c_idx, text in enumerate(headers):
         cell = table.cell(0, c_idx)
-        set_cell_shading(cell, "BFBFBF")
-        set_cell_margins(cell, top=100, bottom=100, left=150, right=150)
+        set_cell_shading(cell, "BEBEBE")
+        set_cell_margins(cell, top=100, bottom=100, left=120, right=120)
         cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
         p = cell.paragraphs[0]
         p.alignment = WD_ALIGN_PARAGRAPH.CENTER
         p.paragraph_format.space_before = Pt(0)
         p.paragraph_format.space_after = Pt(0)
-        p.paragraph_format.line_spacing = 1.0
+        p.paragraph_format.line_spacing = 1.05
         run = p.add_run(text)
         run.font.name = "Aptos"
-        run.font.size = Pt(10)
+        run.font.size = Pt(10.5)
         run.bold = True
 
-    # Preencher dados
-    for idx, item in enumerate(ncs_from_prev, 1):
-        id_nc_val = item["id_nc"]
-        info_val = item["info_ou_constatacao"]
+    total_width = sum((w for w in col_widths), Inches(0))
 
-        situacao_val = "PENDENTE"
-        target_id = id_nc_val.strip().lower()
-        if ncs_reais is not None and not ncs_reais.empty:
-            for _, nc_row in ncs_reais.iterrows():
-                curr_id = str(nc_row.get("Identificação", "")).strip().lower()
-                if curr_id and (target_id == curr_id or curr_id in target_id):
-                    situacao_val = str(nc_row.get("Situação", "PENDENTE")).strip().upper()
-                    break
+    for idx, entry in enumerate(render_sequence, 1):
+        if entry["type"] == "group":
+            c_first = table.cell(idx, 0)
+            c_last = table.cell(idx, num_cols - 1)
+            merged = c_first.merge(c_last)
+            merged.width = total_width
+            set_cell_shading(merged, "E5E5E5")
+            set_cell_margins(merged, top=80, bottom=80, left=120, right=120)
+            merged.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
+            pg = merged.paragraphs[0]
+            pg.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            pg.paragraph_format.space_before = Pt(0)
+            pg.paragraph_format.space_after = Pt(0)
+            rg = pg.add_run(entry["label"])
+            rg.font.name = "Aptos"
+            rg.font.size = Pt(10.5)
+            rg.bold = True
+            continue
 
-        # Coluna 0
-        c0 = table.cell(idx, 0)
-        set_cell_margins(c0, top=100, bottom=100, left=150, right=150)
-        c0.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
+        d = entry["data"]
+        ident = d["ident"]
+        nc_desc = d["nc_desc"]
+        manifestacao = d["manifestacao"]
+        constatacao = d["constatacao"]
+        situacao_upper = d["situacao"].upper()
+        analise = d["analise"]
+
+        if num_cols == 3:
+            c0, c1, c2 = table.cell(idx, 0), table.cell(idx, 1), table.cell(idx, 2)
+            for c in (c0, c1, c2):
+                set_cell_margins(c, top=100, bottom=100, left=120, right=120)
+                c.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
+            p0 = c0.paragraphs[0]
+            p0.alignment = WD_ALIGN_PARAGRAPH.LEFT
+            r0 = p0.add_run(f"{ident} - {nc_desc}" if (ident and nc_desc and nc_desc != ident) else (ident or nc_desc))
+            r0.font.name = "Aptos"
+            r0.font.size = Pt(10)
+
+            p1 = c1.paragraphs[0]
+            p1.alignment = WD_ALIGN_PARAGRAPH.LEFT
+            r1 = p1.add_run(constatacao or manifestacao or "—")
+            r1.font.name = "Aptos"
+            r1.font.size = Pt(10)
+
+            p2 = c2.paragraphs[0]
+            p2.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            r2 = p2.add_run(situacao_upper)
+            r2.font.name = "Aptos"
+            r2.font.size = Pt(10)
+            r2.bold = True
+            continue
+
+        # Modo Padrão Unificado de 4 Colunas
+        c0, c1, c2, c3 = (
+            table.cell(idx, 0),
+            table.cell(idx, 1),
+            table.cell(idx, 2),
+            table.cell(idx, 3),
+        )
+        for c in (c0, c1, c2, c3):
+            set_cell_margins(c, top=100, bottom=100, left=120, right=120)
+            c.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
+
+        # Coluna 0: NÃO CONFORMIDADE (ID em negrito + descrição abaixo)
         p0 = c0.paragraphs[0]
         p0.alignment = WD_ALIGN_PARAGRAPH.LEFT
         p0.paragraph_format.space_before = Pt(0)
-        p0.paragraph_format.space_after = Pt(0)
-        p0.paragraph_format.line_spacing = 1.15
-        r0 = p0.add_run(id_nc_val)
-        r0.font.name = "Aptos"
-        r0.font.size = Pt(10)
+        p0.paragraph_format.space_after = Pt(2 if (ident and nc_desc and nc_desc != ident) else 0)
+        p0.paragraph_format.line_spacing = 1.12
+        if ident:
+            r0_id = p0.add_run(ident)
+            r0_id.font.name = "Aptos"
+            r0_id.font.size = Pt(10.5)
+            r0_id.bold = True
+        if nc_desc and nc_desc != ident:
+            p0_desc = c0.add_paragraph() if ident else p0
+            p0_desc.alignment = WD_ALIGN_PARAGRAPH.LEFT
+            p0_desc.paragraph_format.space_before = Pt(0)
+            p0_desc.paragraph_format.space_after = Pt(0)
+            p0_desc.paragraph_format.line_spacing = 1.12
+            r0_d = p0_desc.add_run(nc_desc)
+            r0_d.font.name = "Aptos"
+            r0_d.font.size = Pt(10.5)
 
-        # Coluna 1
-        c1 = table.cell(idx, 1)
-        set_cell_margins(c1, top=100, bottom=100, left=150, right=150)
-        c1.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
+        # Coluna 1: MANIFESTAÇÃO DA CONCESSIONÁRIA
         p1 = c1.paragraphs[0]
         p1.alignment = WD_ALIGN_PARAGRAPH.LEFT
         p1.paragraph_format.space_before = Pt(0)
         p1.paragraph_format.space_after = Pt(0)
-        p1.paragraph_format.line_spacing = 1.15
-        r1 = p1.add_run(info_val)
+        p1.paragraph_format.line_spacing = 1.12
+        r1 = p1.add_run(manifestacao or "—")
         r1.font.name = "Aptos"
-        r1.font.size = Pt(10)
+        r1.font.size = Pt(10.5)
 
-        # Coluna 2
-        c2 = table.cell(idx, 2)
-        set_cell_margins(c2, top=100, bottom=100, left=150, right=150)
-        c2.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
+        # Coluna 2: CONSTATAÇÃO ARPE
         p2 = c2.paragraphs[0]
-        p2.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        p2.alignment = WD_ALIGN_PARAGRAPH.LEFT
         p2.paragraph_format.space_before = Pt(0)
         p2.paragraph_format.space_after = Pt(0)
-        r2 = p2.add_run(situacao_val)
+        p2.paragraph_format.line_spacing = 1.12
+        r2 = p2.add_run(constatacao or "—")
         r2.font.name = "Aptos"
-        r2.font.size = Pt(10)
-        r2.bold = True
+        r2.font.size = Pt(10.5)
+
+        # Coluna 3: AVALIAÇÃO ARPE (SITUAÇÃO. em negrito + complemento opcional)
+        p3 = c3.paragraphs[0]
+        p3.alignment = WD_ALIGN_PARAGRAPH.LEFT
+        p3.paragraph_format.space_before = Pt(0)
+        p3.paragraph_format.space_after = Pt(2 if analise else 0)
+        p3.paragraph_format.line_spacing = 1.12
+        r3_sit = p3.add_run(f"{situacao_upper}.")
+        r3_sit.font.name = "Aptos"
+        r3_sit.font.size = Pt(10.5)
+        r3_sit.bold = True
+
+        analise_clean = re.sub(
+            r"^(?:n[ãa]o\s+conformidade\s+)?(?:parcialmente\s+sanada|sanada|pendente)[\s\.:;-]*",
+            "",
+            analise,
+            flags=re.IGNORECASE,
+        ).strip()
+        if analise_clean:
+            p3_an = c3.add_paragraph()
+            p3_an.alignment = WD_ALIGN_PARAGRAPH.LEFT
+            p3_an.paragraph_format.space_before = Pt(0)
+            p3_an.paragraph_format.space_after = Pt(0)
+            p3_an.paragraph_format.line_spacing = 1.12
+            r3_an = p3_an.add_run(analise_clean)
+            r3_an.font.name = "Aptos"
+            r3_an.font.size = Pt(10.5)
 
     return table
 

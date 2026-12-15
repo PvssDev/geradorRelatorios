@@ -712,7 +712,7 @@ def gerar_secao_finalizacao(doc: Document, row, total_ncs, nc_df=None, fotos_dir
         elif sec_type in ("conclusões_monitoramento", "conclusoes_monitoramento"):
             data_extenso = formatar_data_extenso(row["Data"])
             doc.add_paragraph()  # Espaço
-            adicionar_titulo_secao(doc, f"{num_str}. CONCLUSÕES E RECOMENDAÇÕES")
+            adicionar_titulo_secao(doc, f"{num_str}. CONCLUSÃO E RECOMENDAÇÃO")
             doc.add_paragraph()  # Pula linha abaixo do título
             try:
                 concl_paragraphs = report_config.get_conclusions_monitoramento_paragraphs(

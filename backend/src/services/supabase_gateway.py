@@ -59,7 +59,7 @@ class HttpSupabaseGateway:
         self.service_role_key = (service_role_key or os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "")).strip()
         self.storage_bucket = (storage_bucket or os.environ.get("STORAGE_BUCKET", "vistorias-temp")).strip()
         self._client = httpx.Client(
-            limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
+            limits=httpx.Limits(max_connections=40, max_keepalive_connections=20),
             timeout=10.0,
         )
         self._cache_lock = threading.Lock()
@@ -620,7 +620,7 @@ class HttpSupabaseGateway:
             return {}
         if len(storage_keys) == 1:
             return {storage_keys[0]: self.create_presigned_upload_url(storage_keys[0])}
-        with ThreadPoolExecutor(max_workers=min(6, len(storage_keys))) as pool:
+        with ThreadPoolExecutor(max_workers=min(15, len(storage_keys))) as pool:
             urls = list(pool.map(self.create_presigned_upload_url, storage_keys))
         return dict(zip(storage_keys, urls))
 
@@ -721,7 +721,7 @@ class HttpSupabaseGateway:
 
         faltantes = [k for k in keys if k not in resultado]
         if faltantes:
-            with ThreadPoolExecutor(max_workers=min(6, len(faltantes))) as pool:
+            with ThreadPoolExecutor(max_workers=min(15, len(faltantes))) as pool:
                 urls = list(
                     pool.map(
                         lambda k: self.create_presigned_download_url(k, expires_in=ttl),

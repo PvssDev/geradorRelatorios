@@ -35,6 +35,7 @@ import {
   ModalityWorkspaceState,
 } from "../store/useReportStore";
 import { useAuthStore } from "../store/useAuthStore";
+import { mapWithConcurrency } from "./vistoriasCloudApi";
 
 export class PastaNaoEncontradaError extends Error {
   constructor(message: string) {
@@ -517,8 +518,8 @@ export async function salvarSessaoEmPasta(
     }
   }
 
-  // Grava fotos ativas
-  for (const photo of snapshot.photos) {
+  // Grava fotos ativas em paralelo (pula arquivos já gravados com mesmo tamanho)
+  await mapWithConcurrency(snapshot.photos, 8, async (photo) => {
     try {
       let blob: Blob | null = null;
       if (photo.file) {
@@ -527,16 +528,24 @@ export async function salvarSessaoEmPasta(
         const res = await fetch(photo.previewUrl);
         blob = await res.blob();
       }
-      if (blob) {
-        const fh = await fotosHandle.getFileHandle(photo.name, { create: true });
-        const wr = await (fh as any).createWritable();
-        await wr.write(blob);
-        await wr.close();
+      if (!blob) return;
+
+      try {
+        const existingFh = await fotosHandle.getFileHandle(photo.name, { create: false });
+        const existingFile = await existingFh.getFile();
+        if (existingFile.size === blob.size) return;
+      } catch {
+        // arquivo ainda não existe localmente; segue para gravação
       }
+
+      const fh = await fotosHandle.getFileHandle(photo.name, { create: true });
+      const wr = await (fh as any).createWritable();
+      await wr.write(blob);
+      await wr.close();
     } catch (err) {
       console.warn(`Aviso ao gravar foto local ${photo.name}:`, err);
     }
-  }
+  });
 
   const payload = {
     versao: 2,
@@ -733,22 +742,30 @@ export async function lerMidiasDePasta(
     const fotosHandle = await midiaHandle.getDirectoryHandle("fotos", { create: false });
 
     if (Array.isArray(payload.meta_fotos) && payload.meta_fotos.length > 0) {
-      for (const meta of payload.meta_fotos) {
-        if (!meta.name) continue;
-        try {
-          const entryFileHandle = await fotosHandle.getFileHandle(meta.name, { create: false });
-          const entryFile = await entryFileHandle.getFile();
-          fotosRestauradas.push({
-            id: meta.id || `foto-${Date.now()}-${meta.uploadOrder || 0}`,
-            name: entryFile.name,
-            file: entryFile,
-            previewUrl: URL.createObjectURL(entryFile),
-            uploadOrder:
-              typeof meta.uploadOrder === "number" ? meta.uploadOrder : fotosRestauradas.length,
-          });
-        } catch {
-          console.warn(`Foto salva no metadado não encontrada fisicamente: ${meta.name}`);
+      const lidas = await mapWithConcurrency(
+        payload.meta_fotos,
+        10,
+        async (meta: any, idx: number): Promise<UploadedPhotoItem | null> => {
+          if (!meta?.name) return null;
+          try {
+            const entryFileHandle = await fotosHandle.getFileHandle(meta.name, { create: false });
+            const entryFile = await entryFileHandle.getFile();
+            return {
+              id: meta.id || `foto-${Date.now()}-${meta.uploadOrder ?? idx}`,
+              name: entryFile.name,
+              file: entryFile,
+              previewUrl: URL.createObjectURL(entryFile),
+              uploadOrder:
+                typeof meta.uploadOrder === "number" ? meta.uploadOrder : idx,
+            };
+          } catch {
+            console.warn(`Foto salva no metadado não encontrada fisicamente: ${meta.name}`);
+            return null;
+          }
         }
+      );
+      for (const item of lidas) {
+        if (item) fotosRestauradas.push(item);
       }
     } else {
       let order = 0;
