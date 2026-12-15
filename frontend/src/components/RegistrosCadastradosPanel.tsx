@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useReportStore } from "../store/useReportStore";
-import { RegistroNC } from "../types/report.types";
+import { RegistroNcItem as RegistroNC } from "../types/report.types";
 import { getConcessionTheme } from "../utils/concessionTheme";
 import {
   contrairCodificacoes,
@@ -22,6 +22,13 @@ import {
 } from "../utils/reportFormatting";
 import { ConfirmDeleteModal } from "./Modals";
 import { PhotoZoomLightbox } from "./carousel/PhotoZoomLightbox";
+import { MonitoringPhotoPair } from "./registro/MonitoringPhotoPair";
+import { TrocarFotoMonitoramentoModal } from "./modals/TrocarFotoMonitoramentoModal";
+import {
+  encontrarFotoNova,
+  encontrarItemAnterior,
+  obterSrcFotoAnterior,
+} from "../utils/monitoramentoFotos";
 import { useLockBodyScroll } from "../hooks/useLockBodyScroll";
 
 interface RegistrosCadastradosPanelProps {
@@ -56,6 +63,10 @@ export const RegistrosCadastradosPanel: React.FC<RegistrosCadastradosPanelProps>
   const [selNc, setSelNc] = useState<string[]>([]);
   const [confirmMode, setConfirmMode] = useState<"fisc" | "nc" | null>(null);
   const [zoomUrl, setZoomUrl] = useState<string | null>(null);
+  const [swapTarget, setSwapTarget] = useState<{
+    registro: RegistroNC;
+    lado: "nova" | "anterior";
+  } | null>(null);
 
   // Trava scroll do body quando lightbox de zoom estiver aberto
   useLockBodyScroll(Boolean(zoomUrl));
@@ -499,6 +510,19 @@ export const RegistrosCadastradosPanel: React.FC<RegistrosCadastradosPanelProps>
 
                     {/* Foto(s) com Zoom Lightbox */}
                     <td className="px-3.5 py-2 whitespace-nowrap">
+                      {isMonitoring ? (
+                        <MonitoringPhotoPair
+                          oldSrc={obterSrcFotoAnterior(
+                            encontrarItemAnterior(r, ws.oldPhotosToMatch)
+                          )}
+                          oldAlt={r.Identificação || "Foto anterior"}
+                          newSrc={encontrarFotoNova(r.Foto, fotos)?.previewUrl ?? null}
+                          newAlt={r.Foto || "Foto nova"}
+                          onZoom={setZoomUrl}
+                          onSwapOld={() => setSwapTarget({ registro: r, lado: "anterior" })}
+                          onSwapNew={() => setSwapTarget({ registro: r, lado: "nova" })}
+                        />
+                      ) : (
                       <div className="flex items-center gap-1.5">
                         {fi >= 0 ? (
                           <div
@@ -543,6 +567,7 @@ export const RegistrosCadastradosPanel: React.FC<RegistrosCadastradosPanelProps>
                             </span>
                           ))}
                       </div>
+                      )}
                     </td>
 
                     {/* Colunas Específicas por Modalidade e Concessão */}
@@ -672,6 +697,14 @@ export const RegistrosCadastradosPanel: React.FC<RegistrosCadastradosPanelProps>
           </tbody>
         </table>
       </div>
+
+      {swapTarget && (
+        <TrocarFotoMonitoramentoModal
+          registro={swapTarget.registro}
+          lado={swapTarget.lado}
+          onClose={() => setSwapTarget(null)}
+        />
+      )}
 
       {/* Modal de Zoom Lightbox */}
       <PhotoZoomLightbox zoomUrl={zoomUrl} onClose={() => setZoomUrl(null)} />
