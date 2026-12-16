@@ -12,7 +12,8 @@ const DEFAULT_POLL_INTERVAL_MS = 30_000;
 export function useCloudSyncPolling(
   onMudancaDetectada: () => Promise<void>,
   assinaturaInicial?: string | null,
-  intervalMs: number = DEFAULT_POLL_INTERVAL_MS
+  intervalMs: number = DEFAULT_POLL_INTERVAL_MS,
+  enabled: boolean = true
 ) {
   const ultimaAssinaturaRef = useRef<string | null>(assinaturaInicial ?? null);
   const callbackRef = useRef(onMudancaDetectada);
@@ -25,6 +26,7 @@ export function useCloudSyncPolling(
   }, [assinaturaInicial]);
 
   useEffect(() => {
+    if (!enabled) return;
     let ativo = true;
 
     const checarMudancas = async () => {

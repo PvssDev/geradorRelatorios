@@ -6,6 +6,7 @@ import {
   FolderOpen,
   Menu,
   RefreshCw,
+  Wrench,
 } from "lucide-react";
 import { toast } from "sonner";
 import { ConfirmDeleteModal } from "../Modals";
@@ -76,6 +77,8 @@ interface VistoriasViewProps {
   onToggleMobileMenu: () => void;
   onOpenInGenerator: () => void;
 }
+
+const NUVEM_EM_MANUTENCAO = true;
 
 export const VistoriasView: React.FC<VistoriasViewProps> = ({
   onToggleMobileMenu,
@@ -160,10 +163,20 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
   );
 
   const ultimaAssinaturaNuvemRef = useCloudSyncPolling(
-    () => carregarNuvem(true)
+    () => carregarNuvem(true),
+    undefined,
+    undefined,
+    !NUVEM_EM_MANUTENCAO
   );
 
   const carregarNuvem = useCallback(async (silencioso = false) => {
+    if (NUVEM_EM_MANUTENCAO) {
+      setNuvem([]);
+      setFechadas([]);
+      setCloudError(null);
+      setLoadingCloud(false);
+      return;
+    }
     if (!silencioso) setLoadingCloud(true);
     setCloudError(null);
     try {
@@ -456,6 +469,12 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
   };
 
   const handleEnviarParaNuvem = async (item: VistoriaUnificadaItem) => {
+    if (NUVEM_EM_MANUTENCAO) {
+      toast.info(
+        "Vistorias na nuvem em manutenção para troca de banco. Suas vistorias locais permanecem salvas."
+      );
+      return;
+    }
     setBusyKey(item.key);
     try {
       const dados = await obterDadosCompletosVistoria(item);
@@ -954,40 +973,59 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
                 }
                 className="space-y-4"
               >
-                <VistoriasColunaLista
-                  itens={nuvemFiltrados}
-                  modoVisualizacao={modoVisualizacao}
-                  currentUserId={perfil?.id}
-                  currentUsername={perfil?.usuario}
-                  currentUserRole={perfil?.role}
-                  busyKey={busyKey}
-                  onGerarRelatorio={(v) => void handleGerarRelatorio(v)}
-                  onBaixarFotosZip={(v) => void handleBaixarFotosZip(v)}
-                  onVerDetalhes={(v) => void handleVerDetalhes(v)}
-                  onAbrirNoGerador={(v) => void handleAbrirNoGerador(v)}
-                  onEnviarNuvem={(v) => void handleEnviarParaNuvem(v)}
-                  onPuxarParaLocal={(v) => void handlePuxarParaLocal(v)}
-                  onCopiarParaLocal={(v) => void handleCopiarParaLocal(v)}
-                  onAlterarAutor={(v) => setReatribuirTarget(v)}
-                  onFecharVistoria={(v) => setFecharTarget(v)}
-                  onRemover={(v) => setItemToDelete(v)}
-                  onIniciarEdicaoNome={handleIniciarEdicaoNome}
-                  onCancelarEdicaoNome={handleCancelarEdicaoNome}
-                  onSalvarNovoNome={handleSalvarNovoNome}
-                />
-
-                {nuvemFiltrados.length === 0 && (
+                {NUVEM_EM_MANUTENCAO ? (
                   <div
                     className={`rounded-3xl p-8 text-center space-y-3 text-xs text-muted-foreground ${GENERATOR_CARD_CLS}`}
                   >
-                    {loadingCloud ? (
-                      <p>Carregando vistorias da nuvem...</p>
-                    ) : cloudError ? (
-                      <>
-                        <p className="font-semibold text-red-600">{cloudError}</p>
-                        <button
-                          type="button"
-                          onClick={() => void carregarNuvem()}
+                    <div className="mx-auto w-11 h-11 rounded-2xl bg-amber-500/10 border border-amber-500/25 flex items-center justify-center text-amber-600">
+                      <Wrench className="w-5 h-5" />
+                    </div>
+                    <p className="text-sm font-semibold text-foreground">
+                      Vistorias na nuvem em manutenção
+                    </p>
+                    <p className="max-w-sm mx-auto leading-relaxed">
+                      Estamos realizando a troca do armazenamento de fotos. Novas
+                      requisições para a nuvem estão temporariamente pausadas.
+                      Suas vistorias locais e a geração de relatórios locais
+                      seguem funcionando normalmente.
+                    </p>
+                  </div>
+                ) : (
+                  <>
+                    <VistoriasColunaLista
+                      itens={nuvemFiltrados}
+                      modoVisualizacao={modoVisualizacao}
+                      currentUserId={perfil?.id}
+                      currentUsername={perfil?.usuario}
+                      currentUserRole={perfil?.role}
+                      busyKey={busyKey}
+                      onGerarRelatorio={(v) => void handleGerarRelatorio(v)}
+                      onBaixarFotosZip={(v) => void handleBaixarFotosZip(v)}
+                      onVerDetalhes={(v) => void handleVerDetalhes(v)}
+                      onAbrirNoGerador={(v) => void handleAbrirNoGerador(v)}
+                      onEnviarNuvem={(v) => void handleEnviarParaNuvem(v)}
+                      onPuxarParaLocal={(v) => void handlePuxarParaLocal(v)}
+                      onCopiarParaLocal={(v) => void handleCopiarParaLocal(v)}
+                      onAlterarAutor={(v) => setReatribuirTarget(v)}
+                      onFecharVistoria={(v) => setFecharTarget(v)}
+                      onRemover={(v) => setItemToDelete(v)}
+                      onIniciarEdicaoNome={handleIniciarEdicaoNome}
+                      onCancelarEdicaoNome={handleCancelarEdicaoNome}
+                      onSalvarNovoNome={handleSalvarNovoNome}
+                    />
+
+                    {nuvemFiltrados.length === 0 && (
+                      <div
+                        className={`rounded-3xl p-8 text-center space-y-3 text-xs text-muted-foreground ${GENERATOR_CARD_CLS}`}
+                      >
+                        {loadingCloud ? (
+                          <p>Carregando vistorias da nuvem...</p>
+                        ) : cloudError ? (
+                          <>
+                            <p className="font-semibold text-red-600">{cloudError}</p>
+                            <button
+                              type="button"
+                              onClick={() => void carregarNuvem()}
                           className="btn-ghost-navy !py-2 !px-4 !text-xs mx-auto"
                         >
                           <RefreshCw className="h-3.5 w-3.5" />
@@ -998,6 +1036,8 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
                       <p>Nenhuma vistoria na nuvem encontrada com os filtros atuais.</p>
                     )}
                   </div>
+                )}
+                  </>
                 )}
               </motion.div>
             </AnimatePresence>
