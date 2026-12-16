@@ -63,7 +63,10 @@ def emitir_presigned_upload(
             raise HTTPException(status_code=403, detail="Sem permissão para anexar fotos nesta vistoria.")
 
         storage_key = gerar_storage_key_segura(payload.vistoria_id)
-        upload_url = gateway.create_presigned_upload_url(storage_key)
+        try:
+            upload_url = gateway.create_presigned_upload_url(storage_key, tamanho_kb=payload.tamanho_kb)
+        except TypeError:
+            upload_url = gateway.create_presigned_upload_url(storage_key)
         return PresignUploadResponseSchema(
             storage_key=storage_key,
             upload_url=upload_url,
@@ -104,9 +107,13 @@ def emitir_presigned_upload_lote(
             raise HTTPException(status_code=403, detail="Sem permissão para anexar fotos nesta vistoria.")
 
         chaves = [gerar_storage_key_segura(payload.vistoria_id) for _ in payload.arquivos]
+        total_bytes = sum(int(arq.tamanho_kb) for arq in payload.arquivos) * 1024
         batch_fn = getattr(gateway, "create_presigned_upload_urls_batch", None)
         if callable(batch_fn):
-            urls_map = batch_fn(chaves)
+            try:
+                urls_map = batch_fn(chaves, total_bytes=total_bytes)
+            except TypeError:
+                urls_map = batch_fn(chaves)
         else:
             urls_map = {k: gateway.create_presigned_upload_url(k) for k in chaves}
 
@@ -304,3 +311,33 @@ def listar_acervo_monitoramento(
         return {"vistorias": itens}
     except SupabaseGatewayError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc))
+
+
+@router.get("/storage-quota")
+def obter_status_cota_storage(
+    caller: Dict[str, Any] = Depends(get_authenticated_perfil),
+    gateway: HttpSupabaseGateway = Depends(get_supabase_gateway),
+):
+    """Retorna o estado atual da trava preventiva de cota do Cloud Storage (R2/B2)."""
+    _ = caller
+    return gateway.get_storage_quota_status()
+
+
+@router.post("/storage-quota/unlock")
+def destravar_cota_storage(
+    reset_counters: bool = Query(default=False),
+    caller: Dict[str, Any] = Depends(get_authenticated_perfil),
+    gateway: HttpSupabaseGateway = Depends(get_supabase_gateway),
+):
+    """Libera manualmente a trava preventiva do Cloud Storage (somente ADM)."""
+    if str(caller.get("role") or "").lower() != "adm":
+        raise HTTPException(status_code=403, detail="Apenas ADM pode destravar a cota do Storage.")
+    status = gateway.unlock_storage_quota(reset_monthly_counters=reset_counters)
+    gateway.insert_audit_log(
+        ator_id=str(caller["id"]),
+        acao="STORAGE_QUOTA_UNLOCK",
+        alvo="storage_r2_quota_guard_v1",
+        ip="admin-quota",
+        detalhes={"reset_counters": reset_counters},
+    )
+    return status

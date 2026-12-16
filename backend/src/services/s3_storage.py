@@ -4,12 +4,34 @@ Serviço de Armazenamento de Objetos S3-Compatível (Backblaze B2 / Cloudflare R
 Mantém o armazenamento de mídia desacoplado do Supabase Storage, utilizando URLs pré-assinadas
 geradas localmente em memória via boto3 (sem tráfego de mídia pelo backend).
 """
+import logging
 import os
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 import boto3
 from botocore.config import Config
 from botocore.exceptions import ClientError
+
+from core.rules.storage_quota_rules import is_provider_quota_error
+
+logger = logging.getLogger(__name__)
+
+_NOT_FOUND_CODES = frozenset({"NoSuchKey", "404", "NotFound"})
+
+
+def _client_error_info(exc: ClientError) -> Tuple[str, str]:
+    err = exc.response.get("Error", {}) if isinstance(exc.response, dict) else {}
+    return str(err.get("Code", "")), str(err.get("Message", ""))
+
+
+def _raise_if_quota_error(exc: ClientError) -> None:
+    code, msg = _client_error_info(exc)
+    http_status = (exc.response.get("ResponseMetadata") or {}).get("HTTPStatusCode") if isinstance(exc.response, dict) else None
+    if is_provider_quota_error(code=code, message=msg, status_code=http_status):
+        raise S3StorageError(
+            f"STORAGE_QUOTA_EXCEEDED: Limite do Cloud Storage atingido ({code or http_status}).",
+            503,
+        ) from exc
 
 
 class S3StorageError(Exception):
@@ -113,6 +135,7 @@ class S3StorageService:
             content_type = res.get("ContentType") or "image/jpeg"
             return data, content_type
         except ClientError as exc:
+            _raise_if_quota_error(exc)
             code = exc.response.get("Error", {}).get("Code", "")
             status = 404 if code in ("NoSuchKey", "404", "NotFound") else 502
             raise S3StorageError(f"Erro ao baixar objeto '{storage_key}' do S3 ({code}).", status) from exc
@@ -132,6 +155,7 @@ class S3StorageService:
                 ContentType=content_type,
             )
         except ClientError as exc:
+            _raise_if_quota_error(exc)
             raise S3StorageError(f"Erro ao enviar objeto '{storage_key}' para o S3.", 502) from exc
 
     def object_exists(self, storage_key: str) -> bool:
@@ -139,8 +163,44 @@ class S3StorageService:
         try:
             client.head_object(Bucket=self.bucket_name, Key=storage_key)
             return True
-        except ClientError:
+        except ClientError as exc:
+            _raise_if_quota_error(exc)
+            code, msg = _client_error_info(exc)
+            if code not in _NOT_FOUND_CODES:
+                logger.warning("Erro S3/B2 em head_object (key=%s, code=%s): %s", storage_key, code, msg)
             return False
+
+    def list_existing_keys(self, storage_keys: List[str]) -> Set[str]:
+        """Verifica existência em lote agrupando por prefixo (1 list_objects_v2 por pasta, 0 head_object)."""
+        keys_set = {k for k in storage_keys if k}
+        if not keys_set:
+            return set()
+        prefixos = {
+            f"{k.rsplit('/', 1)[0]}/" if "/" in k else ""
+            for k in keys_set
+        }
+        client = self._get_client()
+        encontrados: Set[str] = set()
+        try:
+            paginator = client.get_paginator("list_objects_v2")
+            for prefix in prefixos:
+                paginate_kwargs: Dict[str, Any] = {"Bucket": self.bucket_name}
+                if prefix:
+                    paginate_kwargs["Prefix"] = prefix
+                for page in paginator.paginate(**paginate_kwargs):
+                    for obj in page.get("Contents", []):
+                        key = obj.get("Key", "")
+                        if key in keys_set:
+                            encontrados.add(key)
+            return encontrados
+        except ClientError as exc:
+            _raise_if_quota_error(exc)
+            code, msg = _client_error_info(exc)
+            logger.warning("Erro S3/B2 em list_existing_keys (code=%s): %s", code, msg)
+            raise S3StorageError(
+                f"Storage S3/B2 indisponível ou cota de transações excedida ({code or 'erro'}).",
+                503,
+            ) from exc
 
     def list_storage_objects(self, prefix: str) -> List[Dict[str, Any]]:
         client = self._get_client()
@@ -161,7 +221,8 @@ class S3StorageService:
                         "size": obj.get("Size", 0),
                     })
             return items
-        except ClientError:
+        except ClientError as exc:
+            _raise_if_quota_error(exc)
             return []
 
     def delete_storage_objects(self, storage_keys: List[str]) -> None:
@@ -176,5 +237,6 @@ class S3StorageService:
                     Bucket=self.bucket_name,
                     Delete={"Objects": batch, "Quiet": True},
                 )
-        except ClientError:
+        except ClientError as exc:
+            _raise_if_quota_error(exc)
             pass

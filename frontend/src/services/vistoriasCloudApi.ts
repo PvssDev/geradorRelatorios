@@ -143,6 +143,7 @@ export async function enviarBackupLocalSilenciosoApi(params: {
   cabecalho: FiscalizacaoItem;
   snapshot: InspectionSessionSnapshot;
 }): Promise<void> {
+  if (isCloudStorageTravado()) return;
   try {
     const fotosMeta: Array<{ nome_arquivo: string; storage_key: string }> = [];
     if (params.snapshot.photos.length > 0) {
@@ -157,6 +158,11 @@ export async function enviarBackupLocalSilenciosoApi(params: {
         },
         8_000
       );
+      if (presignRes.status === 503) {
+        const msg = await parseErrorDetail(presignRes, "");
+        marcarCloudStorageTravado(msg || "STORAGE_QUOTA_LOCKED");
+        return;
+      }
       if (presignRes.ok) {
         const presignData = (await presignRes.json()) as {
           itens?: Array<{
@@ -231,9 +237,36 @@ export async function mapWithConcurrency<T, R>(
   return results;
 }
 
+const CLOUD_QUOTA_LOCK_KEY = "arpe_cloud_storage_locked";
+let _cloudStorageTravado = false;
+
+export function isCloudStorageTravado(): boolean {
+  if (_cloudStorageTravado) return true;
+  try {
+    return window.sessionStorage.getItem(CLOUD_QUOTA_LOCK_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function marcarCloudStorageTravado(detail: string): string {
+  const txt = (detail || "").trim();
+  if (txt.includes("STORAGE_QUOTA_LOCKED") || txt.includes("STORAGE_QUOTA_EXCEEDED")) {
+    _cloudStorageTravado = true;
+    try {
+      window.sessionStorage.setItem(CLOUD_QUOTA_LOCK_KEY, "1");
+    } catch {
+      // ignore storage errors
+    }
+    return txt.replace(/^STORAGE_QUOTA_(LOCKED|EXCEEDED):\s*/i, "");
+  }
+  return txt;
+}
+
 async function parseJsonOrThrow<T>(res: Response, fallback: string): Promise<T> {
   if (!res.ok) {
-    throw new AuthApiError(await parseErrorDetail(res, fallback), res.status);
+    const detail = await parseErrorDetail(res, fallback);
+    throw new AuthApiError(marcarCloudStorageTravado(detail), res.status);
   }
   return (await res.json()) as T;
 }
