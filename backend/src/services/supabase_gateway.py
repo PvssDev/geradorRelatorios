@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import httpx
 
 from core.rules.auth_sync_rules import PRESIGN_EXPIRES_SECONDS, SENHA_DESCARTADA_SENTINEL
+from services.s3_storage import S3StorageError, S3StorageService
 
 
 def carregar_env_raiz() -> None:
@@ -67,6 +68,7 @@ class HttpSupabaseGateway:
         self._perfil_cache: Dict[str, Tuple[Dict[str, Any], float]] = {}
         self._cache_ttl_sec = 25.0
         self._audit_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="arpe-audit")
+        self._s3 = S3StorageService()
 
     def _invalidate_perfil_cache(self, user_id: str) -> None:
         with self._cache_lock:
@@ -598,6 +600,8 @@ class HttpSupabaseGateway:
         return f"{self.base_url}/storage/v1{raw_path}"
 
     def create_presigned_upload_url(self, storage_key: str) -> str:
+        if self._s3.is_configured():
+            return self._s3.create_presigned_upload_url(storage_key, expires_in=PRESIGN_EXPIRES_SECONDS)
         self._require_configured()
         res = self._client.post(
             f"{self.base_url}/storage/v1/object/upload/sign/{self.storage_bucket}/{storage_key}",
@@ -614,7 +618,9 @@ class HttpSupabaseGateway:
         return self._normalize_storage_url(raw_url)
 
     def create_presigned_upload_urls_batch(self, storage_keys: List[str]) -> Dict[str, str]:
-        """Emite múltiplas URLs assinadas de upload em paralelo reutilizando o pool HTTP."""
+        """Emite múltiplas URLs assinadas de upload em memória (S3/B2) ou paralelo (Supabase)."""
+        if self._s3.is_configured():
+            return self._s3.create_presigned_upload_urls_batch(storage_keys, expires_in=PRESIGN_EXPIRES_SECONDS)
         self._require_configured()
         if not storage_keys:
             return {}
@@ -624,51 +630,9 @@ class HttpSupabaseGateway:
             urls = list(pool.map(self.create_presigned_upload_url, storage_keys))
         return dict(zip(storage_keys, urls))
 
-    def download_storage_object(self, storage_key: str) -> tuple[bytes, str]:
-        self._require_configured()
-        res = self._client.get(
-            f"{self.base_url}/storage/v1/object/{self.storage_bucket}/{storage_key}",
-            headers=self._admin_headers(),
-            timeout=15.0,
-        )
-        if res.status_code not in (200, 201):
-            raise SupabaseGatewayError("Falha ao baixar arquivo do Storage privado.", 502)
-        content_type = res.headers.get("content-type") or "image/jpeg"
-        return res.content, content_type
-
-    def list_storage_objects(self, prefix: str) -> List[Dict[str, Any]]:
-        self._require_configured()
-        prefix_limpo = prefix.strip().strip("/")
-        res = self._client.post(
-            f"{self.base_url}/storage/v1/object/list/{self.storage_bucket}",
-            headers=self._admin_headers(),
-            json={"prefix": prefix_limpo, "limit": 200},
-            timeout=10.0,
-        )
-        if res.status_code != 200:
-            return []
-        rows = res.json()
-        return [
-            r for r in rows
-            if isinstance(r, dict) and r.get("name") and r.get("id")
-        ]
-
-    def upload_storage_object(self, storage_key: str, data: bytes, content_type: str = "image/jpeg") -> None:
-        self._require_configured()
-        res = self._client.post(
-            f"{self.base_url}/storage/v1/object/{self.storage_bucket}/{storage_key}",
-            headers={
-                **self._admin_headers(),
-                "Content-Type": content_type,
-                "x-upsert": "true",
-            },
-            content=data,
-            timeout=20.0,
-        )
-        if res.status_code not in (200, 201):
-            raise SupabaseGatewayError("Falha ao enviar arquivo para o Storage privado.", 502)
-
-    def create_presigned_download_url(self, storage_key: str, expires_in: int = PRESIGN_EXPIRES_SECONDS) -> str:
+    def _create_supabase_presigned_download_url(
+        self, storage_key: str, expires_in: int = PRESIGN_EXPIRES_SECONDS
+    ) -> str:
         self._require_configured()
         res = self._client.post(
             f"{self.base_url}/storage/v1/object/sign/{self.storage_bucket}/{storage_key}",
@@ -684,21 +648,50 @@ class HttpSupabaseGateway:
             raise SupabaseGatewayError("Storage não retornou URL de download válida.", 502)
         return self._normalize_storage_url(raw_url)
 
+    def create_presigned_download_url(self, storage_key: str, expires_in: int = PRESIGN_EXPIRES_SECONDS) -> str:
+        ttl = min(expires_in, PRESIGN_EXPIRES_SECONDS)
+        if self._s3.is_configured():
+            if self._s3.object_exists(storage_key):
+                return self._s3.create_presigned_download_url(storage_key, expires_in=ttl)
+            if self.is_configured():
+                return self._create_supabase_presigned_download_url(storage_key, expires_in=ttl)
+            return self._s3.create_presigned_download_url(storage_key, expires_in=ttl)
+        return self._create_supabase_presigned_download_url(storage_key, expires_in=ttl)
+
     def create_presigned_download_urls_batch(
         self,
         storage_keys: List[str],
         expires_in: int = PRESIGN_EXPIRES_SECONDS,
     ) -> Dict[str, str]:
-        """Emite URLs assinadas de leitura em lote (1 request ao Storage) com fallback paralelo."""
-        self._require_configured()
+        """Emite URLs assinadas de leitura em lote (S3/B2 com Dual-Read fallback para Supabase)."""
         keys = [k for k in storage_keys if k]
         if not keys:
             return {}
-        if len(keys) == 1:
-            return {keys[0]: self.create_presigned_download_url(keys[0], expires_in=expires_in)}
-
         ttl = min(expires_in, PRESIGN_EXPIRES_SECONDS)
-        resultado: Dict[str, str] = {}
+
+        if self._s3.is_configured():
+            resultado: Dict[str, str] = {}
+            faltantes: List[str] = []
+            with ThreadPoolExecutor(max_workers=min(15, len(keys))) as pool:
+                exists_flags = list(pool.map(self._s3.object_exists, keys))
+            for k, exists in zip(keys, exists_flags):
+                if exists:
+                    resultado[k] = self._s3.create_presigned_download_url(k, expires_in=ttl)
+                else:
+                    faltantes.append(k)
+            if not faltantes or not self.is_configured():
+                for k in faltantes:
+                    resultado[k] = self._s3.create_presigned_download_url(k, expires_in=ttl)
+                return resultado
+            keys = faltantes
+        else:
+            resultado = {}
+
+        self._require_configured()
+        if len(keys) == 1:
+            resultado[keys[0]] = self._create_supabase_presigned_download_url(keys[0], expires_in=ttl)
+            return resultado
+
         try:
             res = self._client.post(
                 f"{self.base_url}/storage/v1/object/sign/{self.storage_bucket}",
@@ -719,20 +712,20 @@ class HttpSupabaseGateway:
         except httpx.HTTPError:
             pass
 
-        faltantes = [k for k in keys if k not in resultado]
-        if faltantes:
-            with ThreadPoolExecutor(max_workers=min(15, len(faltantes))) as pool:
+        restantes = [k for k in keys if k not in resultado]
+        if restantes:
+            with ThreadPoolExecutor(max_workers=min(15, len(restantes))) as pool:
                 urls = list(
                     pool.map(
-                        lambda k: self.create_presigned_download_url(k, expires_in=ttl),
-                        faltantes,
+                        lambda k: self._create_supabase_presigned_download_url(k, expires_in=ttl),
+                        restantes,
                     )
                 )
-            for k, url in zip(faltantes, urls):
+            for k, url in zip(restantes, urls):
                 resultado[k] = url
         return resultado
 
-    def download_storage_object(self, storage_key: str) -> tuple[bytes, str]:
+    def _download_supabase_storage_object(self, storage_key: str) -> tuple[bytes, str]:
         self._require_configured()
         res = self._client.get(
             f"{self.base_url}/storage/v1/object/{self.storage_bucket}/{storage_key}",
@@ -744,8 +737,23 @@ class HttpSupabaseGateway:
         content_type = res.headers.get("content-type") or "image/jpeg"
         return res.content, content_type
 
+    def download_storage_object(self, storage_key: str) -> tuple[bytes, str]:
+        if self._s3.is_configured():
+            try:
+                return self._s3.download_storage_object(storage_key)
+            except S3StorageError as exc:
+                if exc.status_code == 404 and self.is_configured():
+                    return self._download_supabase_storage_object(storage_key)
+                raise SupabaseGatewayError(str(exc), exc.status_code) from exc
+        return self._download_supabase_storage_object(storage_key)
+
     def list_storage_objects(self, prefix: str) -> List[Dict[str, Any]]:
-        self._require_configured()
+        if self._s3.is_configured():
+            s3_objs = self._s3.list_storage_objects(prefix)
+            if s3_objs:
+                return s3_objs
+        if not self.is_configured():
+            return []
         prefix_limpo = prefix.strip().strip("/")
         res = self._client.post(
             f"{self.base_url}/storage/v1/object/list/{self.storage_bucket}",
@@ -762,6 +770,12 @@ class HttpSupabaseGateway:
         ]
 
     def upload_storage_object(self, storage_key: str, data: bytes, content_type: str = "image/jpeg") -> None:
+        if self._s3.is_configured():
+            try:
+                self._s3.upload_storage_object(storage_key, data, content_type=content_type)
+                return
+            except S3StorageError as exc:
+                raise SupabaseGatewayError(str(exc), exc.status_code) from exc
         self._require_configured()
         res = self._client.post(
             f"{self.base_url}/storage/v1/object/{self.storage_bucket}/{storage_key}",
@@ -930,7 +944,10 @@ class HttpSupabaseGateway:
             raise SupabaseGatewayError("Falha ao redirecionar autoria da vistoria.", 502)
 
     def delete_storage_objects(self, storage_keys: List[str]) -> None:
-        self._require_configured()
+        if self._s3.is_configured():
+            self._s3.delete_storage_objects(storage_keys)
+        if not self.is_configured():
+            return
         for key in storage_keys:
             if not key:
                 continue

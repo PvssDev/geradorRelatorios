@@ -187,7 +187,12 @@ export async function enviarBackupLocalSilenciosoApi(params: {
             registros_nc: params.snapshot.registrosNc,
             pista_persistida: params.snapshot.pistaPersistida,
             trecho_persistido: params.snapshot.trechoPersistido,
-            old_photos_to_match: params.snapshot.oldPhotosToMatch,
+            old_photos_to_match: (params.snapshot.oldPhotosToMatch || []).map(
+            ({ old_photo_b64: _omitB64, ...meta }) => ({
+              ...meta,
+              old_photo_b64: "",
+            })
+          ),
             documento_anterior_meta: params.snapshot.documentoAnteriorMeta,
           },
           nomes_fotos: params.snapshot.photos.map((p) => p.name),
@@ -379,7 +384,12 @@ export async function enviarVistoriaParaNuvemApi(params: {
           registros_nc: params.snapshot.registrosNc,
           pista_persistida: params.snapshot.pistaPersistida,
           trecho_persistido: params.snapshot.trechoPersistido,
-          old_photos_to_match: params.snapshot.oldPhotosToMatch,
+          old_photos_to_match: (params.snapshot.oldPhotosToMatch || []).map(
+            ({ old_photo_b64: _omitB64, ...meta }) => ({
+              ...meta,
+              old_photo_b64: "",
+            })
+          ),
           documento_anterior_meta: params.snapshot.documentoAnteriorMeta,
         },
         fotos: fotosPayload,

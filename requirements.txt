@@ -11,3 +11,4 @@ lxml
 typing_extensions
 tzdata
 tqdm
+boto3>=1.34.0
