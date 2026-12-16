@@ -417,20 +417,6 @@ def extrair_ncs_e_fotos_anterior(
                             break
 
                 if in_appendix:
-                    cell_text_all = " ".join([c.text for r in t.rows for c in r.cells])
-                    m_foto_tbl = re.search(r'(FOTO\s*\d+)', cell_text_all, re.IGNORECASE)
-                    if m_foto_tbl and m_foto_tbl.group(1).upper() in foto_to_id_map:
-                        active_id = foto_to_id_map[m_foto_tbl.group(1).upper()]
-                    elif current_nc_id:
-                        active_id = current_nc_id
-                    else:
-                        photo_counter_global += 1
-                        active_id = f"NC_{photo_counter_global:02d}"
-
-                    status = status_ncs.get(active_id, "Pendente")
-                    if not incluir_sanadas and str(status).strip().lower() == "sanada":
-                        continue
-
                     def _extrair_primeira_img(cell_obj: Any) -> tuple[Optional[bytes], str]:
                         if not cell_obj:
                             return None, ".jpg"
@@ -442,26 +428,77 @@ def extrair_ncs_e_fotos_anterior(
                                 return part.image.blob, ext_local
                         return None, ".jpg"
 
-                    cell_img = None
-                    cell_leg = None
-                    cell_ant_img = None
-                    cell_ant_leg = None
-                    if len(t.rows) >= 2 and len(t.columns) == 2:
-                        embeds_right = t.cell(0, 1)._element.xpath(".//@r:embed")
-                        if embeds_right:
-                            cell_img = t.cell(0, 1)
-                            cell_leg = t.cell(1, 1) if len(t.rows) > 1 else t.cell(0, 1)
-                            if extrair_par_anterior_posterior:
-                                cell_ant_img = t.cell(0, 0)
-                                cell_ant_leg = t.cell(1, 0) if len(t.rows) > 1 else t.cell(0, 0)
-                        else:
-                            cell_img = t.cell(0, 0)
-                            cell_leg = t.cell(1, 0) if len(t.rows) > 1 else t.cell(0, 0)
-                    elif len(t.rows) >= 1 and len(t.columns) >= 1:
-                        cell_img = t.cell(0, 0)
-                        cell_leg = t.cell(1, 0) if len(t.rows) > 1 else t.cell(0, 0)
+                    for r_idx, tbl_row in enumerate(t.rows):
+                        cells_row = tbl_row.cells
+                        if not cells_row:
+                            continue
+                        row_embeds = tbl_row._tr.xpath(".//@r:embed")
+                        row_text = " ".join(c.text.strip() for c in cells_row if c.text.strip()).strip()
 
-                    if cell_img:
+                        if not row_embeds:
+                            m_foto_row = re.search(r'(FOTO\s*\d+)', row_text, re.IGNORECASE)
+                            if m_foto_row and m_foto_row.group(1).upper() in foto_to_id_map:
+                                current_nc_id = foto_to_id_map[m_foto_row.group(1).upper()]
+                            else:
+                                m_nc_row = re.search(nc_pattern, row_text, re.IGNORECASE)
+                                if m_nc_row and not m_nc_row.group(1).upper().startswith("FOTO"):
+                                    current_nc_id = m_nc_row.group(1).upper()
+                                    parts_r = row_text.split("–", 2) if "–" in row_text else row_text.split("-", 2)
+                                    current_nc_desc = parts_r[-1].strip() if len(parts_r) >= 2 else row_text
+                            continue
+
+                        next_row = t.rows[r_idx + 1] if (r_idx + 1) < len(t.rows) else None
+                        next_has_embeds = bool(next_row._tr.xpath(".//@r:embed")) if next_row else False
+
+                        if len(cells_row) >= 2:
+                            embeds_right = cells_row[1]._element.xpath(".//@r:embed")
+                            if embeds_right:
+                                cell_img = cells_row[1]
+                                cell_leg = (
+                                    next_row.cells[1]
+                                    if (next_row and not next_has_embeds and len(next_row.cells) >= 2)
+                                    else cells_row[1]
+                                )
+                                if extrair_par_anterior_posterior:
+                                    cell_ant_img = cells_row[0]
+                                    cell_ant_leg = (
+                                        next_row.cells[0]
+                                        if (next_row and not next_has_embeds and len(next_row.cells) >= 1)
+                                        else cells_row[0]
+                                    )
+                            else:
+                                cell_img = cells_row[0]
+                                cell_leg = (
+                                    next_row.cells[0]
+                                    if (next_row and not next_has_embeds and len(next_row.cells) >= 1)
+                                    else cells_row[0]
+                                )
+                                cell_ant_img = None
+                                cell_ant_leg = None
+                        else:
+                            cell_img = cells_row[0]
+                            cell_leg = (
+                                next_row.cells[0]
+                                if (next_row and not next_has_embeds and len(next_row.cells) >= 1)
+                                else cells_row[0]
+                            )
+                            cell_ant_img = None
+                            cell_ant_leg = None
+
+                        leg_txt_check = cell_leg.text if cell_leg else ""
+                        m_foto_tbl = re.search(r'(FOTO\s*\d+)', f"{row_text} {leg_txt_check}", re.IGNORECASE)
+                        if m_foto_tbl and m_foto_tbl.group(1).upper() in foto_to_id_map:
+                            active_id = foto_to_id_map[m_foto_tbl.group(1).upper()]
+                        elif current_nc_id:
+                            active_id = current_nc_id
+                        else:
+                            photo_counter_global += 1
+                            active_id = f"NC_{photo_counter_global:02d}"
+
+                        status = status_ncs.get(active_id, "Pendente")
+                        if not incluir_sanadas and str(status).strip().lower() == "sanada":
+                            continue
+
                         img_bytes, ext = _extrair_primeira_img(cell_img)
                         if img_bytes is not None:
                             idx = photo_count_per_nc.get(active_id, 0) + 1

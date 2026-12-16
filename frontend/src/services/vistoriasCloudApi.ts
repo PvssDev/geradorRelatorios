@@ -130,12 +130,7 @@ function montarPayloadVistoriaNuvem(
     registros_nc: snapshot.registrosNc,
     pista_persistida: snapshot.pistaPersistida,
     trecho_persistido: snapshot.trechoPersistido,
-    old_photos_to_match: (snapshot.oldPhotosToMatch || []).map(
-      ({ old_photo_b64: _omitB64, ...meta }) => ({
-        ...meta,
-        old_photo_b64: "",
-      })
-    ),
+    old_photos_to_match: snapshot.oldPhotosToMatch,
     documento_anterior_meta: snapshot.documentoAnteriorMeta,
   };
 }
