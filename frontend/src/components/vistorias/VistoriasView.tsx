@@ -41,8 +41,8 @@ import {
   reatribuirAutorVistoriaApi,
   removerVistoriaNuvemApi,
   renomearVistoriaNuvemApi,
-  verificarVersaoVistoriasNuvemApi,
 } from "../../services/vistoriasCloudApi";
+import { useCloudSyncPolling } from "../../hooks/useCloudSyncPolling";
 import { useAuthStore } from "../../store/useAuthStore";
 import {
   getStateKey,
@@ -159,7 +159,9 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
     [perfil?.usuario, setPastaLocalStatus]
   );
 
-  const ultimaAssinaturaNuvemRef = useRef<string | null>(null);
+  const ultimaAssinaturaNuvemRef = useCloudSyncPolling(
+    () => carregarNuvem(true)
+  );
 
   const carregarNuvem = useCallback(async (silencioso = false) => {
     if (!silencioso) setLoadingCloud(true);
@@ -204,48 +206,6 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
   useEffect(() => {
     void carregarTudo();
   }, [carregarTudo]);
-
-  // Atualização em tempo real silenciosa da nuvem (polling adaptativo por assinatura)
-  useEffect(() => {
-    let ativo = true;
-    const checarMudancasNuvem = async () => {
-      if (!ativo || document.visibilityState !== "visible") return;
-      try {
-        const versao = await verificarVersaoVistoriasNuvemApi();
-        if (!ativo) return;
-        if (
-          ultimaAssinaturaNuvemRef.current !== null &&
-          versao.assinatura !== ultimaAssinaturaNuvemRef.current
-        ) {
-          ultimaAssinaturaNuvemRef.current = versao.assinatura;
-          await carregarNuvem(true);
-        } else if (ultimaAssinaturaNuvemRef.current === null) {
-          ultimaAssinaturaNuvemRef.current = versao.assinatura;
-        }
-      } catch {
-        // ignora falha transitória de rede no polling silencioso
-      }
-    };
-
-    const intervalId = window.setInterval(() => {
-      void checarMudancasNuvem();
-    }, 6_000);
-
-    const onFocusOrVisible = () => {
-      if (document.visibilityState === "visible") {
-        void checarMudancasNuvem();
-      }
-    };
-    window.addEventListener("focus", onFocusOrVisible);
-    document.addEventListener("visibilitychange", onFocusOrVisible);
-
-    return () => {
-      ativo = false;
-      window.clearInterval(intervalId);
-      window.removeEventListener("focus", onFocusOrVisible);
-      document.removeEventListener("visibilitychange", onFocusOrVisible);
-    };
-  }, [carregarNuvem]);
 
   const handleVincularPasta = async (forcarSeletor = false) => {
     try {

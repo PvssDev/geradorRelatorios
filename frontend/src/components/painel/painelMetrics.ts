@@ -170,6 +170,25 @@ function extrairAchadosVistoria(v: VistoriaNuvemItem): Array<{
   if (!payload) return [];
   const saida: Array<{ tipo: "NC" | "PA"; situacao: "sanada" | "parcial" | "pendente" }> = [];
 
+  if (payload.resumo_contagens) {
+    const r = payload.resumo_contagens;
+    const pushN = (
+      qtd: number | undefined,
+      tipo: "NC" | "PA",
+      situacao: "sanada" | "parcial" | "pendente"
+    ) => {
+      const total = Math.max(0, Number(qtd || 0));
+      for (let i = 0; i < total; i++) saida.push({ tipo, situacao });
+    };
+    pushN(r.ncs_sanadas, "NC", "sanada");
+    pushN(r.ncs_parciais, "NC", "parcial");
+    pushN(r.ncs_pendentes, "NC", "pendente");
+    pushN(r.pas_sanadas, "PA", "sanada");
+    pushN(r.pas_parciais, "PA", "parcial");
+    pushN(r.pas_pendentes, "PA", "pendente");
+    return saida;
+  }
+
   if (Array.isArray(payload.registros_nc)) {
     for (const r of payload.registros_nc) {
       const temNc = Boolean((r["Não Conformidade"] || "").trim());

@@ -14,6 +14,7 @@ from core.rules.auth_sync_rules import (
     extrair_registros_historico_achados,
     pode_aprovar_acessos,
     resolver_nome_unico_vistoria,
+    resumir_vistorias_para_listagem,
     validar_payload_vistoria_seis_estados,
 )
 from server.auth_sync_schemas import (
@@ -205,7 +206,7 @@ def listar_vistorias_sincronizadas(
             rows = [r for r in rows if r.get("concessao") == concessao]
         if modalidade:
             rows = [r for r in rows if r.get("modalidade") == modalidade]
-        return {"vistorias": rows}
+        return {"vistorias": resumir_vistorias_para_listagem(rows)}
     except SupabaseGatewayError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc))
 

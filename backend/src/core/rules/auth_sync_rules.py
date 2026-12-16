@@ -831,4 +831,90 @@ def montar_acervo_monitoramento_nuvem(
     return acervo
 
 
+def _classificar_situacao_resumo(raw: Any) -> str:
+    txt = str(raw or "").strip().lower()
+    if "parcial" in txt:
+        return "parcial"
+    if "sanad" in txt or "resolvid" in txt or "atendid" in txt:
+        if "não" in txt or "nao" in txt or "pendente" in txt:
+            return "pendente"
+        return "sanada"
+    return "pendente"
+
+
+def resumir_vistoria_para_listagem(row: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Projeta uma vistoria para listagens de cards e painel, removendo arrays pesados
+    (registros_nc, ocorrencias, old_photos_to_match) e preservando apenas metadados
+    de cabeçalho, fechamento e contagens agregadas (reduz drasticamente o egress).
+    """
+    payload = row.get("payload_json")
+    if not isinstance(payload, dict):
+        return dict(row)
+
+    contagens = {
+        "ncs": 0,
+        "pas": 0,
+        "ncs_sanadas": 0,
+        "ncs_parciais": 0,
+        "ncs_pendentes": 0,
+        "pas_sanadas": 0,
+        "pas_parciais": 0,
+        "pas_pendentes": 0,
+    }
+
+    registros_nc = payload.get("registros_nc")
+    ocorrencias = payload.get("ocorrencias")
+
+    if isinstance(registros_nc, list):
+        for r in registros_nc:
+            if not isinstance(r, dict) or r.get("is_relacionado"):
+                continue
+            tem_nc = str(r.get("Não Conformidade") or "").strip() != ""
+            tem_pa = str(r.get("Ponto de Atenção") or "").strip() != ""
+            sit = _classificar_situacao_resumo(r.get("Situação"))
+            if tem_nc or not tem_pa:
+                contagens["ncs"] += 1
+                contagens[f"ncs_{sit}s" if sit != "parcial" else "ncs_parciais"] += 1
+            if tem_pa:
+                contagens["pas"] += 1
+                contagens[f"pas_{sit}s" if sit != "parcial" else "pas_parciais"] += 1
+    elif isinstance(ocorrencias, list):
+        for oc in ocorrencias:
+            if not isinstance(oc, dict):
+                continue
+            tem_pa = (
+                str(oc.get("ponto_atencao") or "").strip() != ""
+                or str(oc.get("tipo_achado") or "").upper() == "PA"
+            )
+            sit = _classificar_situacao_resumo(oc.get("situacao"))
+            if tem_pa:
+                contagens["pas"] += 1
+                contagens[f"pas_{sit}s" if sit != "parcial" else "pas_parciais"] += 1
+            else:
+                contagens["ncs"] += 1
+                contagens[f"ncs_{sit}s" if sit != "parcial" else "ncs_parciais"] += 1
+
+    cab = payload.get("cabecalho")
+    if not isinstance(cab, dict):
+        fiscs = payload.get("fiscalizacoes")
+        cab = fiscs[0] if isinstance(fiscs, list) and fiscs and isinstance(fiscs[0], dict) else None
+
+    payload_resumido: Dict[str, Any] = {"resumo_contagens": contagens}
+    if cab is not None:
+        payload_resumido["cabecalho"] = cab
+    for campo_leve in ("fechamento", "quebra_solicitacao"):
+        if campo_leve in payload and payload[campo_leve] is not None:
+            payload_resumido[campo_leve] = payload[campo_leve]
+
+    copia = dict(row)
+    copia["payload_json"] = payload_resumido
+    return copia
+
+
+def resumir_vistorias_para_listagem(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Aplica resumir_vistoria_para_listagem em lote para respostas de listagem."""
+    return [resumir_vistoria_para_listagem(r) for r in (rows or [])]
+
+
 

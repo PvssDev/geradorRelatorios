@@ -28,8 +28,8 @@ import {
   obterVistoriaNuvemSomenteLeituraApi,
   quebrarVistoriaFechadaApi,
   renomearVistoriaNuvemApi,
-  verificarVersaoVistoriasNuvemApi,
 } from "../../services/vistoriasCloudApi";
+import { useCloudSyncPolling } from "../../hooks/useCloudSyncPolling";
 import { TipoRelatorio } from "../../types/report.types";
 import {
   getConcessionTheme,
@@ -101,47 +101,7 @@ export const VistoriasFechadasView: React.FC<VistoriasFechadasViewProps> = ({
     void carregar();
   }, [carregar]);
 
-  // Atualização em tempo real silenciosa (mesmo polling adaptativo de Vistorias Abertas)
-  useEffect(() => {
-    let ativo = true;
-    const checarMudancas = async () => {
-      if (!ativo || document.visibilityState !== "visible") return;
-      try {
-        const versao = await verificarVersaoVistoriasNuvemApi();
-        if (!ativo) return;
-        if (
-          ultimaAssinaturaRef.current !== null &&
-          versao.assinatura !== ultimaAssinaturaRef.current
-        ) {
-          ultimaAssinaturaRef.current = versao.assinatura;
-          await carregar(true);
-        } else if (ultimaAssinaturaRef.current === null) {
-          ultimaAssinaturaRef.current = versao.assinatura;
-        }
-      } catch {
-        // ignora falha transitória no polling silencioso
-      }
-    };
-
-    const intervalId = window.setInterval(() => {
-      void checarMudancas();
-    }, 6_000);
-
-    const onFocusOrVisible = () => {
-      if (document.visibilityState === "visible") {
-        void checarMudancas();
-      }
-    };
-    window.addEventListener("focus", onFocusOrVisible);
-    document.addEventListener("visibilitychange", onFocusOrVisible);
-
-    return () => {
-      ativo = false;
-      window.clearInterval(intervalId);
-      window.removeEventListener("focus", onFocusOrVisible);
-      document.removeEventListener("visibilitychange", onFocusOrVisible);
-    };
-  }, [carregar]);
+  useCloudSyncPolling(() => carregar(true));
 
   const porConcessao = useMemo(() => {
     const mapa: Record<

@@ -76,6 +76,13 @@ function contarOcorrenciasNuvem(item: VistoriaNuvemItem): { ncs: number; pas: nu
   const payload = item.payload_json;
   if (!payload) return { ncs: 0, pas: 0 };
 
+  if (payload.resumo_contagens) {
+    return {
+      ncs: Number(payload.resumo_contagens.ncs || 0),
+      pas: Number(payload.resumo_contagens.pas || 0),
+    };
+  }
+
   if (Array.isArray(payload.registros_nc)) {
     let ncs = 0;
     let pas = 0;

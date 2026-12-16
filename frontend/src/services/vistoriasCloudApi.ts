@@ -80,6 +80,16 @@ export interface VistoriaNuvemItem {
   readonly modalidade: CategoriaRelatorio;
   readonly status_handoff: "aguardando_web" | "em_revisao" | "emitida" | string;
   readonly payload_json?: {
+    resumo_contagens?: {
+      ncs: number;
+      pas: number;
+      ncs_sanadas?: number;
+      ncs_parciais?: number;
+      ncs_pendentes?: number;
+      pas_sanadas?: number;
+      pas_parciais?: number;
+      pas_pendentes?: number;
+    };
     cabecalho?: FiscalizacaoItem;
     fiscalizacoes?: FiscalizacaoItem[];
     registros_nc?: RegistroNcItem[];
@@ -513,14 +523,18 @@ async function hidratarVistoriaNuvem(
   return { vistoria: v, cabecalho, snapshot };
 }
 
-export async function obterVistoriaNuvemSomenteLeituraApi(
-  vistoriaId: string,
-  paraCopia = false
-): Promise<{
+type HidratacaoVistoriaResult = {
   vistoria: VistoriaNuvemItem;
   cabecalho: FiscalizacaoItem;
   snapshot: InspectionSessionSnapshot;
-}> {
+};
+
+const _hidratacaoCache = new Map<string, HidratacaoVistoriaResult>();
+
+export async function obterVistoriaNuvemSomenteLeituraApi(
+  vistoriaId: string,
+  paraCopia = false
+): Promise<HidratacaoVistoriaResult> {
   const encodedId = encodeURIComponent(vistoriaId);
   const qs = paraCopia ? "?para_copia=true" : "";
   const [res, fotosRes] = await Promise.all([
@@ -546,7 +560,19 @@ export async function obterVistoriaNuvemSomenteLeituraApi(
     ),
   ]);
 
-  return hidratarVistoriaNuvem(data.vistoria, fotosData.fotos || []);
+  const cacheKey = `${vistoriaId}:${data.vistoria.atualizado_em || ""}`;
+  const cached = _hidratacaoCache.get(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
+  const hidratado = await hidratarVistoriaNuvem(data.vistoria, fotosData.fotos || []);
+  if (_hidratacaoCache.size >= 8) {
+    const oldestKey = _hidratacaoCache.keys().next().value;
+    if (oldestKey) _hidratacaoCache.delete(oldestKey);
+  }
+  _hidratacaoCache.set(cacheKey, hidratado);
+  return hidratado;
 }
 
 export async function puxarVistoriaDaNuvemApi(vistoriaId: string): Promise<{

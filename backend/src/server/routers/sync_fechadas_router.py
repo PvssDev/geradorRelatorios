@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Upl
 from core.rules.auth_sync_rules import (
     aplicar_nome_em_payload_json,
     eh_vistoria_fechada,
+    resumir_vistorias_para_listagem,
     sugerir_proximo_fechamento,
 )
 from server.auth_sync_schemas import (
@@ -47,7 +48,7 @@ def listar_vistorias_fechadas(
             fechadas = [r for r in fechadas if r.get("concessao") == concessao]
         if modalidade:
             fechadas = [r for r in fechadas if r.get("modalidade") == modalidade]
-        return {"vistorias": fechadas}
+        return {"vistorias": resumir_vistorias_para_listagem(fechadas)}
     except SupabaseGatewayError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc))
 

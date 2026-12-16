@@ -9,6 +9,7 @@ from typing import Dict, List, Optional
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import Response
 
 # Garante que o diretório 'src' esteja no sys.path para importações internas
@@ -85,6 +86,7 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "X-Requested-With"],
 )
+app.add_middleware(GZipMiddleware, minimum_size=1024)
 
 registrar_security_headers(app)
 
