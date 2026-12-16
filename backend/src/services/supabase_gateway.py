@@ -6,6 +6,7 @@ permitindo injeção de dependência limpa nos testes BDD (SOLID - DIP).
 """
 
 from concurrent.futures import ThreadPoolExecutor
+import logging
 import os
 import threading
 import time
@@ -15,6 +16,8 @@ import httpx
 
 from core.rules.auth_sync_rules import PRESIGN_EXPIRES_SECONDS, SENHA_DESCARTADA_SENTINEL
 from services.s3_storage import S3StorageError, S3StorageService
+
+logger = logging.getLogger(__name__)
 
 
 def carregar_env_raiz() -> None:
@@ -641,12 +644,27 @@ class HttpSupabaseGateway:
             timeout=8.0,
         )
         if res.status_code not in (200, 201):
+            logger.warning(
+                "Falha ao emitir URL assinada no Supabase Storage (status=%s, key=%s).",
+                res.status_code,
+                storage_key,
+            )
             raise SupabaseGatewayError("Falha ao emitir URL assinada de leitura no Storage privado.", 502)
         body = res.json()
         raw_url = body.get("signedURL") or body.get("url") or ""
         if not raw_url:
             raise SupabaseGatewayError("Storage não retornou URL de download válida.", 502)
         return self._normalize_storage_url(raw_url)
+
+    def _try_supabase_presigned_download_url(
+        self, storage_key: str, expires_in: int = PRESIGN_EXPIRES_SECONDS
+    ) -> Optional[str]:
+        """Tenta emitir URL assinada no fallback Supabase sem abortar o lote em caso de chave órfã."""
+        try:
+            return self._create_supabase_presigned_download_url(storage_key, expires_in=expires_in)
+        except (SupabaseGatewayError, httpx.HTTPError) as exc:
+            logger.warning("Ignorando chave sem URL assinada no fallback Supabase (%s): %s", storage_key, exc)
+            return None
 
     def create_presigned_download_url(self, storage_key: str, expires_in: int = PRESIGN_EXPIRES_SECONDS) -> str:
         ttl = min(expires_in, PRESIGN_EXPIRES_SECONDS)
@@ -689,7 +707,9 @@ class HttpSupabaseGateway:
 
         self._require_configured()
         if len(keys) == 1:
-            resultado[keys[0]] = self._create_supabase_presigned_download_url(keys[0], expires_in=ttl)
+            url = self._try_supabase_presigned_download_url(keys[0], expires_in=ttl)
+            if url:
+                resultado[keys[0]] = url
             return resultado
 
         try:
@@ -717,12 +737,13 @@ class HttpSupabaseGateway:
             with ThreadPoolExecutor(max_workers=min(15, len(restantes))) as pool:
                 urls = list(
                     pool.map(
-                        lambda k: self._create_supabase_presigned_download_url(k, expires_in=ttl),
+                        lambda k: self._try_supabase_presigned_download_url(k, expires_in=ttl),
                         restantes,
                     )
                 )
             for k, url in zip(restantes, urls):
-                resultado[k] = url
+                if url:
+                    resultado[k] = url
         return resultado
 
     def _download_supabase_storage_object(self, storage_key: str) -> tuple[bytes, str]:
