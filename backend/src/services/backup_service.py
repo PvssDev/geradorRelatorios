@@ -10,10 +10,12 @@ from typing import Any, Dict, List, Literal, Optional
 from services.supabase_gateway import HttpSupabaseGateway, SupabaseGatewayError
 
 TTL_BACKUP_SEGUNDOS = 24 * 3600
+FECHADAS_BACKUP_INTERVAL_SEGUNDOS = 24 * 3600
 BRT_TZ = timezone(timedelta(hours=-3))
 BackupOrigemLiteral = Literal["daily_nuvem", "daily_local"]
 _backup_lock = threading.Lock()
 _ultima_limpeza_ts: float = 0.0
+_ultima_execucao_fechadas_ts: float = 0.0
 
 
 def _sanitizar_segmento(raw: str, fallback: str = "item") -> str:
@@ -398,3 +400,105 @@ def salvar_snapshot_lixeira(
         return chave
     except Exception:
         return None
+
+
+def _strip_b64_payload(payload: Any) -> Any:
+    if not isinstance(payload, dict):
+        return payload
+    old_list = payload.get("old_photos_to_match")
+    if not isinstance(old_list, list):
+        return payload
+    copia = dict(payload)
+    copia["old_photos_to_match"] = [
+        {**item, "old_photo_b64": ""} if isinstance(item, dict) else item
+        for item in old_list
+    ]
+    return copia
+
+
+def executar_backup_fechadas_24h_silencioso(gateway: HttpSupabaseGateway) -> int:
+    """
+    Backup silencioso das vistorias fechadas a cada 24h.
+    Salva apenas as vistorias fechadas cujo 'atualizado_em' mudou desde a última execução,
+    mantendo chave única por vistoria (evita duplicação entre usuários).
+    """
+    global _ultima_execucao_fechadas_ts
+    if not gateway.is_configured():
+        return 0
+    agora = datetime.now(timezone.utc).timestamp()
+    if (agora - _ultima_execucao_fechadas_ts) < FECHADAS_BACKUP_INTERVAL_SEGUNDOS:
+        return 0
+
+    with _backup_lock:
+        if (agora - _ultima_execucao_fechadas_ts) < FECHADAS_BACKUP_INTERVAL_SEGUNDOS:
+            return 0
+        _ultima_execucao_fechadas_ts = agora
+
+        estado_key = "_backups/fechadas/_estado_24h.json"
+        estado: Dict[str, Any] = {"ultima_execucao_ts": 0.0, "versoes": {}}
+        try:
+            raw_bytes, _ = gateway.download_storage_object(estado_key)
+            carregado = json.loads(raw_bytes.decode("utf-8"))
+            if isinstance(carregado, dict):
+                estado["ultima_execucao_ts"] = float(carregado.get("ultima_execucao_ts") or 0.0)
+                if isinstance(carregado.get("versoes"), dict):
+                    estado["versoes"] = dict(carregado["versoes"])
+        except Exception:
+            pass
+
+        if (agora - float(estado["ultima_execucao_ts"])) < FECHADAS_BACKUP_INTERVAL_SEGUNDOS:
+            _ultima_execucao_fechadas_ts = float(estado["ultima_execucao_ts"])
+            return 0
+
+        try:
+            from core.rules.auth_sync_rules import eh_vistoria_fechada
+            rows = gateway.list_vistorias_transito(autor_id_filter=None)
+            fechadas = [r for r in rows if eh_vistoria_fechada(r)]
+        except Exception:
+            return 0
+
+        versoes_anteriores: Dict[str, str] = estado["versoes"]
+        novas_versoes: Dict[str, str] = {}
+        atualizadas = 0
+        agora_iso = datetime.now(timezone.utc).isoformat()
+
+        for v in fechadas:
+            vid = str(v.get("id") or "").strip()
+            if not vid:
+                continue
+            atualizado_em = str(v.get("atualizado_em") or "")
+            novas_versoes[vid] = atualizado_em
+            if versoes_anteriores.get(vid) == atualizado_em:
+                continue
+            vid_seg = _sanitizar_segmento(vid, fallback="fechada")
+            vist_copia = dict(v)
+            vist_copia["payload_json"] = _strip_b64_payload(v.get("payload_json"))
+            snapshot = {
+                "backup_em": agora_iso,
+                "vistoria_id": vid,
+                "atualizado_em": atualizado_em,
+                "vistoria": vist_copia,
+            }
+            try:
+                gateway.upload_storage_object(
+                    f"_backups/fechadas/{vid_seg}.json",
+                    json.dumps(snapshot, ensure_ascii=False).encode("utf-8"),
+                    content_type="application/json",
+                )
+                atualizadas += 1
+            except Exception:
+                pass
+
+        try:
+            gateway.upload_storage_object(
+                estado_key,
+                json.dumps(
+                    {"ultima_execucao_ts": agora, "versoes": novas_versoes},
+                    ensure_ascii=False,
+                ).encode("utf-8"),
+                content_type="application/json",
+            )
+        except Exception:
+            pass
+
+        return atualizadas

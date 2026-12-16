@@ -29,6 +29,7 @@ from server.auth_sync_schemas import (
 from server.dependencies.auth_deps import get_authenticated_perfil, verificar_origem_confiavel
 from services.backup_service import (
     executar_backup_diario,
+    executar_backup_fechadas_24h_silencioso,
     limpar_backups_daily_silencioso,
     listar_backups_por_usuario,
     preparar_presign_fotos_backup_local,
@@ -197,6 +198,7 @@ def listar_vistorias_sincronizadas(
 ):
     try:
         background_tasks.add_task(limpar_backups_daily_silencioso, gateway)
+        background_tasks.add_task(executar_backup_fechadas_24h_silencioso, gateway)
         rows = gateway.list_vistorias_transito(autor_id_filter=None)
         rows = [
             r for r in rows
@@ -571,8 +573,17 @@ def presign_fotos_backup_local_usuario(
     caller: Dict[str, Any] = Depends(get_authenticated_perfil),
     gateway: HttpSupabaseGateway = Depends(get_supabase_gateway),
 ):
-    # Backup em tempo real desativado para preservar cota/egress do Supabase
-    return {"itens": [], "desativado": True}
+    autor_user = str(caller.get("usuario") or "usuario")
+    try:
+        itens = preparar_presign_fotos_backup_local(
+            gateway=gateway,
+            autor_usuario=autor_user,
+            vistoria_id=payload.vistoria_id,
+            nomes_fotos=payload.nomes_fotos,
+        )
+        return {"itens": itens}
+    except SupabaseGatewayError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc))
 
 
 @router.post("/backup-local", dependencies=[Depends(verificar_origem_confiavel)])
@@ -582,8 +593,24 @@ def registrar_backup_local_usuario(
     caller: Dict[str, Any] = Depends(get_authenticated_perfil),
     gateway: HttpSupabaseGateway = Depends(get_supabase_gateway),
 ):
-    # Backup em tempo real desativado para preservar cota/egress do Supabase
-    return {"ok": True, "desativado": True}
+    autor_user = str(caller.get("usuario") or "usuario")
+    vistoria_dict = {
+        "id": payload.id,
+        "id_fiscalizacao": payload.id_fiscalizacao,
+        "concessao": payload.concessao,
+        "modalidade": payload.modalidade,
+        "payload_json": payload.payload_json,
+    }
+    fotos_meta: List[Any] = payload.fotos if payload.fotos else payload.nomes_fotos
+    background_tasks.add_task(
+        salvar_backup_vistoria_entrada,
+        gateway,
+        vistoria_dict,
+        fotos_meta,
+        autor_user,
+        "daily_local",
+    )
+    return {"ok": True}
 
 
 @router.get("/backups")

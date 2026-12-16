@@ -31,9 +31,11 @@ import { VistoriasView } from "./components/vistorias/VistoriasView";
 import { VistoriasFechadasView } from "./components/vistorias/VistoriasFechadasView";
 import { PainelView } from "./components/painel/PainelView";
 import { sendHeartbeatWebApi } from "./services/authApi";
+import { useAutoBackupScheduler } from "./hooks/useAutoBackupScheduler";
 
 const AppContent: React.FC = () => {
   const perfil = useAuthStore((s) => s.perfil);
+  useAutoBackupScheduler(perfil?.usuario);
 
   // Heartbeat discreto de presença online (Web) a cada 60s enquanto a aba estiver visível
   useEffect(() => {
