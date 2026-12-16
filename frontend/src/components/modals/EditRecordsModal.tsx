@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from "react";
 import { Edit3, Save, ChevronLeft, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
+import { salvarVistoriaLocalSilencioso } from "../../services/salvarVistoriaLocalAction";
 import { useReportStore, derivarProximaCodificacao } from "../../store/useReportStore";
 import { SituacaoNC, obterTermosUI } from "../../types/report.types";
 import { modalInputCls, modalPill, modalPrimaryBtnCls } from "./modalHelpers";
@@ -202,6 +203,7 @@ export const EditRecordsModal: React.FC<{
     }
 
     toast.success(`Item #${currentNc["Nº"]} atualizado com sucesso!`);
+    void salvarVistoriaLocalSilencioso();
   };
 
   const allSiglaChoices = useMemo(() => {

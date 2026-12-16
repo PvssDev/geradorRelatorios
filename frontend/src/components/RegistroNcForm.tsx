@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useMemo } from "react";
 import { ImagePlus, AlertTriangle, Eye } from "lucide-react";
 import { toast } from "sonner";
+import { salvarVistoriaLocalSilencioso } from "../services/salvarVistoriaLocalAction";
 import { Card } from "./Card";
 import { PhotoCarouselPanel } from "./PhotoCarouselPanel";
 import {
@@ -301,6 +302,7 @@ export const RegistroNcForm: React.FC<RegistroNcFormProps> = ({
       });
 
       toast.success(`Auditoria '${identMon}' salva no relatório!`);
+      void salvarVistoriaLocalSilencioso();
       if (!currentOldItem) {
         setCodificacao("");
         setLegendaFotoMon("");
@@ -378,6 +380,7 @@ export const RegistroNcForm: React.FC<RegistroNcFormProps> = ({
             : baseLimpa
         }) adicionado(a)!`
       );
+      void salvarVistoriaLocalSilencioso();
       setSiglas([]);
       setCodificacao("");
       setFund("");
@@ -417,6 +420,7 @@ export const RegistroNcForm: React.FC<RegistroNcFormProps> = ({
     });
 
     toast.success(`Não Conformidade (${identFinal}) adicionada!`);
+    void salvarVistoriaLocalSilencioso();
     setSiglas([]);
     setCodificacao("");
     setFund("");

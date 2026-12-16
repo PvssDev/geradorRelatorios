@@ -13,6 +13,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { toast } from "sonner";
+import { salvarVistoriaLocalSilencioso } from "../services/salvarVistoriaLocalAction";
 import { useReportStore } from "../store/useReportStore";
 import { RegistroNcItem as RegistroNC } from "../types/report.types";
 import { getConcessionTheme } from "../utils/concessionTheme";
@@ -181,12 +182,20 @@ export const RegistrosCadastradosPanel: React.FC<RegistrosCadastradosPanelProps>
 
     const ncCount = groupedRows.reduce(
       (acc, g) =>
-        acc + contarAchadosUnicosNoGrupo(g.allRecords, "Não Conformidade"),
+        acc +
+        contarAchadosUnicosNoGrupo(
+          g.allRecords as unknown as Record<string, unknown>[],
+          "Não Conformidade"
+        ),
       0
     );
     const paCount = groupedRows.reduce(
       (acc, g) =>
-        acc + contarAchadosUnicosNoGrupo(g.allRecords, "Ponto de Atenção"),
+        acc +
+        contarAchadosUnicosNoGrupo(
+          g.allRecords as unknown as Record<string, unknown>[],
+          "Ponto de Atenção"
+        ),
       0
     );
     const relPhotosCount = new Set(
@@ -248,6 +257,7 @@ export const RegistrosCadastradosPanel: React.FC<RegistrosCadastradosPanelProps>
       deleteRegistrosNcBulk(keys);
       setSelNc([]);
       toast.success("Registros selecionados excluídos!");
+      void salvarVistoriaLocalSilencioso();
     }
     setConfirmMode(null);
   };

@@ -75,3 +75,20 @@ export async function executarSalvarVistoriaLocalUnificada(): Promise<{
 
   return { meta, dirName: dirHandle.name };
 }
+
+let _silentSaveQueue: Promise<void> = Promise.resolve();
+
+/**
+ * Salva o workspace ativo na pasta local sem exibir toast nem abrir seletor de pasta.
+ * Serializa chamadas consecutivas para evitar colisão de escrita no mesmo arquivo.
+ */
+export function salvarVistoriaLocalSilencioso(): Promise<void> {
+  _silentSaveQueue = _silentSaveQueue
+    .then(async () => {
+      await executarSalvarVistoriaLocalUnificada();
+    })
+    .catch(() => {
+      // salvamento automático silencioso nunca exibe toast ou bloqueia o fluxo
+    });
+  return _silentSaveQueue;
+}

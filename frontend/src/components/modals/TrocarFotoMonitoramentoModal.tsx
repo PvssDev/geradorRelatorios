@@ -1,5 +1,6 @@
 import React, { useMemo } from "react";
 import { useReportStore } from "../../store/useReportStore";
+import { salvarVistoriaLocalSilencioso } from "../../services/salvarVistoriaLocalAction";
 import type { RegistroNcItem } from "../../types/report.types";
 import {
   chaveItemAnterior,
@@ -62,6 +63,7 @@ export const TrocarFotoMonitoramentoModal: React.FC<
                   registro["Nº"],
                   { Foto: photo.name }
                 );
+                void salvarVistoriaLocalSilencioso();
               }
               onClose();
             },
@@ -111,6 +113,7 @@ export const TrocarFotoMonitoramentoModal: React.FC<
                   Trecho: semVia ? "" : old.trecho || registro.Trecho,
                 }
               );
+              void salvarVistoriaLocalSilencioso();
             }
             onClose();
           },

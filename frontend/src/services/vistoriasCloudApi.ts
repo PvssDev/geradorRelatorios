@@ -120,6 +120,26 @@ const SYNC_ENDPOINTS = Object.freeze({
   backupLocalPresign: `${AUTH_API_BASE}/api/sync/backup-local/presign-fotos`,
 });
 
+function montarPayloadVistoriaNuvem(
+  cabecalho: FiscalizacaoItem,
+  snapshot: InspectionSessionSnapshot
+): Record<string, unknown> {
+  return {
+    cabecalho,
+    fiscalizacoes: [cabecalho],
+    registros_nc: snapshot.registrosNc,
+    pista_persistida: snapshot.pistaPersistida,
+    trecho_persistido: snapshot.trechoPersistido,
+    old_photos_to_match: (snapshot.oldPhotosToMatch || []).map(
+      ({ old_photo_b64: _omitB64, ...meta }) => ({
+        ...meta,
+        old_photo_b64: "",
+      })
+    ),
+    documento_anterior_meta: snapshot.documentoAnteriorMeta,
+  };
+}
+
 export async function enviarBackupLocalSilenciosoApi(params: {
   id: string;
   idFiscalizacao: string;
@@ -181,20 +201,10 @@ export async function enviarBackupLocalSilenciosoApi(params: {
           id_fiscalizacao: params.idFiscalizacao.slice(0, 115),
           concessao: params.tipo,
           modalidade: params.categoria,
-          payload_json: {
-            cabecalho: params.cabecalho,
-            fiscalizacoes: [params.cabecalho],
-            registros_nc: params.snapshot.registrosNc,
-            pista_persistida: params.snapshot.pistaPersistida,
-            trecho_persistido: params.snapshot.trechoPersistido,
-            old_photos_to_match: (params.snapshot.oldPhotosToMatch || []).map(
-            ({ old_photo_b64: _omitB64, ...meta }) => ({
-              ...meta,
-              old_photo_b64: "",
-            })
+          payload_json: montarPayloadVistoriaNuvem(
+            params.cabecalho,
+            params.snapshot
           ),
-            documento_anterior_meta: params.snapshot.documentoAnteriorMeta,
-          },
           nomes_fotos: params.snapshot.photos.map((p) => p.name),
           fotos: fotosMeta,
         }),
@@ -378,20 +388,10 @@ export async function enviarVistoriaParaNuvemApi(params: {
         id_fiscalizacao: params.idFiscalizacao,
         concessao: params.tipo,
         modalidade: params.categoria,
-        payload_json: {
-          cabecalho: params.cabecalho,
-          fiscalizacoes: [params.cabecalho],
-          registros_nc: params.snapshot.registrosNc,
-          pista_persistida: params.snapshot.pistaPersistida,
-          trecho_persistido: params.snapshot.trechoPersistido,
-          old_photos_to_match: (params.snapshot.oldPhotosToMatch || []).map(
-            ({ old_photo_b64: _omitB64, ...meta }) => ({
-              ...meta,
-              old_photo_b64: "",
-            })
-          ),
-          documento_anterior_meta: params.snapshot.documentoAnteriorMeta,
-        },
+        payload_json: montarPayloadVistoriaNuvem(
+          params.cabecalho,
+          params.snapshot
+        ),
         fotos: fotosPayload,
       }),
     },
