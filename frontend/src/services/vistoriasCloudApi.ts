@@ -572,11 +572,15 @@ export async function obterVistoriaNuvemSomenteLeituraApi(
   }
 
   const hidratado = await hidratarVistoriaNuvem(data.vistoria, fotosData.fotos || []);
-  if (_hidratacaoCache.size >= 8) {
-    const oldestKey = _hidratacaoCache.keys().next().value;
-    if (oldestKey) _hidratacaoCache.delete(oldestKey);
+  const faltamFotosEsperadas =
+    (data.vistoria.total_fotos || 0) > 0 && hidratado.snapshot.photos.length === 0;
+  if (!faltamFotosEsperadas) {
+    if (_hidratacaoCache.size >= 8) {
+      const oldestKey = _hidratacaoCache.keys().next().value;
+      if (oldestKey) _hidratacaoCache.delete(oldestKey);
+    }
+    _hidratacaoCache.set(cacheKey, hidratado);
   }
-  _hidratacaoCache.set(cacheKey, hidratado);
   return hidratado;
 }
 

@@ -281,6 +281,16 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
         return;
       }
 
+      const esperaFotos =
+        item.totalFotos > 0 ||
+        dados.snapshot.registrosNc.some((r) => Boolean((r.Foto || "").trim()));
+      if (esperaFotos && dados.snapshot.photos.length === 0) {
+        toast.error(
+          "Nenhuma foto foi carregada para esta vistoria. Verifique se as imagens estão disponíveis no armazenamento antes de gerar o relatório."
+        );
+        return;
+      }
+
       const res = await gerarRelatoriosApi({
         tipo_relatorio: item.concessao,
         categoria_relatorio: item.modalidade,
@@ -302,6 +312,9 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
       }
       for (const rel of res.relatorios) {
         downloadBase64Docx(rel);
+      }
+      if (res.avisos?.length) {
+        toast.warning(res.avisos.join(" | "), { duration: 8000 });
       }
       toast.success(
         `Relatório de ${item.idFiscalizacao} gerado e baixado (${res.relatorios.length} arquivo)!`

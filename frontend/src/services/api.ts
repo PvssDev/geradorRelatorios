@@ -159,15 +159,22 @@ export async function gerarRelatoriosApi(params: {
   const shouldCompress = params.compressImages !== false;
 
   // Filtra e comprime apenas as fotos referenciadas nas NCs (ou todas se necessário) para otimizar payload na Vercel
+  const normalizarNomeFoto = (valor: string): string =>
+    (valor || "").trim().split(/[\\/]/).pop()?.trim().toLowerCase() || "";
+
   const nomesReferenciados = new Set(
     params.registros_nc
-      .map((nc) => (nc.Foto || "").trim().toLowerCase())
+      .map((nc) => normalizarNomeFoto(nc.Foto || ""))
       .filter(Boolean)
   );
 
-  const fotosParaEnviar = params.photos.filter(
-    (p) => nomesReferenciados.size === 0 || nomesReferenciados.has(p.name.trim().toLowerCase())
+  const filtradas = params.photos.filter(
+    (p) =>
+      nomesReferenciados.size === 0 ||
+      nomesReferenciados.has(normalizarNomeFoto(p.name))
   );
+  const fotosParaEnviar =
+    filtradas.length > 0 || params.photos.length === 0 ? filtradas : params.photos;
 
   for (const photoItem of fotosParaEnviar) {
     const fileToSend = shouldCompress
