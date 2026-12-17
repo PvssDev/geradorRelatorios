@@ -78,7 +78,7 @@ interface VistoriasViewProps {
   onOpenInGenerator: () => void;
 }
 
-const NUVEM_EM_MANUTENCAO = true;
+const NUVEM_EM_MANUTENCAO = false;
 
 export const VistoriasView: React.FC<VistoriasViewProps> = ({
   onToggleMobileMenu,
@@ -376,8 +376,8 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
     return targetWs.fiscalizacoes.some((f) =>
       Boolean(
         (f["ID da Fiscalização"] || "").trim() ||
-          (f.Data || "").trim() ||
-          (f.Cidade || "").trim()
+        (f.Data || "").trim() ||
+        (f.Cidade || "").trim()
       )
     );
   };
@@ -431,7 +431,7 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
     const item = pendingOpenItem;
     const targetWs =
       useReportStore.getState().workspaces[
-        getStateKey(item.concessao, item.modalidade)
+      getStateKey(item.concessao, item.modalidade)
       ];
     setPendingOpenItem(null);
 
@@ -772,11 +772,10 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
                   ? `Pasta local conectada (${nomePastaLocal || "ativa"})`
                   : "Clique para sincronizar manualmente sua pasta local"
               }
-              className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold transition-all ${
-                pastaLocalConectada
-                  ? "border-emerald-200 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-50"
-                  : "border-orange-300 bg-orange-50 text-orange-700 shadow-xs hover:bg-orange-100"
-              }`}
+              className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold transition-all ${pastaLocalConectada
+                ? "border-emerald-200 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-50"
+                : "border-orange-300 bg-orange-50 text-orange-700 shadow-xs hover:bg-orange-100"
+                }`}
             >
               {pastaLocalConectada ? (
                 <FolderCheck className="h-3.5 w-3.5 text-emerald-600" />
@@ -790,8 +789,8 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
                 {pastaLocalConectada
                   ? `Pasta Conectada (${nomePastaLocal || "Local"})`
                   : nomePastaLocal
-                  ? `Sincronizar Pasta (${nomePastaLocal})`
-                  : "Sincronizar Pasta Local"}
+                    ? `Sincronizar Pasta (${nomePastaLocal})`
+                    : "Sincronizar Pasta Local"}
               </span>
             </motion.button>
 
@@ -1026,17 +1025,17 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
                             <button
                               type="button"
                               onClick={() => void carregarNuvem()}
-                          className="btn-ghost-navy !py-2 !px-4 !text-xs mx-auto"
-                        >
-                          <RefreshCw className="h-3.5 w-3.5" />
-                          <span>Tentar novamente</span>
-                        </button>
-                      </>
-                    ) : (
-                      <p>Nenhuma vistoria na nuvem encontrada com os filtros atuais.</p>
+                              className="btn-ghost-navy !py-2 !px-4 !text-xs mx-auto"
+                            >
+                              <RefreshCw className="h-3.5 w-3.5" />
+                              <span>Tentar novamente</span>
+                            </button>
+                          </>
+                        ) : (
+                          <p>Nenhuma vistoria na nuvem encontrada com os filtros atuais.</p>
+                        )}
+                      </div>
                     )}
-                  </div>
-                )}
                   </>
                 )}
               </motion.div>
@@ -1099,11 +1098,10 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
               ? "Excluir Vistoria da Nuvem"
               : "Excluir Vistoria Local"
           }
-          description={`Tem certeza de que deseja excluir a vistoria "${itemToDelete.idFiscalizacao}"? ${
-            itemToDelete.origemTipo === "nuvem"
-              ? "Ela será removida permanentemente da nuvem para todos os usuários."
-              : "Os dados e fotos salvos na sua pasta local serão removidos permanentemente."
-          }`}
+          description={`Tem certeza de que deseja excluir a vistoria "${itemToDelete.idFiscalizacao}"? ${itemToDelete.origemTipo === "nuvem"
+            ? "Ela será removida permanentemente da nuvem para todos os usuários."
+            : "Os dados e fotos salvos na sua pasta local serão removidos permanentemente."
+            }`}
           itemsPreview={[
             `Identificação: ${itemToDelete.idFiscalizacao}`,
             `Concessão / Modalidade: ${itemToDelete.concessao} · ${itemToDelete.modalidade}`,
@@ -1122,7 +1120,7 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
       {pendingOpenItem && (() => {
         const targetWs =
           workspaces[
-            getStateKey(pendingOpenItem.concessao, pendingOpenItem.modalidade)
+          getStateKey(pendingOpenItem.concessao, pendingOpenItem.modalidade)
           ];
         const existingIdx = Math.max(
           0,
