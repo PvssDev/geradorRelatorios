@@ -460,11 +460,16 @@ export async function salvarSessaoEmPasta(
 
   const { snapshot } = entry;
 
-  // Pruning de anexos órfãos (não persiste .docx de monitoramento; apenas planilhas)
-  const nomesArquivosAtivos = new Set<string>();
-  if (snapshot.planilhaElegibilidadeFile) {
-    nomesArquivosAtivos.add(snapshot.planilhaElegibilidadeFile.name);
+  // Pruning de anexos órfãos (persiste documento anterior de monitoramento e planilha de elegibilidade)
+  const anexosAtivos: Array<{ slot: string; file: File }> = [];
+  if (snapshot.documentoAnteriorFile) {
+    anexosAtivos.push({ slot: "documentoAnterior", file: snapshot.documentoAnteriorFile });
   }
+  if (snapshot.planilhaElegibilidadeFile) {
+    anexosAtivos.push({ slot: "planilhaElegibilidade", file: snapshot.planilhaElegibilidadeFile });
+  }
+
+  const nomesArquivosAtivos = new Set<string>(anexosAtivos.map((a) => a.file.name));
   try {
     for await (const [nome, item] of (arquivosHandle as any).entries()) {
       if (item.kind === "file" && !nomesArquivosAtivos.has(nome)) {
@@ -495,26 +500,25 @@ export async function salvarSessaoEmPasta(
     // ignora erro de varredura
   }
 
-  // Grava arquivos anexos ativos (não grava .docx anterior; salva apenas fotos/metadados extraídos)
+  // Grava arquivos anexos ativos (documentoAnterior e planilhaElegibilidade)
   let totalArquivosSalvos = 0;
   const metaArquivos: Array<{ slot: string; nome: string; size: number; type: string }> = [];
 
-  if (snapshot.planilhaElegibilidadeFile) {
+  for (const anexo of anexosAtivos) {
     try {
-      const planFile = snapshot.planilhaElegibilidadeFile;
-      const fh = await arquivosHandle.getFileHandle(planFile.name, { create: true });
+      const fh = await arquivosHandle.getFileHandle(anexo.file.name, { create: true });
       const wr = await (fh as any).createWritable();
-      await wr.write(planFile);
+      await wr.write(anexo.file);
       await wr.close();
       totalArquivosSalvos++;
       metaArquivos.push({
-        slot: "planilhaElegibilidade",
-        nome: planFile.name,
-        size: planFile.size,
-        type: planFile.type,
+        slot: anexo.slot,
+        nome: anexo.file.name,
+        size: anexo.file.size,
+        type: anexo.file.type,
       });
     } catch (err) {
-      console.warn("Erro ao salvar planilha de elegibilidade:", err);
+      console.warn(`Erro ao salvar anexo (${anexo.slot}):`, err);
     }
   }
 
