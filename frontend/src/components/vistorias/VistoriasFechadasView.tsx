@@ -6,6 +6,8 @@ import {
   Check,
   ChevronDown,
   ClipboardCheck,
+  FolderCheck,
+  FolderOpen,
   Menu,
   Plus,
   ShieldAlert,
@@ -15,6 +17,7 @@ import {
 import { toast } from "sonner";
 import { useAuthStore } from "../../store/useAuthStore";
 import { useReportStore } from "../../store/useReportStore";
+import { AppTooltip } from "../ui/AppTooltip";
 import {
   baixarFotosZipDeSnapshot,
   copiarVistoriaNuvemParaPastaLocal,
@@ -67,6 +70,8 @@ export const VistoriasFechadasView: React.FC<VistoriasFechadasViewProps> = ({
 }) => {
   const perfil = useAuthStore((s) => s.perfil);
   const setPastaLocalStatus = useReportStore((s) => s.setPastaLocalStatus);
+  const pastaLocalConectada = useReportStore((s) => s.pastaLocalConectada);
+  const nomePastaLocal = useReportStore((s) => s.nomePastaLocal);
   const isAdm = perfil?.role === "adm";
   const isPerf = isPerformanceModeActive();
 
@@ -461,16 +466,51 @@ export const VistoriasFechadasView: React.FC<VistoriasFechadasViewProps> = ({
             </div>
           </div>
 
-          <motion.button
-            type="button"
-            whileHover={isPerf ? undefined : { y: -1 }}
-            whileTap={isPerf ? undefined : { scale: 0.96 }}
-            onClick={() => setShowImportModal(true)}
-            className="inline-flex items-center gap-2 rounded-xl bg-navy px-4 py-2 text-xs font-bold text-white shadow-md transition-all hover:bg-navy-2 hover:shadow-lg"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span>Adicionar Vistoria</span>
-          </motion.button>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <AppTooltip
+              content={
+                pastaLocalConectada
+                  ? `Armazenamento local conectado (${nomePastaLocal || "ativo"})`
+                  : "Nenhuma pasta local conectada nesta sessão — vincule em Vistorias Abertas para copiar vistorias fechadas"
+              }
+              speed="normal"
+            >
+              <span
+                className={`inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold ${
+                  pastaLocalConectada
+                    ? "border-emerald-200 bg-emerald-50/70 text-emerald-800"
+                    : "border-orange-200 bg-orange-50/80 text-orange-700"
+                }`}
+              >
+                {pastaLocalConectada ? (
+                  <FolderCheck className="h-3.5 w-3.5 text-emerald-600" />
+                ) : (
+                  <FolderOpen className="h-3.5 w-3.5 text-orange-600" />
+                )}
+                <span>
+                  {pastaLocalConectada
+                    ? `Armazenamento Local (${nomePastaLocal || "Ativo"})`
+                    : "Armazenamento Local (Desconectado)"}
+                </span>
+              </span>
+            </AppTooltip>
+
+            <AppTooltip
+              content="Importar relatório .docx fechado para o acervo"
+              speed="normal"
+            >
+              <motion.button
+                type="button"
+                whileHover={isPerf ? undefined : { y: -1 }}
+                whileTap={isPerf ? undefined : { scale: 0.96 }}
+                onClick={() => setShowImportModal(true)}
+                className="inline-flex items-center gap-2 rounded-xl bg-navy px-4 py-2 text-xs font-bold text-white shadow-md transition-all hover:bg-navy-2 hover:shadow-lg"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Adicionar Vistoria</span>
+              </motion.button>
+            </AppTooltip>
+          </div>
         </div>
       </div>
 
@@ -511,13 +551,17 @@ export const VistoriasFechadasView: React.FC<VistoriasFechadasViewProps> = ({
                   className="space-y-3 border-l-2 pl-3.5"
                   style={{ borderLeftColor: `${themeFisc.primary}65` }}
                 >
-                  <motion.button
-                    type="button"
-                    whileTap={isPerf ? undefined : { scale: 0.99 }}
-                    onClick={() => toggleGrupo(fiscKey)}
-                    aria-expanded={fiscAberta}
-                    className="group flex w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left transition-colors hover:bg-slate-100/70"
+                  <AppTooltip
+                    content={fiscAberta ? "Clique para fechar" : "Clique para abrir"}
+                    speed="normal"
                   >
+                    <motion.button
+                      type="button"
+                      whileTap={isPerf ? undefined : { scale: 0.99 }}
+                      onClick={() => toggleGrupo(fiscKey)}
+                      aria-expanded={fiscAberta}
+                      className="group flex w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left transition-colors hover:bg-slate-100/70"
+                    >
                     <ClipboardCheck
                       className="h-3.5 w-3.5 shrink-0"
                       style={{ color: themeFisc.primary }}
@@ -534,6 +578,7 @@ export const VistoriasFechadasView: React.FC<VistoriasFechadasViewProps> = ({
                       <ChevronDown className="h-3.5 w-3.5" />
                     </motion.span>
                   </motion.button>
+                  </AppTooltip>
 
                   <AnimatePresence initial={false}>
                     {fiscAberta && (
@@ -579,13 +624,17 @@ export const VistoriasFechadasView: React.FC<VistoriasFechadasViewProps> = ({
                   className="space-y-3 border-l-2 pl-3.5"
                   style={{ borderLeftColor: `${themeMon.primary}65` }}
                 >
-                  <motion.button
-                    type="button"
-                    whileTap={isPerf ? undefined : { scale: 0.99 }}
-                    onClick={() => toggleGrupo(monKey)}
-                    aria-expanded={monAberta}
-                    className="group flex w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left transition-colors hover:bg-slate-100/70"
+                  <AppTooltip
+                    content={monAberta ? "Clique para fechar" : "Clique para abrir"}
+                    speed="normal"
                   >
+                    <motion.button
+                      type="button"
+                      whileTap={isPerf ? undefined : { scale: 0.99 }}
+                      onClick={() => toggleGrupo(monKey)}
+                      aria-expanded={monAberta}
+                      className="group flex w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left transition-colors hover:bg-slate-100/70"
+                    >
                     <Activity
                       className="h-3.5 w-3.5 shrink-0"
                       style={{ color: themeMon.primary }}
@@ -602,6 +651,7 @@ export const VistoriasFechadasView: React.FC<VistoriasFechadasViewProps> = ({
                       <ChevronDown className="h-3.5 w-3.5" />
                     </motion.span>
                   </motion.button>
+                  </AppTooltip>
 
                   <AnimatePresence initial={false}>
                     {monAberta && (

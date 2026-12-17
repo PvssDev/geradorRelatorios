@@ -157,6 +157,31 @@ def gerar_storage_key_segura(vistoria_id: str) -> str:
     return f"{vid}/{uuid.uuid4().hex}.jpg"
 
 
+_CONECTOR_CONTINUACAO_RE = re.compile(
+    r"^(com|sem|para|por|em|no|na|nos|nas|de|do|da|dos|das|e|ou|que|onde|quando|mas|pois)\b"
+)
+
+
+def contar_itens_campo_achado(valor: Any) -> int:
+    """Conta NCs ou PAs individuais em um campo textual (ex.: 'SH04, DR01' -> 2)."""
+    texto = str(valor or "").strip()
+    if not texto:
+        return 0
+    blocos = [b.strip() for b in re.split(r"[;\n]+", texto) if b.strip()]
+    total = 0
+    for bloco in blocos:
+        partes = [p.strip() for p in bloco.split(",") if p.strip()]
+        if len(partes) <= 1:
+            total += len(partes)
+            continue
+        itens_bloco = 1
+        for parte in partes[1:]:
+            if not _CONECTOR_CONTINUACAO_RE.match(parte):
+                itens_bloco += 1
+        total += itens_bloco
+    return total
+
+
 def _extrair_itens_inspecao(payload_json: Dict[str, Any]) -> List[Dict[str, Any]]:
     itens: List[Dict[str, Any]] = []
     for chave in ("ocorrencias", "registros_nc", "achados"):
@@ -268,8 +293,16 @@ def extrair_registros_historico_achados(
     itens = _extrair_itens_inspecao(payload_json)
     registros: List[Dict[str, Any]] = []
     for item in itens:
+        if item.get("is_relacionado"):
+            continue
         tipo_raw = str(item.get("tipoAchado") or item.get("tipo") or item.get("Tipo") or "NC").strip().upper()
         tipo_achado = "PA" if tipo_raw == "PA" else "NC"
+
+        qtd_nc = contar_itens_campo_achado(item.get("Não Conformidade") or item.get("nao_conformidade"))
+        qtd_pa = contar_itens_campo_achado(item.get("Ponto de Atenção") or item.get("ponto_atencao"))
+        if qtd_nc == 0 and qtd_pa == 0:
+            qtd_nc = 1 if tipo_achado == "NC" else 0
+            qtd_pa = 1 if tipo_achado == "PA" else 0
 
         categoria = str(
             item.get("constatacao")
@@ -295,18 +328,20 @@ def extrair_registros_historico_achados(
             modalidade,
         )
 
-        registros.append(
-            {
-                "id_vistoria": id_vistoria,
-                "concessao": concessao,
-                "modalidade": modalidade,
-                "data_vistoria": data_iso,
-                "local_ou_trecho": local_item,
-                "tipo_achado": tipo_achado,
-                "categoria_nc": categoria,
-                "situacao": situacao,
-            }
-        )
+        for tipo_emitido, qtd in (("NC", qtd_nc), ("PA", qtd_pa)):
+            for _ in range(qtd):
+                registros.append(
+                    {
+                        "id_vistoria": id_vistoria,
+                        "concessao": concessao,
+                        "modalidade": modalidade,
+                        "data_vistoria": data_iso,
+                        "local_ou_trecho": local_item,
+                        "tipo_achado": tipo_emitido,
+                        "categoria_nc": categoria,
+                        "situacao": situacao,
+                    }
+                )
     return registros
 
 
@@ -870,30 +905,34 @@ def resumir_vistoria_para_listagem(row: Dict[str, Any]) -> Dict[str, Any]:
         for r in registros_nc:
             if not isinstance(r, dict) or r.get("is_relacionado"):
                 continue
-            tem_nc = str(r.get("Não Conformidade") or "").strip() != ""
-            tem_pa = str(r.get("Ponto de Atenção") or "").strip() != ""
+            qtd_nc = contar_itens_campo_achado(r.get("Não Conformidade"))
+            qtd_pa = contar_itens_campo_achado(r.get("Ponto de Atenção"))
+            if qtd_nc == 0 and qtd_pa == 0:
+                qtd_nc = 1
             sit = _classificar_situacao_resumo(r.get("Situação"))
-            if tem_nc or not tem_pa:
-                contagens["ncs"] += 1
-                contagens[f"ncs_{sit}s" if sit != "parcial" else "ncs_parciais"] += 1
-            if tem_pa:
-                contagens["pas"] += 1
-                contagens[f"pas_{sit}s" if sit != "parcial" else "pas_parciais"] += 1
+            if qtd_nc > 0:
+                contagens["ncs"] += qtd_nc
+                contagens[f"ncs_{sit}s" if sit != "parcial" else "ncs_parciais"] += qtd_nc
+            if qtd_pa > 0:
+                contagens["pas"] += qtd_pa
+                contagens[f"pas_{sit}s" if sit != "parcial" else "pas_parciais"] += qtd_pa
     elif isinstance(ocorrencias, list):
         for oc in ocorrencias:
             if not isinstance(oc, dict):
                 continue
-            tem_pa = (
-                str(oc.get("ponto_atencao") or "").strip() != ""
-                or str(oc.get("tipo_achado") or "").upper() == "PA"
-            )
+            qtd_nc = contar_itens_campo_achado(oc.get("nao_conformidade"))
+            qtd_pa = contar_itens_campo_achado(oc.get("ponto_atencao"))
+            if qtd_nc == 0 and qtd_pa == 0:
+                eh_pa = str(oc.get("tipo_achado") or "").upper() == "PA"
+                qtd_pa = 1 if eh_pa else 0
+                qtd_nc = 0 if eh_pa else 1
             sit = _classificar_situacao_resumo(oc.get("situacao"))
-            if tem_pa:
-                contagens["pas"] += 1
-                contagens[f"pas_{sit}s" if sit != "parcial" else "pas_parciais"] += 1
-            else:
-                contagens["ncs"] += 1
-                contagens[f"ncs_{sit}s" if sit != "parcial" else "ncs_parciais"] += 1
+            if qtd_nc > 0:
+                contagens["ncs"] += qtd_nc
+                contagens[f"ncs_{sit}s" if sit != "parcial" else "ncs_parciais"] += qtd_nc
+            if qtd_pa > 0:
+                contagens["pas"] += qtd_pa
+                contagens[f"pas_{sit}s" if sit != "parcial" else "pas_parciais"] += qtd_pa
 
     cab = payload.get("cabecalho")
     if not isinstance(cab, dict):

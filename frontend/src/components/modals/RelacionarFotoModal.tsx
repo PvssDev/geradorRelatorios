@@ -12,6 +12,7 @@ import {
 import { getConcessionTheme } from "../../utils/concessionTheme";
 import { SocicamSubgruposSelector } from "../common/SocicamSubgruposSelector";
 import { SelectedSiglasChips } from "../common/SelectedSiglasChips";
+import { AppTooltip } from "../ui/AppTooltip";
 
 export const RelacionarFotoModal: React.FC<{
   initialPhotoName?: string;
@@ -577,21 +578,21 @@ export const RelacionarFotoModal: React.FC<{
                         const d = mapSiglas[s] || s;
                         const isSel = siglas2.includes(s);
                         return (
-                          <button
-                            key={s}
-                            type="button"
-                            title={d}
-                            onClick={() =>
-                              setSiglas2((prev) =>
-                                prev.includes(s)
-                                  ? prev.filter((x) => x !== s)
-                                  : [...prev, s]
-                              )
-                            }
-                            className={modalPill(isSel)}
-                          >
-                            <b>{s}</b>
-                          </button>
+                          <AppTooltip key={s} content={d} speed="fast">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setSiglas2((prev) =>
+                                  prev.includes(s)
+                                    ? prev.filter((x) => x !== s)
+                                    : [...prev, s]
+                                )
+                              }
+                              className={modalPill(isSel)}
+                            >
+                              <b>{s}</b>
+                            </button>
+                          </AppTooltip>
                         );
                       })}
                     </div>

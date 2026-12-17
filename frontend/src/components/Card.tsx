@@ -40,9 +40,6 @@ export const Card: React.FC<CardProps> = ({
         >
           {icon}
         </span>
-        <span className="font-extrabold" style={{ color: accentColor }}>
-          0{n}
-        </span>
         <span className="text-white font-bold">{title}</span>
       </h2>
       <div

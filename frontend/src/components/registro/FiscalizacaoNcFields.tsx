@@ -3,6 +3,7 @@ import { Wand2 } from "lucide-react";
 import { TipoRelatorio } from "../../types/report.types";
 import { SocicamSubgruposSelector } from "../common/SocicamSubgruposSelector";
 import { SelectedSiglasChips } from "../common/SelectedSiglasChips";
+import { AppTooltip } from "../ui/AppTooltip";
 import {
   DIRECOES_CRA,
   PISTAS_SUGESTOES,
@@ -121,14 +122,15 @@ export const FiscalizacaoNcFields: React.FC<FiscalizacaoNcFieldsProps> = ({
           <RegistroField
             label="Codificação"
             action={
-              <button
-                type="button"
-                onClick={onSugerirCodificacao}
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground hover:text-accent transition"
-                title="Gerar sugestão de código CRA"
-              >
-                <Wand2 className="h-3 w-3" /> Sugerir
-              </button>
+              <AppTooltip content="Gerar sugestão de código CRA" speed="normal">
+                <button
+                  type="button"
+                  onClick={onSugerirCodificacao}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground hover:text-accent transition"
+                >
+                  <Wand2 className="h-3 w-3" /> Sugerir
+                </button>
+              </AppTooltip>
             }
           >
             <input
@@ -146,14 +148,15 @@ export const FiscalizacaoNcFields: React.FC<FiscalizacaoNcFieldsProps> = ({
           <RegistroField
             label="Codificação"
             action={
-              <button
-                type="button"
-                onClick={onSugerirCodificacao}
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground hover:text-accent transition"
-                title="Gerar sugestão de código CRC"
-              >
-                <Wand2 className="h-3 w-3" /> Sugerir
-              </button>
+              <AppTooltip content="Gerar sugestão de código CRC" speed="normal">
+                <button
+                  type="button"
+                  onClick={onSugerirCodificacao}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground hover:text-accent transition"
+                >
+                  <Wand2 className="h-3 w-3" /> Sugerir
+                </button>
+              </AppTooltip>
             }
           >
             <input
@@ -218,23 +221,23 @@ export const FiscalizacaoNcFields: React.FC<FiscalizacaoNcFieldsProps> = ({
               const d = mapSiglas[s] || s;
               const isSelected = siglas.includes(s);
               return (
-                <button
-                  type="button"
-                  key={s}
-                  title={d}
-                  className={registroPillCls(isSelected)}
-                  style={
-                    isSelected
-                      ? {
-                        backgroundColor: themePrimary,
-                        borderColor: themePrimary,
-                      }
-                      : undefined
-                  }
-                  onClick={() => onToggleSigla(s)}
-                >
-                  {s}
-                </button>
+                <AppTooltip key={s} content={d} speed="fast">
+                  <button
+                    type="button"
+                    className={registroPillCls(isSelected)}
+                    style={
+                      isSelected
+                        ? {
+                          backgroundColor: themePrimary,
+                          borderColor: themePrimary,
+                        }
+                        : undefined
+                    }
+                    onClick={() => onToggleSigla(s)}
+                  >
+                    {s}
+                  </button>
+                </AppTooltip>
               );
             })}
           </div>

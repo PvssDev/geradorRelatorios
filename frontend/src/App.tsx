@@ -1,6 +1,14 @@
-import React, { useEffect, useState, useRef } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import React, { useCallback, useEffect, useState, useRef } from "react";
+import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { Toaster } from "sonner";
+import { ProtectedRoute } from "./routes/ProtectedRoute";
+import {
+  APP_ROUTE_DEFINITIONS,
+  ROUTES,
+  canAccessTab,
+  resolvePathFromTab,
+  resolveTabFromPathname,
+} from "./routes/routesConfig";
 import { Sidebar, SidebarTab } from "./components/Sidebar";
 import { TopHeader } from "./components/TopHeader";
 import { useClickOutside } from "./hooks/useClickOutside";
@@ -106,7 +114,38 @@ const AppContent: React.FC = () => {
   // No mobile (< lg), controla o drawer flutuante
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [dense, setDense] = useState(false);
-  const [activeTab, setActiveTab] = useState<SidebarTab>("relatorio");
+  const location = useLocation();
+  const navigate = useNavigate();
+  const activeTab = resolveTabFromPathname(location.pathname);
+
+  const [visitedTabs, setVisitedTabs] = useState<Set<SidebarTab>>(
+    () => new Set<SidebarTab>([activeTab])
+  );
+
+  useEffect(() => {
+    if (!canAccessTab(activeTab, perfil?.role)) {
+      navigate(ROUTES.GERADOR, { replace: true });
+      return;
+    }
+    setVisitedTabs((prev) => {
+      if (prev.has(activeTab)) return prev;
+      const next = new Set(prev);
+      next.add(activeTab);
+      return next;
+    });
+    const def = APP_ROUTE_DEFINITIONS.find((d) => d.tab === activeTab);
+    document.title = def ? `${def.title} · Gerador ARPE` : "Gerador ARPE";
+  }, [activeTab, perfil?.role, navigate]);
+
+  const navigateTab = useCallback(
+    (tab: SidebarTab) => {
+      const target = resolvePathFromTab(tab);
+      if (location.pathname !== target) {
+        navigate(target);
+      }
+    },
+    [location.pathname, navigate]
+  );
 
   const handleTogglePerformanceMode = (val: boolean) => {
     setPerformanceMode(val);
@@ -241,7 +280,7 @@ const AppContent: React.FC = () => {
           performanceMode={performanceMode}
           onTogglePerformanceMode={handleTogglePerformanceMode}
           activeTab={activeTab}
-          onSelectTab={setActiveTab}
+          onSelectTab={navigateTab}
         />
       </div>
 
@@ -271,7 +310,7 @@ const AppContent: React.FC = () => {
             performanceMode={performanceMode}
             onTogglePerformanceMode={handleTogglePerformanceMode}
             activeTab={activeTab}
-            onSelectTab={setActiveTab}
+            onSelectTab={navigateTab}
           />
         </div>
       </div>
@@ -286,49 +325,56 @@ const AppContent: React.FC = () => {
               : "lg:pl-[76px]"
         }`}
       >
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={activeTab}
-            initial={{ opacity: 0, y: 4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -3 }}
-            transition={{
-              duration: 0.15,
-              ease: [0.22, 1, 0.36, 1],
-            }}
-          >
-        {activeTab === "vistorias" ? (
-          <VistoriasView
-            onToggleMobileMenu={() => setMobileMenuOpen((prev) => !prev)}
-            onOpenInGenerator={() => setActiveTab("relatorio")}
-          />
-        ) : activeTab === "vistorias_fechadas" ? (
-          <VistoriasFechadasView
-            onToggleMobileMenu={() => setMobileMenuOpen((prev) => !prev)}
-          />
-        ) : activeTab === "painel" ? (
-          <PainelView
-            onToggleMobileMenu={() => setMobileMenuOpen((prev) => !prev)}
-          />
-        ) : activeTab === "admin" && perfil?.role === "adm" ? (
-          <AdminView
-            onToggleMobileMenu={() => setMobileMenuOpen((prev) => !prev)}
-          />
-        ) : activeTab === "gestionamento" &&
-          (perfil?.role === "coordenador" || perfil?.role === "adm") ? (
-          <GestionamentoView
-            onToggleMobileMenu={() => setMobileMenuOpen((prev) => !prev)}
-            onOpenResponsaveisModal={() => setStaffModalMode("responsaveis")}
-            onOpenCoordenadoresModal={() => setStaffModalMode("coordenadores")}
-            onOpenContratosModal={() => {
-              setContratosCallback(null);
-              setShowContratosModal(true);
-            }}
-          />
-        ) : activeTab !== "relatorio" ? (
-          <div className="min-h-screen w-full bg-white" />
-        ) : (
-          <>
+        {visitedTabs.has("vistorias") && (
+          <div className={activeTab === "vistorias" ? "block" : "hidden"}>
+            <VistoriasView
+              onToggleMobileMenu={() => setMobileMenuOpen((prev) => !prev)}
+              onOpenInGenerator={() => navigateTab("relatorio")}
+            />
+          </div>
+        )}
+
+        {visitedTabs.has("vistorias_fechadas") && (
+          <div className={activeTab === "vistorias_fechadas" ? "block" : "hidden"}>
+            <VistoriasFechadasView
+              onToggleMobileMenu={() => setMobileMenuOpen((prev) => !prev)}
+            />
+          </div>
+        )}
+
+        {visitedTabs.has("painel") && (
+          <div className={activeTab === "painel" ? "block" : "hidden"}>
+            <PainelView
+              onToggleMobileMenu={() => setMobileMenuOpen((prev) => !prev)}
+            />
+          </div>
+        )}
+
+        {visitedTabs.has("admin") && perfil?.role === "adm" && (
+          <div className={activeTab === "admin" ? "block" : "hidden"}>
+            <AdminView
+              onToggleMobileMenu={() => setMobileMenuOpen((prev) => !prev)}
+            />
+          </div>
+        )}
+
+        {visitedTabs.has("gestionamento") &&
+          (perfil?.role === "coordenador" || perfil?.role === "adm") && (
+            <div className={activeTab === "gestionamento" ? "block" : "hidden"}>
+              <GestionamentoView
+                onToggleMobileMenu={() => setMobileMenuOpen((prev) => !prev)}
+                onOpenResponsaveisModal={() => setStaffModalMode("responsaveis")}
+                onOpenCoordenadoresModal={() => setStaffModalMode("coordenadores")}
+                onOpenContratosModal={() => {
+                  setContratosCallback(null);
+                  setShowContratosModal(true);
+                }}
+              />
+            </div>
+          )}
+
+        {visitedTabs.has("relatorio") && (
+          <div className={activeTab === "relatorio" ? "block" : "hidden"}>
             <TopHeader
               onToggleMobileMenu={() => setMobileMenuOpen((prev) => !prev)}
               dense={dense}
@@ -422,7 +468,7 @@ const AppContent: React.FC = () => {
                     ? 5
                     : 4
                 }
-                onOpenVistoriasTab={() => setActiveTab("vistorias")}
+                onOpenVistoriasTab={() => navigateTab("vistorias")}
                 onOpenEditModal={(tab = "nc") => {
                   setEditModalTab(tab);
                   setShowEditModal(true);
@@ -431,10 +477,8 @@ const AppContent: React.FC = () => {
             </div>
           )}
             </div>
-          </>
+          </div>
         )}
-          </motion.div>
-        </AnimatePresence>
       </main>
 
       {staffModalMode && (
@@ -500,13 +544,38 @@ export const App: React.FC = () => {
   return (
     <ErrorBoundary>
       <Toaster position="top-right" richColors closeButton />
-      {perfil ? (
-        <AppContent />
-      ) : checkingSession ? (
-        <div className="min-h-screen w-full bg-[#eaf1f8]" aria-hidden="true" />
-      ) : (
-        <LoginPage />
-      )}
+      <Routes>
+        <Route
+          path={ROUTES.LOGIN}
+          element={
+            checkingSession ? (
+              <div className="min-h-screen w-full bg-[#eaf1f8]" aria-hidden="true" />
+            ) : perfil ? (
+              <Navigate to={ROUTES.GERADOR} replace />
+            ) : (
+              <LoginPage />
+            )
+          }
+        />
+        <Route path={ROUTES.ROOT} element={<Navigate to={ROUTES.GERADOR} replace />} />
+        <Route
+          element={
+            <ProtectedRoute>
+              <AppContent />
+            </ProtectedRoute>
+          }
+        >
+          {APP_ROUTE_DEFINITIONS.map((def) => (
+            <Route key={def.path} path={def.path} element={null} />
+          ))}
+        </Route>
+        <Route
+          path="*"
+          element={
+            <Navigate to={perfil ? ROUTES.GERADOR : ROUTES.LOGIN} replace />
+          }
+        />
+      </Routes>
     </ErrorBoundary>
   );
 };

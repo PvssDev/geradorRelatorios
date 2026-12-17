@@ -6,6 +6,7 @@ import { useReportStore, derivarProximaCodificacao } from "../../store/useReport
 import { SituacaoNC, obterTermosUI } from "../../types/report.types";
 import { modalInputCls, modalPill, modalPrimaryBtnCls } from "./modalHelpers";
 import { ThemedModalShell } from "./ThemedModalShell";
+import { AppTooltip } from "../ui/AppTooltip";
 
 export const EditRecordsModal: React.FC<{
   initialTab?: "fisc" | "nc";
@@ -596,21 +597,21 @@ export const EditRecordsModal: React.FC<{
                           {allSiglaChoices.map((s) => {
                             const active = editSiglas.includes(s);
                             return (
-                              <button
-                                key={s}
-                                type="button"
-                                title={mapSiglas[s] || s}
-                                onClick={() =>
-                                  setEditSiglas((prev) =>
-                                    prev.includes(s)
-                                      ? prev.filter((x) => x !== s)
-                                      : [...prev, s]
-                                  )
-                                }
-                                className={modalPill(active)}
-                              >
-                                {s}
-                              </button>
+                              <AppTooltip key={s} content={mapSiglas[s] || s} speed="fast">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setEditSiglas((prev) =>
+                                      prev.includes(s)
+                                        ? prev.filter((x) => x !== s)
+                                        : [...prev, s]
+                                    )
+                                  }
+                                  className={modalPill(active)}
+                                >
+                                  {s}
+                                </button>
+                              </AppTooltip>
                             );
                           })}
                         </div>

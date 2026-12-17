@@ -11,6 +11,7 @@ import {
   ModalityWorkspaceState,
 } from "../store/useReportStore";
 import { enviarBackupLocalSilenciosoApi } from "./vistoriasCloudApi";
+import { contarNcsEPasDeRegistros } from "../utils/ocorrenciaContagem";
 import {
   lerMidiasDePasta,
   obterPastaModalidade,
@@ -48,17 +49,6 @@ const MODALIDADES: readonly CategoriaRelatorio[] = ["Fiscalização", "Monitoram
 
 function normalizarNomeModalidadePasta(modalidade: CategoriaRelatorio): string {
   return modalidade === "Fiscalização" ? "Fiscalizacao" : "Monitoramento";
-}
-
-function contarNcsEPas(registros: RegistroNcItem[]): { ncs: number; pas: number } {
-  let ncs = 0;
-  let pas = 0;
-  for (const r of registros) {
-    if (r.is_relacionado) continue;
-    if ((r["Não Conformidade"] || "").trim() !== "") ncs++;
-    else pas++;
-  }
-  return { ncs, pas };
 }
 
 function extrairLocalOuTrecho(cabecalho: FiscalizacaoItem | null): string {
@@ -169,7 +159,7 @@ export async function salvarVistoriaLocalUsuario(params: {
     // primeira gravação
   }
 
-  const { ncs, pas } = contarNcsEPas(params.snapshot.registrosNc);
+  const { ncs, pas } = contarNcsEPasDeRegistros(params.snapshot.registrosNc);
   const meta: VistoriaLocalMeta = {
     id: params.vistoriaIdExterno || idFisc,
     pastaId,
@@ -253,7 +243,7 @@ async function lerMetaDePastaSessao(
       const payload = JSON.parse(await estadoFile.text());
       const cabecalho = (payload.cabecalho || {}) as FiscalizacaoItem;
       const regs = (payload.temp_nc || []) as RegistroNcItem[];
-      const { ncs, pas } = contarNcsEPas(regs);
+      const { ncs, pas } = contarNcsEPasDeRegistros(regs);
       return {
         id: String(payload.id_sessao || pastaId),
         pastaId,
@@ -431,7 +421,7 @@ export async function carregarVistoriaLocalCompleta(params: {
   } catch {
     const cab = (payload.cabecalho || {}) as FiscalizacaoItem;
     const regs = (payload.temp_nc || []) as RegistroNcItem[];
-    const { ncs, pas } = contarNcsEPas(regs);
+    const { ncs, pas } = contarNcsEPasDeRegistros(regs);
     meta = {
       id: String(payload.id_sessao || params.pastaId),
       pastaId: params.pastaId,

@@ -13,6 +13,7 @@ import {
 import { UserAvatar } from "../auth/UserAvatar";
 import { isPerformanceModeActive } from "../../utils/concessionTheme";
 import { GENERATOR_CARD_CLS } from "../admin/adminFormatters";
+import { AppTooltip } from "../ui/AppTooltip";
 import {
   VISTORIA_FILTROS_INICIAIS,
   VistoriaFiltrosState,
@@ -69,21 +70,24 @@ export const VistoriasFilterBar: React.FC<VistoriasFilterBarProps> = ({
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           {/* Alternância animada entre Todos e Por Modalidade */}
-          <motion.button
-            type="button"
-            whileHover={isPerf ? undefined : { y: -1 }}
-            whileTap={isPerf ? undefined : { scale: 0.96 }}
-            onClick={() =>
-              onChangeModoVisualizacao(modoModalidade ? "todos" : "modalidade")
-            }
-            aria-pressed={modoModalidade}
-            title="Alternar visualização entre Todos e Por Modalidade"
-            className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-bold transition-colors duration-200 ${
-              modoModalidade
-                ? "border-navy bg-navy text-white shadow-xs"
-                : "border-border bg-[#f8fafc] text-navy hover:border-accent hover:bg-white"
-            }`}
+          <AppTooltip
+            content="Alternar visualização entre Todos e Por Modalidade"
+            speed="normal"
           >
+            <motion.button
+              type="button"
+              whileHover={isPerf ? undefined : { y: -1 }}
+              whileTap={isPerf ? undefined : { scale: 0.96 }}
+              onClick={() =>
+                onChangeModoVisualizacao(modoModalidade ? "todos" : "modalidade")
+              }
+              aria-pressed={modoModalidade}
+              className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-bold transition-colors duration-200 ${
+                modoModalidade
+                  ? "border-navy bg-navy text-white shadow-xs"
+                  : "border-border bg-[#f8fafc] text-navy hover:border-accent hover:bg-white"
+              }`}
+            >
             <motion.span
               key={modoVisualizacao}
               initial={isPerf ? false : { rotate: -15, scale: 0.85, opacity: 0 }}
@@ -99,21 +103,22 @@ export const VistoriasFilterBar: React.FC<VistoriasFilterBarProps> = ({
             </motion.span>
             <span>{modoModalidade ? "Por Modalidade" : "Todos"}</span>
           </motion.button>
+          </AppTooltip>
 
           {/* Ordem por Data */}
-          <motion.button
-            type="button"
-            whileHover={isPerf ? undefined : { y: -1 }}
-            whileTap={isPerf ? undefined : { scale: 0.96 }}
-            onClick={() =>
-              onChange({
-                ...filtros,
-                ordemData: filtros.ordemData === "desc" ? "asc" : "desc",
-              })
-            }
-            title="Alternar ordem por data"
-            className="inline-flex items-center gap-2 rounded-xl border border-border bg-[#f8fafc] px-3.5 py-2.5 text-xs font-bold text-navy transition-colors duration-200 hover:border-accent hover:bg-white"
-          >
+          <AppTooltip content="Alternar ordem por data" speed="normal">
+            <motion.button
+              type="button"
+              whileHover={isPerf ? undefined : { y: -1 }}
+              whileTap={isPerf ? undefined : { scale: 0.96 }}
+              onClick={() =>
+                onChange({
+                  ...filtros,
+                  ordemData: filtros.ordemData === "desc" ? "asc" : "desc",
+                })
+              }
+              className="inline-flex items-center gap-2 rounded-xl border border-border bg-[#f8fafc] px-3.5 py-2.5 text-xs font-bold text-navy transition-colors duration-200 hover:border-accent hover:bg-white"
+            >
             <motion.span
               animate={
                 isPerf ? undefined : { rotate: filtros.ordemData === "asc" ? 180 : 0 }
@@ -127,19 +132,21 @@ export const VistoriasFilterBar: React.FC<VistoriasFilterBarProps> = ({
               {filtros.ordemData === "desc" ? "Mais recentes" : "Mais antigas"}
             </span>
           </motion.button>
+          </AppTooltip>
 
-          <motion.button
-            type="button"
-            whileHover={isPerf ? undefined : { rotate: -25, scale: 1.08 }}
-            whileTap={isPerf ? undefined : { rotate: -90, scale: 0.92 }}
-            transition={{ duration: 0.18 }}
-            onClick={() => onChange(VISTORIA_FILTROS_INICIAIS)}
-            title="Limpar filtros"
-            aria-label="Limpar filtros"
-            className="grid h-9 w-9 shrink-0 place-items-center text-[#64748b] transition-colors hover:text-navy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy/30 rounded-lg"
-          >
-            <RotateCcw className="h-4 w-4" />
-          </motion.button>
+          <AppTooltip content="Limpar filtros" speed="normal">
+            <motion.button
+              type="button"
+              whileHover={isPerf ? undefined : { rotate: -25, scale: 1.08 }}
+              whileTap={isPerf ? undefined : { rotate: -90, scale: 0.92 }}
+              transition={{ duration: 0.18 }}
+              onClick={() => onChange(VISTORIA_FILTROS_INICIAIS)}
+              aria-label="Limpar filtros"
+              className="grid h-9 w-9 shrink-0 place-items-center text-[#64748b] transition-colors hover:text-navy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy/30 rounded-lg"
+            >
+              <RotateCcw className="h-4 w-4" />
+            </motion.button>
+          </AppTooltip>
         </div>
       </div>
 

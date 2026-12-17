@@ -1,6 +1,10 @@
 import { CategoriaRelatorio, RegistroNcItem, TipoRelatorio } from "../../types/report.types";
 import { VistoriaLocalMeta } from "../../services/vistoriasLocalStorage";
 import { VistoriaNuvemItem } from "../../services/vistoriasCloudApi";
+import {
+  contarItensCampoAchado,
+  contarNcsEPasDeRegistros,
+} from "../../utils/ocorrenciaContagem";
 
 export type VistoriaOrdemData = "desc" | "asc";
 export type VistoriaModoVisualizacao = "todos" | "modalidade";
@@ -84,22 +88,20 @@ function contarOcorrenciasNuvem(item: VistoriaNuvemItem): { ncs: number; pas: nu
   }
 
   if (Array.isArray(payload.registros_nc)) {
-    let ncs = 0;
-    let pas = 0;
-    for (const r of payload.registros_nc as RegistroNcItem[]) {
-      if (r.is_relacionado) continue;
-      if ((r["Não Conformidade"] || "").trim() !== "") ncs++;
-      else pas++;
-    }
-    return { ncs, pas };
+    return contarNcsEPasDeRegistros(payload.registros_nc as RegistroNcItem[]);
   }
 
   if (Array.isArray(payload.ocorrencias)) {
     let ncs = 0;
     let pas = 0;
     for (const oc of payload.ocorrencias) {
-      if (String(oc.nao_conformidade || "").trim() !== "") ncs++;
-      else pas++;
+      const qtdNc = contarItensCampoAchado(oc.nao_conformidade);
+      const qtdPa = contarItensCampoAchado(oc.ponto_atencao);
+      ncs += qtdNc;
+      pas += qtdPa;
+      if (qtdNc === 0 && qtdPa === 0) {
+        ncs += 1;
+      }
     }
     return { ncs, pas };
   }

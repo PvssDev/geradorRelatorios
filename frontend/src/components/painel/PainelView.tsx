@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useClickOutside } from "../../hooks/useClickOutside";
+import { AppTooltip } from "../ui/AppTooltip";
 import {
   VistoriaNuvemItem,
   listarVistoriasFechadasApi,
@@ -413,16 +414,17 @@ export const PainelView: React.FC<PainelViewProps> = ({
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={() => void carregarDados()}
-              disabled={loading}
-              title="Atualizar dados"
-              aria-label="Atualizar dados"
-              className="grid h-9 w-9 place-items-center rounded-xl border border-border bg-white text-navy transition hover:border-slate-300"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-            </button>
+            <AppTooltip content="Atualizar dados" speed="normal">
+              <button
+                type="button"
+                onClick={() => void carregarDados()}
+                disabled={loading}
+                aria-label="Atualizar dados"
+                className="grid h-9 w-9 place-items-center rounded-xl border border-border bg-white text-navy transition hover:border-slate-300"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+              </button>
+            </AppTooltip>
           </div>
         </div>
       </header>

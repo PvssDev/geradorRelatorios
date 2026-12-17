@@ -10,6 +10,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { ConfirmDeleteModal } from "../Modals";
+import { AppTooltip } from "../ui/AppTooltip";
+import { VistoriaCardSkeleton } from "./VistoriaCardSkeleton";
 import { gerarRelatoriosApi } from "../../services/api";
 import {
   baixarFotosZipDeSnapshot,
@@ -795,17 +797,18 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
             </motion.button>
 
             {pastaLocalConectada && (
-              <motion.button
-                type="button"
-                whileHover={isPerf ? undefined : { y: -1 }}
-                whileTap={isPerf ? undefined : { scale: 0.96 }}
-                onClick={() => void handleVincularPasta(true)}
-                title="Escolher outra pasta no computador"
-                className="btn-ghost-navy !py-2 !px-3 !text-xs"
-              >
-                <FolderOpen className="h-3.5 w-3.5" />
-                <span>Trocar Pasta</span>
-              </motion.button>
+              <AppTooltip content="Escolher outra pasta no computador" speed="normal">
+                <motion.button
+                  type="button"
+                  whileHover={isPerf ? undefined : { y: -1 }}
+                  whileTap={isPerf ? undefined : { scale: 0.96 }}
+                  onClick={() => void handleVincularPasta(true)}
+                  className="btn-ghost-navy !py-2 !px-3 !text-xs"
+                >
+                  <FolderOpen className="h-3.5 w-3.5" />
+                  <span>Trocar Pasta</span>
+                </motion.button>
+              </AppTooltip>
             )}
           </div>
         </div>
@@ -895,12 +898,13 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
                 />
 
                 {locaisFiltrados.length === 0 && (
-                  <div
-                    className={`rounded-3xl p-8 text-center space-y-3 text-xs text-muted-foreground ${GENERATOR_CARD_CLS}`}
-                  >
-                    {loadingLocal ? (
-                      <p>Carregando vistorias locais...</p>
-                    ) : localError ? (
+                  loadingLocal ? (
+                    <VistoriaCardSkeleton count={3} />
+                  ) : (
+                    <div
+                      className={`rounded-3xl p-8 text-center space-y-3 text-xs text-muted-foreground ${GENERATOR_CARD_CLS}`}
+                    >
+                      {localError ? (
                       <>
                         <p className="font-semibold text-red-600">{localError}</p>
                         <button
@@ -935,7 +939,8 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
                     ) : (
                       <p>Nenhuma vistoria local encontrada com os filtros atuais.</p>
                     )}
-                  </div>
+                    </div>
+                  )
                 )}
               </motion.div>
             </AnimatePresence>
@@ -1014,27 +1019,29 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
                     />
 
                     {nuvemFiltrados.length === 0 && (
-                      <div
-                        className={`rounded-3xl p-8 text-center space-y-3 text-xs text-muted-foreground ${GENERATOR_CARD_CLS}`}
-                      >
-                        {loadingCloud ? (
-                          <p>Carregando vistorias da nuvem...</p>
-                        ) : cloudError ? (
-                          <>
-                            <p className="font-semibold text-red-600">{cloudError}</p>
-                            <button
-                              type="button"
-                              onClick={() => void carregarNuvem()}
-                              className="btn-ghost-navy !py-2 !px-4 !text-xs mx-auto"
-                            >
-                              <RefreshCw className="h-3.5 w-3.5" />
-                              <span>Tentar novamente</span>
-                            </button>
-                          </>
-                        ) : (
-                          <p>Nenhuma vistoria na nuvem encontrada com os filtros atuais.</p>
-                        )}
-                      </div>
+                      loadingCloud ? (
+                        <VistoriaCardSkeleton count={3} />
+                      ) : (
+                        <div
+                          className={`rounded-3xl p-8 text-center space-y-3 text-xs text-muted-foreground ${GENERATOR_CARD_CLS}`}
+                        >
+                          {cloudError ? (
+                            <>
+                              <p className="font-semibold text-red-600">{cloudError}</p>
+                              <button
+                                type="button"
+                                onClick={() => void carregarNuvem()}
+                                className="btn-ghost-navy !py-2 !px-4 !text-xs mx-auto"
+                              >
+                                <RefreshCw className="h-3.5 w-3.5" />
+                                <span>Tentar novamente</span>
+                              </button>
+                            </>
+                          ) : (
+                            <p>Nenhuma vistoria na nuvem encontrada com os filtros atuais.</p>
+                          )}
+                        </div>
+                      )
                     )}
                   </>
                 )}

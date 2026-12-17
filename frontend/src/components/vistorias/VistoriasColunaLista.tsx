@@ -7,6 +7,7 @@ import {
   isPerformanceModeActive,
 } from "../../utils/concessionTheme";
 import { VistoriaCard } from "./VistoriaCard";
+import { AppTooltip } from "../ui/AppTooltip";
 import {
   VistoriaModoVisualizacao,
   VistoriaUnificadaItem,
@@ -147,13 +148,17 @@ export const VistoriasColunaLista: React.FC<VistoriasColunaListaProps> = ({
                     style={{ borderLeftColor: `${modTheme.primary}65` }}
                   >
                     {/* Nível 2: Modalidade (gaveta abre/fecha) */}
-                    <motion.button
-                      type="button"
-                      whileTap={isPerf ? undefined : { scale: 0.99 }}
-                      onClick={() => toggleGrupo(modKey)}
-                      aria-expanded={modAberta}
-                      className="group flex w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left transition-colors hover:bg-slate-100/70"
+                    <AppTooltip
+                      content={modAberta ? "Clique para fechar" : "Clique para abrir"}
+                      speed="normal"
                     >
+                      <motion.button
+                        type="button"
+                        whileTap={isPerf ? undefined : { scale: 0.99 }}
+                        onClick={() => toggleGrupo(modKey)}
+                        aria-expanded={modAberta}
+                        className="group flex w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left transition-colors hover:bg-slate-100/70"
+                      >
                       {grupoMod.modalidade === "Fiscalização" ? (
                         <ClipboardCheck
                           className="h-3.5 w-3.5 shrink-0"
@@ -177,6 +182,7 @@ export const VistoriasColunaLista: React.FC<VistoriasColunaListaProps> = ({
                         <ChevronDown className="h-3.5 w-3.5" />
                       </motion.span>
                     </motion.button>
+                    </AppTooltip>
 
                     {/* Nível 3: Gavetas internas (sempre abertas, sem ícone) */}
                     <AnimatePresence initial={false}>

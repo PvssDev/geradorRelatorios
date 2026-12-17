@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { RegistroNcItem } from "../../types/report.types";
 import { RegistrosCadastradosPanel } from "../RegistrosCadastradosPanel";
+import { AppTooltip } from "../ui/AppTooltip";
 import { registroBtn } from "./registroShared";
 
 interface RegistroActionFooterProps {
@@ -212,21 +213,22 @@ export const RegistroActionFooter: React.FC<RegistroActionFooterProps> = ({
 
                 <div className="flex items-center gap-3 shrink-0">
                   {currentFiscRegs.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onOpenEditModal?.("nc");
-                      }}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-700 shadow-xs hover:bg-slate-50 hover:text-slate-900 hover:border-slate-400 active:scale-[0.98] transition-all"
-                      title="Editar todas as ocorrências em lote"
-                    >
-                      <Edit3
-                        className="h-3.5 w-3.5"
-                        style={{ color: themePrimary }}
-                      />
-                      <span className="hidden sm:inline">Editar em Lote</span>
-                    </button>
+                    <AppTooltip content="Editar todas as ocorrências em lote" speed="normal">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenEditModal?.("nc");
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-700 shadow-xs hover:bg-slate-50 hover:text-slate-900 hover:border-slate-400 active:scale-[0.98] transition-all"
+                      >
+                        <Edit3
+                          className="h-3.5 w-3.5"
+                          style={{ color: themePrimary }}
+                        />
+                        <span className="hidden sm:inline">Editar em Lote</span>
+                      </button>
+                    </AppTooltip>
                   )}
                   <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 group-hover:text-slate-900 transition-colors">
                     <span className="hidden md:inline">

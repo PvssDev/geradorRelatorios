@@ -1,4 +1,5 @@
 import { VistoriaNuvemItem } from "../../services/vistoriasCloudApi";
+import { contarItensCampoAchado } from "../../utils/ocorrenciaContagem";
 import { CategoriaRelatorio, TipoRelatorio } from "../../types/report.types";
 import {
   PrazoItem,
@@ -191,22 +192,28 @@ function extrairAchadosVistoria(v: VistoriaNuvemItem): Array<{
 
   if (Array.isArray(payload.registros_nc)) {
     for (const r of payload.registros_nc) {
-      const temNc = Boolean((r["Não Conformidade"] || "").trim());
-      const temPa = Boolean((r["Ponto de Atenção"] || "").trim());
+      if (r.is_relacionado) continue;
+      const qtdNc = contarItensCampoAchado(r["Não Conformidade"]);
+      const qtdPa = contarItensCampoAchado(r["Ponto de Atenção"]);
       const sit = classificarSituacao(r.Situação);
-      if (temNc) saida.push({ tipo: "NC", situacao: sit });
-      if (temPa) saida.push({ tipo: "PA", situacao: sit });
-      if (!temNc && !temPa) saida.push({ tipo: "NC", situacao: sit });
+      for (let i = 0; i < qtdNc; i++) saida.push({ tipo: "NC", situacao: sit });
+      for (let i = 0; i < qtdPa; i++) saida.push({ tipo: "PA", situacao: sit });
+      if (qtdNc === 0 && qtdPa === 0) saida.push({ tipo: "NC", situacao: sit });
     }
     return saida;
   }
 
   if (Array.isArray(payload.ocorrencias)) {
     for (const oc of payload.ocorrencias) {
-      const temPa =
-        oc.tipo_achado === "PA" || Boolean(String(oc.ponto_atencao || "").trim());
+      const qtdNc = contarItensCampoAchado(oc.nao_conformidade);
+      const qtdPa = contarItensCampoAchado(oc.ponto_atencao);
       const sit = classificarSituacao(String(oc.situacao || ""));
-      saida.push({ tipo: temPa ? "PA" : "NC", situacao: sit });
+      if (qtdNc === 0 && qtdPa === 0) {
+        saida.push({ tipo: oc.tipo_achado === "PA" ? "PA" : "NC", situacao: sit });
+      } else {
+        for (let i = 0; i < qtdNc; i++) saida.push({ tipo: "NC", situacao: sit });
+        for (let i = 0; i < qtdPa; i++) saida.push({ tipo: "PA", situacao: sit });
+      }
     }
   }
   return saida;
