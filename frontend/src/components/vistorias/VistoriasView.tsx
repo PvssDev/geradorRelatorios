@@ -78,7 +78,7 @@ interface VistoriasViewProps {
   onOpenInGenerator: () => void;
 }
 
-const NUVEM_EM_MANUTENCAO = true;
+const NUVEM_EM_MANUTENCAO = false;
 
 export const VistoriasView: React.FC<VistoriasViewProps> = ({
   onToggleMobileMenu,
