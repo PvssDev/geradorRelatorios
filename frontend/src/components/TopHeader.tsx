@@ -3,7 +3,6 @@ import {
   ChevronDown,
   FolderOpen,
   HardDrive,
-  Menu,
   RefreshCw,
   Rows3,
   Save,
@@ -24,9 +23,13 @@ import {
 } from "../services/localDirectoryStorage";
 import { executarSalvarVistoriaLocalUnificada } from "../services/salvarVistoriaLocalAction";
 import { PastaGeradorBDModal } from "./modals/PastaGeradorBDModal";
+import { SidebarToggleButton } from "./ui/SidebarToggleButton";
+import { AppTooltip } from "./ui/AppTooltip";
 import logoIcone from "../assets/logo/logo_icone.png";
 
 interface TopHeaderProps {
+  sidebarExpanded?: boolean;
+  onToggleDesktopMenu?: () => void;
   onToggleMobileMenu: () => void;
   dense: boolean;
   onToggleDense: (d: boolean) => void;
@@ -117,6 +120,8 @@ function Segmented<T extends string>({
 }
 
 export const TopHeader: React.FC<TopHeaderProps> = ({
+  sidebarExpanded = false,
+  onToggleDesktopMenu,
   onToggleMobileMenu,
   dense,
   onToggleDense,
@@ -276,18 +281,15 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
           : "transition-none"
           } ${offsetY > 0 ? "cursor-pointer" : ""}`}
       >
-        <div className="mx-auto max-w-5xl px-6 py-3.5 space-y-3">
+        <div className="mx-auto max-w-5xl px-6 lg:pl-16 py-3.5 space-y-3">
           {/* Linha 1: Identidade + Armazenamento Local (sem container) & Ações Rápidas */}
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-4">
-              <button
-                type="button"
-                aria-label="Abrir menu"
-                className="lg:hidden grid h-10 w-10 place-items-center rounded-xl border border-[#d6e5f5] bg-[#edf4fb] text-[#1e3a5a]"
-                onClick={onToggleMobileMenu}
-              >
-                <Menu className="h-5 w-5" />
-              </button>
+              <SidebarToggleButton
+                sidebarExpanded={sidebarExpanded}
+                onToggleDesktopMenu={onToggleDesktopMenu}
+                onToggleMobileMenu={onToggleMobileMenu}
+              />
 
               <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-[#071d36] p-2 text-white shadow-card">
                 <img
@@ -314,24 +316,30 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
             <div className="flex flex-wrap items-center gap-3">
               {/* Armazenamento Local (solto, sem container em volta, abre opções abaixo) */}
               <div ref={storageRef} className="relative">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setStorageOpen((prev) => !prev);
-                  }}
-                  aria-expanded={storageOpen}
-                  title={
-                    pastaLocalConectada
-                      ? `Pasta conectada (${nomePastaLocal || "ativa"})`
-                      : "Sincronização manual necessária"
+                <AppTooltip
+                  content={
+                    !storageOpen
+                      ? pastaLocalConectada
+                        ? `Pasta conectada (${nomePastaLocal || "ativa"})`
+                        : "Sincronização manual necessária"
+                      : undefined
                   }
-                  className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-left transition ${
-                    pastaLocalConectada
-                      ? "text-[#071d36] hover:bg-[#edf4fb]"
-                      : "text-orange-700 hover:bg-orange-50"
-                  }`}
+                  placement="bottom"
+                  speed="normal"
                 >
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setStorageOpen((prev) => !prev);
+                    }}
+                    aria-expanded={storageOpen}
+                    className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-left transition ${
+                      pastaLocalConectada
+                        ? "text-[#071d36] hover:bg-[#edf4fb]"
+                        : "text-orange-700 hover:bg-orange-50"
+                    }`}
+                  >
                   <span
                     className={`relative grid h-7 w-7 place-items-center ${
                       pastaLocalConectada ? "text-[#1e3a5a]" : "text-orange-600"
@@ -370,7 +378,8 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
                       pastaLocalConectada ? "text-[#52606d]" : "text-orange-600"
                     } ${storageOpen ? "rotate-180" : ""}`}
                   />
-                </button>
+                  </button>
+                </AppTooltip>
 
                 {storageOpen && (
                   <div className="absolute right-0 top-full mt-2 w-56 rounded-2xl border border-[#d6e5f5] bg-white p-2 shadow-xl z-40 space-y-1">
@@ -439,36 +448,46 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
 
               {/* Ações Rápidas: Modo Compacto + Auto preenchimento */}
               <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => onToggleDense(!dense)}
-                  aria-pressed={dense}
-                  aria-label="Modo Compacto"
-                  title={
+                <AppTooltip
+                  content={
                     dense
                       ? "Modo Compacto ativado (clique para desativar)"
                       : "Ativar Modo Compacto"
                   }
-                  className="grid h-9 w-9 place-items-center rounded-lg transition-all duration-200 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0a274c]/30"
+                  placement="bottom"
+                  speed="normal"
                 >
-                  <Rows3
-                    className={`h-[18px] w-[18px] transition-all duration-200 ${
-                      dense
-                        ? "text-sky-500 drop-shadow-[0_0_6px_rgba(14,165,233,0.45)]"
-                        : "text-[#94a3b8] hover:text-[#475569]"
-                    }`}
-                  />
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => onToggleDense(!dense)}
+                    aria-pressed={dense}
+                    aria-label="Modo Compacto"
+                    className="grid h-9 w-9 place-items-center rounded-lg transition-all duration-200 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0a274c]/30"
+                  >
+                    <Rows3
+                      className={`h-[18px] w-[18px] transition-all duration-200 ${
+                        dense
+                          ? "text-sky-500 drop-shadow-[0_0_6px_rgba(14,165,233,0.45)]"
+                          : "text-[#94a3b8] hover:text-[#475569]"
+                      }`}
+                    />
+                  </button>
+                </AppTooltip>
 
-                <button
-                  type="button"
-                  onClick={handleDemo}
-                  aria-label="Auto preenchimento de dados de teste"
-                  title="Auto preenchimento de dados de teste"
-                  className="grid h-9 w-9 place-items-center rounded-lg text-[#94a3b8] transition-all duration-200 hover:text-amber-500 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0a274c]/30"
+                <AppTooltip
+                  content="Auto preenchimento de dados de teste"
+                  placement="bottom"
+                  speed="normal"
                 >
-                  <Wand2 className="h-[18px] w-[18px]" />
-                </button>
+                  <button
+                    type="button"
+                    onClick={handleDemo}
+                    aria-label="Auto preenchimento de dados de teste"
+                    className="grid h-9 w-9 place-items-center rounded-lg text-[#94a3b8] transition-all duration-200 hover:text-amber-500 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0a274c]/30"
+                  >
+                    <Wand2 className="h-[18px] w-[18px]" />
+                  </button>
+                </AppTooltip>
               </div>
             </div>
           </div>

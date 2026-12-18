@@ -8,7 +8,6 @@ import {
   ClipboardCheck,
   FolderCheck,
   FolderOpen,
-  Menu,
   Plus,
   ShieldAlert,
   Unlock,
@@ -18,6 +17,7 @@ import { toast } from "sonner";
 import { useAuthStore } from "../../store/useAuthStore";
 import { useReportStore } from "../../store/useReportStore";
 import { AppTooltip } from "../ui/AppTooltip";
+import { SidebarToggleButton } from "../ui/SidebarToggleButton";
 import {
   baixarFotosZipDeSnapshot,
   copiarVistoriaNuvemParaPastaLocal,
@@ -44,6 +44,8 @@ import { ImportarVistoriaFechadaModal } from "./ImportarVistoriaFechadaModal";
 import { converterNuvemParaItem } from "./vistoriaTypes";
 
 interface VistoriasFechadasViewProps {
+  sidebarExpanded?: boolean;
+  onToggleDesktopMenu?: () => void;
   onToggleMobileMenu: () => void;
 }
 
@@ -66,6 +68,8 @@ function extrairSeqFisc(v: VistoriaNuvemItem): string {
 }
 
 export const VistoriasFechadasView: React.FC<VistoriasFechadasViewProps> = ({
+  sidebarExpanded = false,
+  onToggleDesktopMenu,
   onToggleMobileMenu,
 }) => {
   const perfil = useAuthStore((s) => s.perfil);
@@ -440,17 +444,14 @@ export const VistoriasFechadasView: React.FC<VistoriasFechadasViewProps> = ({
 
   return (
     <div className="min-h-screen w-full pb-16">
-      <div className="sticky top-0 z-30 border-b border-[#d8e5f2]/80 bg-white/95 px-5 py-4 backdrop-blur-md shadow-[0_6px_18px_-6px_rgba(7,29,54,0.10)] lg:px-8">
+      <div className="sticky top-0 z-30 border-b border-[#d8e5f2]/80 bg-white/95 px-5 py-4 backdrop-blur-md shadow-[0_6px_18px_-6px_rgba(7,29,54,0.10)] lg:pl-16 lg:pr-8">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={onToggleMobileMenu}
-              className="grid h-10 w-10 place-items-center rounded-xl border border-border bg-white text-navy shadow-xs lg:hidden"
-              aria-label="Abrir menu"
-            >
-              <Menu className="h-5 w-5" />
-            </button>
+            <SidebarToggleButton
+              sidebarExpanded={sidebarExpanded}
+              onToggleDesktopMenu={onToggleDesktopMenu}
+              onToggleMobileMenu={onToggleMobileMenu}
+            />
             <div>
               <p className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-slate-blue">
                 ACERVO REGULATÓRIO IMUTÁVEL

@@ -2,6 +2,7 @@ import React, { useMemo } from "react";
 import { useReportStore } from "../../store/useReportStore";
 import { UploadedPhotoItem } from "../../types/report.types";
 import { DarkGalleryModal, DarkGalleryItem } from "./DarkGalleryModal";
+import { mapearStatusFotosAchados } from "../../utils/ocorrenciaContagem";
 
 export const PhotoGalleryModal: React.FC<{ onClose: () => void }> = ({
   onClose,
@@ -16,13 +17,10 @@ export const PhotoGalleryModal: React.FC<{ onClose: () => void }> = ({
   const ws = getActiveWorkspace();
   const isMonitoring = categoriaRelatorio === "Monitoramento";
 
-  const fotosEmNc = useMemo(() => {
-    const set = new Set<string>();
-    for (const nc of ws.registrosNc) {
-      if (nc.Foto) set.add(nc.Foto.trim().toLowerCase());
-    }
-    return set;
-  }, [ws.registrosNc]);
+  const fotosStatusMap = useMemo(
+    () => mapearStatusFotosAchados(ws.registrosNc),
+    [ws.registrosNc]
+  );
 
   const items: DarkGalleryItem[] = useMemo(
     () =>
@@ -31,8 +29,15 @@ export const PhotoGalleryModal: React.FC<{ onClose: () => void }> = ({
         const isCurrent = isMonitoring
           ? photo.name === (monitoringNewPhotoName || ws.photos[0]?.name)
           : index === ws.carouselIndex;
-        const inNc = fotosEmNc.has(photo.name.trim().toLowerCase());
-        const statusLabel = inNc ? "Vinculada NC" : "Disponível";
+        const statusFoto = fotosStatusMap.get(photo.name.trim().toLowerCase());
+        const statusLabel =
+          statusFoto === "PA"
+            ? "Vinculada PA"
+            : statusFoto === "NC/PA"
+            ? "Vinculada NC PA"
+            : statusFoto === "NC"
+            ? "Vinculada NC"
+            : "Disponível";
 
         return {
           key: photo.id,
@@ -44,10 +49,13 @@ export const PhotoGalleryModal: React.FC<{ onClose: () => void }> = ({
           topLeftBadge: {
             label: numLabel,
           },
-          topRightBadge: inNc
+          topRightBadge: statusFoto
             ? {
-                label: "✓ NC",
-                className: "bg-ok text-white",
+                label: `✓ ${statusFoto}`,
+                className:
+                  statusFoto === "PA"
+                    ? "bg-amber-600 text-white"
+                    : "bg-ok text-white",
               }
             : {
                 label: "Disponível",
@@ -69,7 +77,7 @@ export const PhotoGalleryModal: React.FC<{ onClose: () => void }> = ({
       ws.carouselIndex,
       isMonitoring,
       monitoringNewPhotoName,
-      fotosEmNc,
+      fotosStatusMap,
       setMonitoringNewPhotoName,
       setCarouselIndex,
       onClose,
@@ -81,12 +89,13 @@ export const PhotoGalleryModal: React.FC<{ onClose: () => void }> = ({
       title="Galeria de Fotos do Levantamento"
       totalCount={ws.photos.length}
       items={items}
-      searchPlaceholder="Pesquisar por nome da foto, número (#01) ou status (NC, Disponível)..."
+      searchPlaceholder="Pesquisar por nome da foto, número (#01) ou status (NC, PA, Disponível)..."
       infoBanner={
         <>
           <strong>Como usar a galeria:</strong> clique em qualquer foto para
           defini-la como a foto ativa do carrossel. Fotos com selo{" "}
-          <strong className="text-emerald-300">✓ NC</strong> já foram
+          <strong className="text-emerald-300">✓ NC</strong> ou{" "}
+          <strong className="text-amber-300">✓ PA</strong> já foram
           adicionadas ao relatório; fotos marcadas como{" "}
           <strong className="text-slate-200">Disponível</strong> ainda não
           possuem vínculo.

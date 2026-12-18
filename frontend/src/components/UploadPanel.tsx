@@ -17,6 +17,7 @@ import { ConfirmDeleteModal } from "./Modals";
 import { useReportStore } from "../store/useReportStore";
 import { SortOption } from "../types/report.types";
 import { parseMonitoramentoAnteriorApi } from "../services/api";
+import { mapearStatusFotosAchados } from "../utils/ocorrenciaContagem";
 
 const SORT_OPTIONS: SortOption[] = [
   "Nome (A-Z / 0-9)",
@@ -54,18 +55,15 @@ export const UploadPanel: React.FC<UploadPanelProps> = ({
   const docInputRef = useRef<HTMLInputElement | null>(null);
   const elegInputRef = useRef<HTMLInputElement | null>(null);
 
-  const fotosEmNc = useMemo(() => {
-    const set = new Set<string>();
-    ws.registrosNc.forEach((nc) => {
-      if (nc.Foto) set.add(nc.Foto.trim().toLowerCase());
-    });
-    return set;
-  }, [ws.registrosNc]);
+  const fotosStatusMap = useMemo(
+    () => mapearStatusFotosAchados(ws.registrosNc),
+    [ws.registrosNc]
+  );
 
   const vinculadasCount = useMemo(() => {
-    return ws.photos.filter((f) => fotosEmNc.has(f.name.trim().toLowerCase()))
+    return ws.photos.filter((f) => fotosStatusMap.has(f.name.trim().toLowerCase()))
       .length;
-  }, [ws.photos, fotosEmNc]);
+  }, [ws.photos, fotosStatusMap]);
 
   const abrirArquivoLocal = (file: File) => {
     const url = URL.createObjectURL(file);
@@ -192,8 +190,8 @@ export const UploadPanel: React.FC<UploadPanelProps> = ({
             </div>
             <div className="text-xs text-muted-foreground">
               {ws.documentoAnteriorFile ||
-              ws.oldPhotosToMatch.length > 0 ||
-              ws.documentoAnteriorMeta ? (
+                ws.oldPhotosToMatch.length > 0 ||
+                ws.documentoAnteriorMeta ? (
                 <div className="space-y-1.5">
                   {ws.documentoAnteriorFile ? (
                     <button
@@ -428,7 +426,7 @@ export const UploadPanel: React.FC<UploadPanelProps> = ({
           <div className="mt-2 flex gap-3 overflow-x-auto pb-2">
             {ws.photos.map((f, i) => {
               const isSelected = i === ws.carouselIndex;
-              const inNc = fotosEmNc.has(f.name.trim().toLowerCase());
+              const statusFoto = fotosStatusMap.get(f.name.trim().toLowerCase());
               return (
                 <div
                   key={f.id}
@@ -443,9 +441,13 @@ export const UploadPanel: React.FC<UploadPanelProps> = ({
                     alt={f.name}
                     className="h-24 w-full object-cover"
                   />
-                  {inNc && (
-                    <span className="absolute left-1.5 top-1.5 inline-flex items-center gap-0.5 rounded-md bg-ok px-1.5 py-0.5 text-[10px] font-bold text-white shadow">
-                      <CheckCircle2 className="h-3 w-3" /> NC
+                  {statusFoto && (
+                    <span
+                      className={`absolute left-1.5 top-1.5 inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[10px] font-bold text-white shadow ${
+                        statusFoto === "PA" ? "bg-amber-600" : "bg-ok"
+                      }`}
+                    >
+                      <CheckCircle2 className="h-3 w-3" /> {statusFoto}
                     </span>
                   )}
                   <div className="p-2 text-[11px]">

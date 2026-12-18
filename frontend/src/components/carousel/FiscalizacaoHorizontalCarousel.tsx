@@ -16,13 +16,12 @@ interface FiscalizacaoHorizontalCarouselProps {
   fotoIdx: number;
   direction: "next" | "prev";
   animKey: number;
-  fotosEmNc: Set<string>;
+  fotosStatusMap: Map<string, "NC" | "PA" | "NC/PA">;
   activeLegenda: string;
   autoAdvanceActive: boolean;
   onToggleAutoAdvance: () => void;
   onPrev: () => void;
   onNext: () => void;
-  onGoTo: (idx: number) => void;
   onOpenGalleryModal?: () => void;
   zoomUrl: string | null;
   onZoom: (url: string | null) => void;
@@ -37,13 +36,12 @@ export const FiscalizacaoHorizontalCarousel: React.FC<
   fotoIdx,
   direction,
   animKey,
-  fotosEmNc,
+  fotosStatusMap,
   activeLegenda,
   autoAdvanceActive,
   onToggleAutoAdvance,
   onPrev,
   onNext,
-  onGoTo,
   onOpenGalleryModal,
   zoomUrl,
   onZoom,
@@ -57,16 +55,9 @@ export const FiscalizacaoHorizontalCarousel: React.FC<
   const prevPhoto = prevIdx !== null ? fotos[prevIdx] : null;
   const nextPhoto = nextIdx !== null ? fotos[nextIdx] : null;
 
-  const currentInNc = currentPhoto
-    ? fotosEmNc.has(currentPhoto.name.trim().toLowerCase())
-    : false;
-
-  const maxDots = 7;
-  const startDot = Math.max(
-    0,
-    Math.min(fotoIdx - Math.floor(maxDots / 2), totalFotos - maxDots)
-  );
-  const endDot = Math.min(totalFotos, startDot + maxDots);
+  const currentStatus = currentPhoto
+    ? fotosStatusMap.get(currentPhoto.name.trim().toLowerCase())
+    : undefined;
 
   return (
     <div
@@ -219,9 +210,18 @@ export const FiscalizacaoHorizontalCarousel: React.FC<
 
                   <div className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/60 to-transparent" />
 
-                  {currentInNc && (
-                    <span className="absolute right-3.5 top-3.5 inline-flex items-center gap-1.5 rounded-full bg-ok px-3 py-1 text-[11px] font-bold text-white shadow-lg animate-in fade-in duration-300">
-                      <CheckCircle2 className="h-3.5 w-3.5" /> Em NC
+                  {currentStatus && (
+                    <span
+                      className={`absolute right-3.5 top-3.5 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-bold text-white shadow-lg animate-in fade-in duration-300 ${
+                        currentStatus === "PA" ? "bg-amber-600" : "bg-ok"
+                      }`}
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />{" "}
+                      {currentStatus === "PA"
+                        ? "Em PA"
+                        : currentStatus === "NC/PA"
+                        ? "Em NC/PA"
+                        : "Em NC"}
                     </span>
                   )}
 
@@ -287,44 +287,6 @@ export const FiscalizacaoHorizontalCarousel: React.FC<
           <ChevronRight className="h-6 w-6 stroke-[2.5]" />
         </button>
       </div>
-
-      {/* Paginação por Dots */}
-      {totalFotos > 1 && (
-        <div className="relative z-10 mt-4 flex items-center justify-center gap-2">
-          {Array.from({ length: endDot - startDot }).map((_, i) => {
-            const idxReal = startDot + i;
-            const isAct = idxReal === fotoIdx;
-            const isInNcDot = fotos[idxReal]
-              ? fotosEmNc.has(fotos[idxReal].name.trim().toLowerCase())
-              : false;
-
-            return (
-              <button
-                key={idxReal}
-                type="button"
-                onClick={() => onGoTo(idxReal)}
-                aria-label={`Ir para foto ${idxReal + 1}`}
-                className={`transition-all duration-300 focus:outline-none ${
-                  isAct
-                    ? "h-2.5 w-7 rounded-full shadow-md"
-                    : isInNcDot
-                    ? "h-2.5 w-2.5 rounded-full bg-ok/80 hover:bg-ok"
-                    : "h-2.5 w-2.5 rounded-full bg-white/30 hover:bg-white/60"
-                }`}
-                style={
-                  isAct
-                    ? {
-                        backgroundColor: themePrimary,
-                        boxShadow: `0 0 12px ${themePrimary}80`,
-                      }
-                    : {}
-                }
-                title={`Foto ${idxReal + 1}${isInNcDot ? " (Em NC)" : ""}`}
-              />
-            );
-          })}
-        </div>
-      )}
 
       {/* Prévia da Legenda */}
       {currentPhoto && activeLegenda && (

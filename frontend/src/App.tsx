@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState, useRef } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { Toaster } from "sonner";
 import { ProtectedRoute } from "./routes/ProtectedRoute";
@@ -10,8 +10,8 @@ import {
   resolveTabFromPathname,
 } from "./routes/routesConfig";
 import { Sidebar, SidebarTab } from "./components/Sidebar";
+import { SidebarToggleButton } from "./components/ui/SidebarToggleButton";
 import { TopHeader } from "./components/TopHeader";
-import { useClickOutside } from "./hooks/useClickOutside";
 import { FiscalizacaoForm } from "./components/FiscalizacaoForm";
 import { UploadPanel } from "./components/UploadPanel";
 import { RegistroNcForm } from "./components/RegistroNcForm";
@@ -99,18 +99,6 @@ const AppContent: React.FC = () => {
 
   // No desktop, alterna entre a barra estreita de ícones (false = 76px) e o card expandido (true = 288px)
   const [sidebarExpanded, setSidebarExpanded] = useState<boolean>(false);
-  const desktopSidebarRef = useRef<HTMLDivElement>(null);
-
-  // Fecha o menu lateral desktop ao clicar fora de sua área
-  useClickOutside(
-    desktopSidebarRef,
-    () => {
-      if (sidebarExpanded) {
-        setSidebarExpanded(false);
-      }
-    },
-    sidebarExpanded
-  );
   // No mobile (< lg), controla o drawer flutuante
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [dense, setDense] = useState(false);
@@ -243,7 +231,7 @@ const AppContent: React.FC = () => {
             key={idx}
             viewBox="0 0 1000 1000"
             preserveAspectRatio="none"
-            className="pointer-events-none absolute inset-0 h-full w-full opacity-20"
+            className="pointer-events-none absolute inset-0 h-full w-full opacity-25"
             style={{
               zIndex: stripe.z,
               filter: performanceMode ? undefined : stripe.shadow,
@@ -260,18 +248,12 @@ const AppContent: React.FC = () => {
 
       {/* Sidebar Desktop Infinita (Topo, Base e Esquerda colados na tela): Alterna entre 76px e 288px com Animação Fluida */}
       <div
-        ref={desktopSidebarRef}
-        onClick={() => {
-          if (!sidebarExpanded) {
-            setSidebarExpanded(true);
-          }
-        }}
         className={`fixed inset-y-0 left-0 z-40 hidden lg:block transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           sidebarExpanded
             ? "w-72"
             : activeTab === "relatorio"
-              ? "w-[92px] cursor-pointer"
-              : "w-[76px] cursor-pointer"
+              ? "w-[92px]"
+              : "w-[76px]"
         }`}
       >
         <Sidebar
@@ -281,6 +263,23 @@ const AppContent: React.FC = () => {
           onTogglePerformanceMode={handleTogglePerformanceMode}
           activeTab={activeTab}
           onSelectTab={navigateTab}
+        />
+      </div>
+
+      {/* Botão Desktop fixo bem próximo ao menu lateral */}
+      <div
+        className={`fixed top-[18px] z-40 hidden lg:block transition-[left] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          sidebarExpanded
+            ? "left-[298px]"
+            : activeTab === "relatorio"
+              ? "left-[102px]"
+              : "left-[86px]"
+        }`}
+      >
+        <SidebarToggleButton
+          desktopFloating
+          sidebarExpanded={sidebarExpanded}
+          onToggleDesktopMenu={() => setSidebarExpanded((prev) => !prev)}
         />
       </div>
 
@@ -328,6 +327,8 @@ const AppContent: React.FC = () => {
         {visitedTabs.has("vistorias") && (
           <div className={activeTab === "vistorias" ? "block" : "hidden"}>
             <VistoriasView
+              sidebarExpanded={sidebarExpanded}
+              onToggleDesktopMenu={() => setSidebarExpanded((prev) => !prev)}
               onToggleMobileMenu={() => setMobileMenuOpen((prev) => !prev)}
               onOpenInGenerator={() => navigateTab("relatorio")}
             />
@@ -337,6 +338,8 @@ const AppContent: React.FC = () => {
         {visitedTabs.has("vistorias_fechadas") && (
           <div className={activeTab === "vistorias_fechadas" ? "block" : "hidden"}>
             <VistoriasFechadasView
+              sidebarExpanded={sidebarExpanded}
+              onToggleDesktopMenu={() => setSidebarExpanded((prev) => !prev)}
               onToggleMobileMenu={() => setMobileMenuOpen((prev) => !prev)}
             />
           </div>
@@ -345,6 +348,8 @@ const AppContent: React.FC = () => {
         {visitedTabs.has("painel") && (
           <div className={activeTab === "painel" ? "block" : "hidden"}>
             <PainelView
+              sidebarExpanded={sidebarExpanded}
+              onToggleDesktopMenu={() => setSidebarExpanded((prev) => !prev)}
               onToggleMobileMenu={() => setMobileMenuOpen((prev) => !prev)}
             />
           </div>
@@ -353,6 +358,8 @@ const AppContent: React.FC = () => {
         {visitedTabs.has("admin") && perfil?.role === "adm" && (
           <div className={activeTab === "admin" ? "block" : "hidden"}>
             <AdminView
+              sidebarExpanded={sidebarExpanded}
+              onToggleDesktopMenu={() => setSidebarExpanded((prev) => !prev)}
               onToggleMobileMenu={() => setMobileMenuOpen((prev) => !prev)}
             />
           </div>
@@ -362,6 +369,8 @@ const AppContent: React.FC = () => {
           (perfil?.role === "coordenador" || perfil?.role === "adm") && (
             <div className={activeTab === "gestionamento" ? "block" : "hidden"}>
               <GestionamentoView
+                sidebarExpanded={sidebarExpanded}
+                onToggleDesktopMenu={() => setSidebarExpanded((prev) => !prev)}
                 onToggleMobileMenu={() => setMobileMenuOpen((prev) => !prev)}
                 onOpenResponsaveisModal={() => setStaffModalMode("responsaveis")}
                 onOpenCoordenadoresModal={() => setStaffModalMode("coordenadores")}
@@ -376,6 +385,8 @@ const AppContent: React.FC = () => {
         {visitedTabs.has("relatorio") && (
           <div className={activeTab === "relatorio" ? "block" : "hidden"}>
             <TopHeader
+              sidebarExpanded={sidebarExpanded}
+              onToggleDesktopMenu={() => setSidebarExpanded((prev) => !prev)}
               onToggleMobileMenu={() => setMobileMenuOpen((prev) => !prev)}
               dense={dense}
               onToggleDense={setDense}

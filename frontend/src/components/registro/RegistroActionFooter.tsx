@@ -3,7 +3,6 @@ import {
   Plus,
   Link2,
   Sparkles,
-  AlertTriangle,
   Table2,
   ChevronDown,
   ChevronRight,
@@ -51,9 +50,6 @@ export const RegistroActionFooter: React.FC<RegistroActionFooterProps> = ({
   onToggleExpanded,
   onOpenEditModal,
 }) => {
-  const blockedSummaryItem =
-    registroExistenteComFoto || registroExistenteComFotoAnterior;
-
   return (
     <div className={dense ? "shrink-0 pt-4" : ""}>
       <div
@@ -101,25 +97,6 @@ export const RegistroActionFooter: React.FC<RegistroActionFooterProps> = ({
           </button>
         )}
       </div>
-
-      {isFotoBloqueada && blockedSummaryItem && (
-        <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
-            <div>
-              <span>
-                Esta imagem já está vinculada ao{" "}
-                <b>Item #{blockedSummaryItem["Nº"]}</b> (
-                {blockedSummaryItem.Identificação || "—"}).
-              </span>
-              <p className="mt-0.5 text-[11px] text-amber-800">
-                Avance para outra foto no bloco 2 ou gerencie a ocorrência no
-                Sumário abaixo se desejar alterá-la.
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
 
       {!hasActivePhoto && (
         <p className="mt-2 text-center text-xs text-muted-foreground">

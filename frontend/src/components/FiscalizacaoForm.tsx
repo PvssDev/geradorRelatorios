@@ -4,16 +4,12 @@ import { DateRangePicker, type RangeValue } from "@heroui/react";
 import { parseDate, type DateValue } from "@internationalized/date";
 import {
   Building2,
-  Plus,
   Settings,
-  X,
   UserCheck,
   ChevronDown,
   Users,
 } from "lucide-react";
-import { toast } from "sonner";
 import { Card } from "./Card";
-import { ConfirmDeleteModal } from "./Modals";
 import { useAuthStore } from "../store/useAuthStore";
 import { useReportStore } from "../store/useReportStore";
 import { obterHandleSalvoIndexedDB } from "../services/localDirectoryStorage";
@@ -26,7 +22,6 @@ import {
   DropdownOptionItem,
 } from "./common/AnchoredDropdown";
 import {
-  formatNomeAbreviado,
   getTodayIso,
   isoToBr,
   brToIso,
@@ -42,13 +37,6 @@ interface FiscalizacaoFormProps {
 
 const inputCls =
   "w-full h-[42px] rounded-xl border border-[#d0e1f3] bg-[#f0f6fc] px-3.5 py-2 text-sm text-[#0f172a] font-medium outline-none transition-all duration-200 hover:border-primary/50 hover:bg-[#eaf3fc] hover:shadow-xs focus:border-primary focus:bg-white focus:ring-2 focus:ring-primary/20";
-
-const pillFisc = (on: boolean) =>
-  `rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-all duration-150 ${
-    on
-      ? "text-white font-bold border border-transparent shadow-sm hover:border-[#001630]/60 hover:ring-2 hover:ring-[#001630]/25 hover:shadow-md"
-      : "border border-[#bdd0e4] bg-white text-slate-700 hover:bg-[#f0f6fc] hover:border-[#001630]/60 hover:ring-2 hover:ring-[#001630]/15 font-semibold shadow-xs"
-  }`;
 
 function Field({
   label,
@@ -86,15 +74,11 @@ export const FiscalizacaoForm: React.FC<FiscalizacaoFormProps> = ({
     contratosPadrao,
     locaisSocicam,
     getActiveWorkspace,
-    setActiveFiscalizacaoIndex,
-    addFiscalizacao,
     upsertActiveFiscalizacao,
-    deleteFiscalizacoesBulk,
     pastaLocalConectada,
   } = useReportStore();
   const usuarioAtivo = useAuthStore((s) => s.perfil?.usuario);
 
-  const [fiscIndexToDelete, setFiscIndexToDelete] = useState<number | null>(null);
   const [localExistingItems, setLocalExistingItems] = useState<
     Array<{ pastaId: string; idFiscalizacao: string }>
   >([]);
@@ -389,104 +373,6 @@ export const FiscalizacaoForm: React.FC<FiscalizacaoFormProps> = ({
     });
   };
 
-  const handleAddNewHeader = () => {
-    const prefix = isMonitoring ? "MON" : "FISC";
-    const year = dataIso.slice(0, 4) || String(new Date().getFullYear());
-    let seq = 1;
-    let candidateId = `${prefix}-${tipoRelatorio}-${year}-${String(seq).padStart(
-      3,
-      "0"
-    )}`;
-    const existingIds = new Set([
-      ...ws.fiscalizacoes.map((f) =>
-        (f["ID da Fiscalização"] || "").trim().toLowerCase()
-      ),
-      ...localExistingItems.map((e) => e.idFiscalizacao.trim().toLowerCase()),
-    ]);
-    while (existingIds.has(candidateId.toLowerCase())) {
-      seq += 1;
-      candidateId = `${prefix}-${tipoRelatorio}-${year}-${String(seq).padStart(
-        3,
-        "0"
-      )}`;
-    }
-
-    // Se ainda não havia nenhuma fiscalização salva e o usuário preencheu algo, salva a primeira antes
-    if (ws.fiscalizacoes.length === 0) {
-      const firstId = idFisc.trim() || candidateId;
-      const resFirst = addFiscalizacao(buildItem({ id: firstId }));
-      if (resFirst.ok) {
-        toast.success(
-          `${isMonitoring ? "Monitoramento" : "Fiscalização"} '${firstId}' registrado(a)!`
-        );
-      } else if (resFirst.error) {
-        toast.error(resFirst.error);
-      }
-      return;
-    }
-
-    const today = getTodayIso();
-    const newItem: FiscalizacaoItem = {
-      "ID da Fiscalização": candidateId,
-      Data: isoToBr(today),
-      Hora: tipoRelatorio === "CRA" ? "09:00" : "",
-      Cidade:
-        tipoRelatorio === "CRA"
-          ? "Cabo de Santo Agostinho / Ipojuca"
-          : tipoRelatorio === "SOCICAM"
-          ? defaultLocal
-          : "",
-      Local: defaultLocal,
-      "Pessoal Responsável": "",
-      Coordenador: coordenadores[0]?.nome || "",
-      Contrato: contratosPadrao[tipoRelatorio] || "CT. nº 043/2011",
-      Período: isoToBr(today),
-      "Relatório Gerado": false,
-    };
-
-    const res = addFiscalizacao(newItem);
-    if (res.ok) {
-      toast.success(
-        `Novo cabeçalho '${candidateId}' criado! Cada ID gera um relatório independente.`
-      );
-    } else if (res.error) {
-      toast.error(res.error);
-    }
-  };
-
-  const handleRequestDeleteFisc = (idx: number) => {
-    const targetFisc = ws.fiscalizacoes[idx];
-    if (!targetFisc) return;
-    const targetId = (targetFisc["ID da Fiscalização"] || "").trim();
-
-    // Verifica se esta fiscalização possui ocorrências vinculadas
-    const regsVinculados = targetId
-      ? ws.registrosNc.filter((r) => (r["ID da Fiscalização"] || "").trim() === targetId)
-      : [];
-
-    if (regsVinculados.length > 0) {
-      // Possui ocorrências: abre pop-up de confirmação
-      setFiscIndexToDelete(idx);
-    } else {
-      // Sem ocorrências: apaga diretamente
-      deleteFiscalizacoesBulk([targetId]);
-      toast.success(
-        `Fiscalização '${targetId || `#${idx + 1}`}' apagada com sucesso.`
-      );
-    }
-  };
-
-  const handleConfirmDeleteFisc = () => {
-    if (fiscIndexToDelete === null) return;
-    const targetFisc = ws.fiscalizacoes[fiscIndexToDelete];
-    const targetId = (targetFisc?.["ID da Fiscalização"] || "").trim();
-    deleteFiscalizacoesBulk([targetId]);
-    setFiscIndexToDelete(null);
-    toast.success(
-      `Fiscalização '${targetId || `#${fiscIndexToDelete + 1}`}' e seus registros foram apagados.`
-    );
-  };
-
   // Garante que o contrato atual apareça no select mesmo que customizado
   const contratosDisponiveis = Array.from(
     new Set([
@@ -611,101 +497,6 @@ export const FiscalizacaoForm: React.FC<FiscalizacaoFormProps> = ({
           : "Informações da Fiscalização"
       }
     >
-      {/* Barra de Múltiplos IDs de Fiscalização / Monitoramento */}
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#bdd0e4] bg-[#edf4fb] px-4 py-3 transition-colors duration-200 hover:border-[#001630]/35">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-[#1e3a5a]">
-            {isMonitoring ? "Monitoramentos ativos:" : "Fiscalizações ativas:"}
-          </span>
-          <AnimatePresence initial={false} mode="popLayout">
-            {ws.fiscalizacoes.length === 0 ? (
-              <motion.span
-                key="empty-fisc"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{
-                  duration: isPerformanceModeActive() ? 0 : 0.15,
-                }}
-                className="text-xs text-muted-foreground"
-              >
-                Preencha os campos abaixo (sincronização automática)
-              </motion.span>
-            ) : (
-              ws.fiscalizacoes.map((f, idx) => {
-                const label =
-                  f["ID da Fiscalização"]?.trim() || `#${idx + 1} (Sem ID)`;
-                const isAct = idx === activeIdx;
-                const isPerf = isPerformanceModeActive();
-                return (
-                  <motion.div
-                    key={`${label}_${idx}`}
-                    layout="position"
-                    initial={isPerf ? false : { opacity: 0, scale: 0.82, x: -6 }}
-                    animate={{ opacity: 1, scale: 1, x: 0 }}
-                    exit={
-                      isPerf
-                        ? { opacity: 0 }
-                        : { opacity: 0, scale: 0.78, y: -4 }
-                    }
-                    transition={{
-                      duration: isPerf ? 0 : 0.2,
-                      ease: [0.22, 1, 0.36, 1],
-                    }}
-                    className="group relative inline-flex items-center"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setActiveFiscalizacaoIndex(idx)}
-                      className={`${pillFisc(isAct)} inline-flex items-center gap-1.5 pr-2`}
-                      style={
-                        isAct
-                          ? { backgroundColor: theme.primary }
-                          : { color: theme.primary }
-                      }
-                    >
-                      <span>{label}</span>
-                      <span
-                        role="button"
-                        tabIndex={0}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleRequestDeleteFisc(idx);
-                        }}
-                        className={`inline-flex h-4 w-4 items-center justify-center rounded-full transition-all ${
-                          isAct
-                            ? "hover:bg-white/30 text-white"
-                            : "hover:bg-rose-100 hover:text-rose-600 text-slate-400 group-hover:text-slate-600"
-                        }`}
-                        title={`Apagar fiscalização ${label}`}
-                      >
-                        <X className="h-3 w-3 stroke-[2.5]" />
-                      </span>
-                    </button>
-                  </motion.div>
-                );
-              })
-            )}
-          </AnimatePresence>
-        </div>
-
-        <button
-          type="button"
-          onClick={handleAddNewHeader}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-[#bdd0e4] bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-xs hover:bg-[#f0f6fc] hover:text-slate-900 hover:border-[#001630]/60 hover:ring-2 hover:ring-[#001630]/15 active:scale-[0.98] transition-all"
-          title="Cadastrar mais um ID para gerar múltiplos relatórios no mesmo lote"
-        >
-          <Plus className="h-3.5 w-3.5" />
-            {ws.fiscalizacoes.length === 0
-              ? isMonitoring
-                ? "Fixar ID Inicial"
-                : "Fixar ID Inicial"
-              : isMonitoring
-              ? "Novo Monitoramento"
-              : "Nova Fiscalização"}
-          </button>
-        </div>
-
       <div className="grid gap-8">
         {/* Linha 1: ID + Período da Vistoria (HeroUI DateRangePicker) */}
         <div className="grid gap-6 sm:grid-cols-3">
@@ -891,105 +682,81 @@ export const FiscalizacaoForm: React.FC<FiscalizacaoFormProps> = ({
             </div>
 
             {/* Card Executivo de Responsáveis (Simétrico ao Coordenador) */}
-            <div
-              ref={equipeDropdown.cardRef}
-              className="relative flex h-[68px] items-center justify-between gap-2.5 overflow-hidden rounded-2xl border-2 border-border bg-card p-3 shadow-sm transition-all duration-200 hover:border-primary/50 hover:shadow-md"
-            >
-              <div
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white shadow-sm"
-                style={{ backgroundColor: theme.primary }}
+            <div ref={equipeDropdown.cardRef} className="relative">
+              <button
+                type="button"
+                onClick={responsaveis.length > 0 ? equipeDropdown.toggle : undefined}
+                aria-label="Selecionar responsáveis da equipe"
+                aria-expanded={equipeDropdown.open}
+                className={`relative flex h-[68px] w-full items-center justify-between gap-2.5 overflow-hidden rounded-2xl border-2 border-border bg-card p-3 text-left shadow-sm transition-all duration-200 focus:outline-none ${
+                  responsaveis.length > 0
+                    ? "cursor-pointer hover:border-primary/50 hover:shadow-md"
+                    : "cursor-default"
+                }`}
               >
-                <Users className="h-5 w-5" />
-              </div>
-
-              {/* Área Central: Chips Laterais com Abreviação Inteligente e Animação de Entrada/Saída */}
-              <div className="relative flex flex-1 min-w-0 items-center gap-1.5 overflow-x-auto overflow-y-hidden py-1 flex-nowrap scrollbar-thin">
-                <AnimatePresence initial={false} mode="popLayout">
-                  {equipe.length === 0 ? (
-                    <motion.span
-                      key="empty-equipe"
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      exit={{ opacity: 0 }}
-                      transition={{
-                        duration: isPerformanceModeActive() ? 0 : 0.15,
-                      }}
-                      className="text-xs italic text-muted-foreground truncate"
-                    >
-                      Nenhum responsável vinculado...
-                    </motion.span>
-                  ) : (
-                    equipe.map((nome) => {
-                      const nomeExibido = formatNomeAbreviado(
-                        nome,
-                        equipe.length >= 3
-                      );
-                      const isPerf = isPerformanceModeActive();
-                      return (
-                        <motion.span
-                          key={nome}
-                          layout="position"
-                          initial={
-                            isPerf ? false : { opacity: 0, scale: 0.82, x: -6 }
-                          }
-                          animate={{ opacity: 1, scale: 1, x: 0 }}
-                          exit={
-                            isPerf
-                              ? { opacity: 0 }
-                              : { opacity: 0, scale: 0.78, y: -4 }
-                          }
+              <div className="flex flex-1 min-w-0 items-center gap-3 overflow-hidden">
+                <div
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white shadow-sm"
+                  style={{ backgroundColor: theme.primary }}
+                >
+                  <Users className="h-5 w-5" />
+                </div>
+                <div className="min-w-0 flex-1 overflow-hidden">
+                  {(() => {
+                    const isPerf = isPerformanceModeActive();
+                    const equipeTitulo =
+                      equipe.length === 0
+                        ? "Selecione os responsáveis..."
+                        : equipe.length === 1
+                        ? "1 responsável selecionado"
+                        : `${equipe.length} responsáveis selecionados`;
+                    const equipeSubtitulo =
+                      equipe.length > 0
+                        ? equipe.join(", ")
+                        : "Nenhum responsável vinculado à equipe";
+                    return (
+                      <AnimatePresence mode="wait" initial={false}>
+                        <motion.div
+                          key={equipe.length === 0 ? "empty-equipe" : `equipe-${equipe.length}`}
+                          initial={isPerf ? false : { opacity: 0, y: 4 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={isPerf ? { opacity: 0 } : { opacity: 0, y: -4 }}
                           transition={{
-                            duration: isPerf ? 0 : 0.2,
+                            duration: isPerf ? 0 : 0.16,
                             ease: [0.22, 1, 0.36, 1],
                           }}
-                          title={nome}
-                          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl py-1.5 pl-2.5 pr-1.5 text-xs font-bold text-white shadow-sm"
-                          style={{ backgroundColor: theme.primary }}
                         >
-                          <span className="max-w-[130px] truncate">
-                            {nomeExibido}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const next = equipe.filter((x) => x !== nome);
-                              setEquipe(next);
-                              syncToStore({ equipe: next });
-                            }}
-                            className="rounded-full p-0.5 hover:bg-black/20 text-white/90 hover:text-white transition"
-                            title={`Remover ${nome} da equipe`}
-                            aria-label={`Remover ${nome} da equipe`}
+                          <div className="truncate text-xs font-bold text-foreground">
+                            {equipeTitulo}
+                          </div>
+                          <div
+                            className="truncate text-[11px] text-muted-foreground font-medium"
+                            title={equipeSubtitulo}
                           >
-                            <X className="h-3.5 w-3.5" />
-                          </button>
-                        </motion.span>
-                      );
-                    })
-                  )}
-                </AnimatePresence>
+                            {equipeSubtitulo}
+                          </div>
+                        </motion.div>
+                      </AnimatePresence>
+                    );
+                  })()}
+                </div>
               </div>
 
               {/* Seta para Baixo sem fundo, borda ou margem */}
               {responsaveis.length > 0 ? (
-                <button
-                  type="button"
-                  onClick={equipeDropdown.toggle}
-                  className="shrink-0 m-0 p-0 bg-transparent border-0 text-muted-foreground hover:text-foreground transition cursor-pointer flex items-center justify-center focus:outline-none"
-                  title="Selecionar responsáveis da equipe"
-                  aria-label="Selecionar responsáveis da equipe"
-                  aria-expanded={equipeDropdown.open}
-                >
+                <span className="shrink-0 m-0 p-0 text-muted-foreground flex items-center justify-center">
                   <ChevronDown
                     className={`h-4 w-4 transition-transform duration-200 ${
                       equipeDropdown.open ? "rotate-180" : ""
                     }`}
                   />
-                </button>
+                </span>
               ) : (
                 <span className="shrink-0 rounded-xl border border-dashed border-border px-2 py-1 text-[10px] font-semibold text-muted-foreground">
                   Sem equipe
                 </span>
               )}
+              </button>
 
               {/* Lista suspensa renderizada em Portal (mantém-se aberta com toggle animado) */}
               {responsaveis.length > 0 && (
@@ -1035,10 +802,18 @@ export const FiscalizacaoForm: React.FC<FiscalizacaoFormProps> = ({
             </div>
 
             {/* Card Executivo Perfeitamente Simétrico */}
-            <div
-              ref={coordDropdown.cardRef}
-              className="relative flex h-[68px] items-center justify-between gap-2.5 overflow-hidden rounded-2xl border-2 border-border bg-card p-3 shadow-sm transition-all duration-200 hover:border-primary/50 hover:shadow-md"
-            >
+            <div ref={coordDropdown.cardRef} className="relative">
+              <button
+                type="button"
+                onClick={coordenadores.length > 0 ? coordDropdown.toggle : undefined}
+                aria-label="Selecionar coordenador(a)"
+                aria-expanded={coordDropdown.open}
+                className={`relative flex h-[68px] w-full items-center justify-between gap-2.5 overflow-hidden rounded-2xl border-2 border-border bg-card p-3 text-left shadow-sm transition-all duration-200 focus:outline-none ${
+                  coordenadores.length > 0
+                    ? "cursor-pointer hover:border-primary/50 hover:shadow-md"
+                    : "cursor-default"
+                }`}
+              >
               <div className="flex flex-1 min-w-0 items-center gap-3 overflow-hidden">
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#071d36] text-white shadow-sm">
                   <UserCheck className="h-5 w-5" />
@@ -1086,21 +861,15 @@ export const FiscalizacaoForm: React.FC<FiscalizacaoFormProps> = ({
 
               {/* Seta para Baixo sem fundo, borda ou margem (seleção única fecha ao clicar) */}
               {coordenadores.length > 0 && (
-                <button
-                  type="button"
-                  onClick={coordDropdown.toggle}
-                  className="shrink-0 m-0 p-0 bg-transparent border-0 text-muted-foreground hover:text-foreground transition cursor-pointer flex items-center justify-center focus:outline-none"
-                  title="Selecionar coordenador(a)"
-                  aria-label="Selecionar coordenador(a)"
-                  aria-expanded={coordDropdown.open}
-                >
+                <span className="shrink-0 m-0 p-0 text-muted-foreground flex items-center justify-center">
                   <ChevronDown
                     className={`h-4 w-4 transition-transform duration-200 ${
                       coordDropdown.open ? "rotate-180" : ""
                     }`}
                   />
-                </button>
+                </span>
               )}
+              </button>
 
               {/* Lista suspensa via Portal (fecha automaticamente ao selecionar 1 coordenador) */}
               {coordenadores.length > 0 && (
@@ -1132,31 +901,6 @@ export const FiscalizacaoForm: React.FC<FiscalizacaoFormProps> = ({
         </div>
       </div>
 
-      {/* Modal de Confirmação para Apagar Fiscalização com Registros */}
-      {fiscIndexToDelete !== null && (() => {
-        const targetFisc = ws.fiscalizacoes[fiscIndexToDelete];
-        const targetId =
-          targetFisc?.["ID da Fiscalização"]?.trim() || `#${fiscIndexToDelete + 1}`;
-        const regsVinculados = ws.registrosNc.filter(
-          (r) => (r["ID da Fiscalização"] || "").trim() === targetId
-        );
-
-        return (
-          <ConfirmDeleteModal
-            title={isMonitoring ? "Excluir Monitoramento" : "Excluir Fiscalização"}
-            description={`A fiscalização "${targetId}" possui ${regsVinculados.length} ocorrência(s) cadastrada(s). Tem certeza de que deseja apagá-la? Todas as ocorrências vinculadas e fotos serão removidas permanentemente.`}
-            itemsPreview={[
-              `Identificação: ${targetId}`,
-              `Total de ocorrências vinculadas: ${regsVinculados.length}`,
-              ...(targetFisc?.Data ? [`Data da vistoria: ${targetFisc.Data}`] : []),
-              ...(targetFisc?.Cidade ? [`Cidade: ${targetFisc.Cidade}`] : []),
-              ...(targetFisc?.Local ? [`Local: ${targetFisc.Local}`] : []),
-            ]}
-            onConfirm={handleConfirmDeleteFisc}
-            onClose={() => setFiscIndexToDelete(null)}
-          />
-        );
-      })()}
     </Card>
   );
 };

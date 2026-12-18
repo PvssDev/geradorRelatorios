@@ -6,8 +6,6 @@ import {
   ImagePlus,
   BarChart3,
   Rocket,
-  ChevronLeft,
-  ChevronRight,
   ChevronDown,
   LogOut,
   UserCheck,
@@ -28,6 +26,7 @@ import { useAuthStore } from "../store/useAuthStore";
 import { UserAvatar } from "./auth/UserAvatar";
 import { obterLabelPerfil } from "../utils/avatarUtils";
 import { getConcessionTheme } from "../utils/concessionTheme";
+import { AppTooltip } from "./ui/AppTooltip";
 import logoIcone from "../assets/logo/logo_icone.png";
 
 export type SidebarTab =
@@ -182,16 +181,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
           }`}
       >
         <div className="space-y-4">
-          {/* 1. Topo: Marca ARPE (oculta quando recolhido; sem círculo em volta) + Recolher */}
+          {/* 1. Topo: Marca ARPE (oculta quando recolhido; sem círculo em volta) */}
           {expanded && (
             <div className="flex items-center justify-start">
-              <button
-                type="button"
-                onClick={onToggleExpand}
-                className="group flex min-w-0 items-center text-left transition hover:opacity-95"
-                title="Recolher menu lateral"
-                aria-label="Recolher menu lateral"
-              >
+              <div className="flex min-w-0 items-center text-left">
                 <img
                   src={logoIcone}
                   alt="ARPE"
@@ -206,7 +199,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     Agência de Regulação de PE
                   </div>
                 </div>
-              </button>
+              </div>
             </div>
           )}
 
@@ -215,24 +208,29 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <div className="w-full">
               {!expanded ? (
                 <div className="flex justify-center">
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onToggleExpand();
-                      setPerfilOpen(true);
-                    }}
-                    title={`${perfil.nome_completo} (@${perfil.usuario})`}
-                    aria-label="Abrir perfil do usuário"
-                    className="rounded-full p-0.5 transition hover:scale-105"
+                  <AppTooltip
+                    content={`${perfil.nome_completo} (@${perfil.usuario})`}
+                    placement="right"
+                    speed="fast"
                   >
-                    <UserAvatar
-                      nomeCompleto={perfil.nome_completo}
-                      usuario={perfil.usuario}
-                      size={40}
-                      bordered
-                    />
-                  </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onToggleExpand();
+                        setPerfilOpen(true);
+                      }}
+                      aria-label="Abrir perfil do usuário"
+                      className="rounded-full p-0.5 transition hover:scale-105"
+                    >
+                      <UserAvatar
+                        nomeCompleto={perfil.nome_completo}
+                        usuario={perfil.usuario}
+                        size={40}
+                        bordered
+                      />
+                    </button>
+                  </AppTooltip>
                 </div>
               ) : (
                 <div className="w-full">
@@ -394,33 +392,37 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div className="border-t border-white/10 pt-3 space-y-1">
             {/* Botão Gerador */}
             <div>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onSelectTab("relatorio");
-                  if (onNavigate && expanded) onNavigate();
-                }}
-                title="Gerador"
-                className={`flex w-full items-center rounded-xl text-xs font-bold transition-all duration-300 ease-out ${focusRotaFechada
-                  ? "opacity-20 text-white/70"
-                  : activeTab === "relatorio"
-                    ? "bg-white/12 text-white"
-                    : "text-white/80 hover:bg-white/10 hover:text-white"
-                  }`}
+              <AppTooltip
+                content={!expanded ? "Gerador" : undefined}
+                placement="right"
+                speed="fast"
               >
-                <div className="grid h-11 w-11 shrink-0 place-items-center text-white">
-                  <Sparkles className="h-4 w-4" />
-                </div>
-                <div
-                  className={`flex flex-1 items-center overflow-hidden whitespace-nowrap transition-all duration-200 ${expanded
-                    ? "pr-3 opacity-100"
-                    : "max-w-0 opacity-0 pointer-events-none"
-                    }`}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSelectTab("relatorio");
+                    if (onNavigate && expanded) onNavigate();
+                  }}
+                  className={`flex w-full items-center rounded-xl text-xs font-bold transition-all duration-300 ease-out ${
+                    activeTab === "relatorio"
+                      ? "bg-white/12 text-white"
+                      : "text-white/80 hover:bg-white/10 hover:text-white"
+                  }`}
                 >
-                  <span>Gerador</span>
-                </div>
-              </button>
+                  <div className="grid h-11 w-11 shrink-0 place-items-center text-white">
+                    <Sparkles className="h-4 w-4" />
+                  </div>
+                  <div
+                    className={`flex flex-1 items-center overflow-hidden whitespace-nowrap transition-all duration-200 ${expanded
+                      ? "pr-3 opacity-100"
+                      : "max-w-0 opacity-0 pointer-events-none"
+                      }`}
+                  >
+                    <span>Gerador</span>
+                  </div>
+                </button>
+              </AppTooltip>
 
               {/* Rotas do Gerador (abertas enquanto activeTab === "relatorio", inclusive com menu fechado) */}
               <div
@@ -440,19 +442,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       const unlocked = n <= maxUnlockedStep;
                       const cur = n === selectedStep;
                       const done = n < maxUnlockedStep || (n === totalSteps && hasRelatorios);
+                      const stepTooltip = !expanded
+                        ? !unlocked
+                          ? `${n}. ${label} (complete a etapa anterior)`
+                          : `${n}. ${label}`
+                        : undefined;
                       return (
-                        <a
+                        <AppTooltip
                           key={n}
-                          href={unlocked ? `#b${n}` : undefined}
-                          aria-disabled={!unlocked}
-                          title={
-                            !unlocked
-                              ? `${n}. ${label} (complete a etapa anterior)`
-                              : expanded
-                                ? undefined
-                                : `${n}. ${label}`
-                          }
-                          onClick={(e) => {
+                          content={stepTooltip}
+                          placement="right"
+                          speed="fast"
+                        >
+                          <a
+                            href={unlocked ? `#b${n}` : undefined}
+                            aria-disabled={!unlocked}
+                            onClick={(e) => {
                             e.stopPropagation();
                             if (!unlocked) {
                               e.preventDefault();
@@ -507,8 +512,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 }`}
                             />
                           </div>
-                          {expanded && <span className="truncate pr-2">{label}</span>}
-                        </a>
+                            {expanded && <span className="truncate pr-2">{label}</span>}
+                          </a>
+                        </AppTooltip>
                       );
                     })}
                   </nav>
@@ -525,34 +531,38 @@ export const Sidebar: React.FC<SidebarProps> = ({
             ] as const).map(({ key, label, icon: ItemIcon }) => {
               const isActive = activeTab === key;
               return (
-                <button
+                <AppTooltip
                   key={key}
-                  type="button"
-                  title={label}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onSelectTab(key);
-                    if (onNavigate) onNavigate();
-                  }}
-                  className={`flex w-full items-center rounded-xl text-xs font-semibold transition-all duration-300 ease-out ${focusRotaFechada
-                    ? "opacity-20 text-white/70"
-                    : isActive
-                      ? "bg-white/15 text-white"
-                      : "text-white/80 hover:bg-white/10 hover:text-white"
-                    }`}
+                  content={!expanded ? label : undefined}
+                  placement="right"
+                  speed="fast"
                 >
-                  <div className="grid h-11 w-11 shrink-0 place-items-center">
-                    <ItemIcon className="h-4 w-4" />
-                  </div>
-                  <div
-                    className={`overflow-hidden whitespace-nowrap transition-all duration-200 ${expanded
-                      ? "pr-3 opacity-100"
-                      : "max-w-0 opacity-0 pointer-events-none"
-                      }`}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelectTab(key);
+                      if (onNavigate) onNavigate();
+                    }}
+                    className={`flex w-full items-center rounded-xl text-xs font-semibold transition-all duration-300 ease-out ${
+                      isActive
+                        ? "bg-white/15 text-white"
+                        : "text-white/80 hover:bg-white/10 hover:text-white"
+                    }`}
                   >
-                    <span>{label}</span>
-                  </div>
-                </button>
+                    <div className="grid h-11 w-11 shrink-0 place-items-center">
+                      <ItemIcon className="h-4 w-4" />
+                    </div>
+                    <div
+                      className={`overflow-hidden whitespace-nowrap transition-all duration-200 ${expanded
+                        ? "pr-3 opacity-100"
+                        : "max-w-0 opacity-0 pointer-events-none"
+                        }`}
+                    >
+                      <span>{label}</span>
+                    </div>
+                  </button>
+                </AppTooltip>
               );
             })}
           </div>
@@ -570,57 +580,42 @@ export const Sidebar: React.FC<SidebarProps> = ({
           ]).map(({ key, label, icon: ItemIcon }) => {
             const isActive = activeTab === key;
             return (
-              <button
+              <AppTooltip
                 key={key}
-                type="button"
-                title={label}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onSelectTab(key);
-                  if (onNavigate) onNavigate();
-                }}
-                className={`flex w-full items-center rounded-xl text-xs font-semibold transition-all duration-300 ease-out ${
-                  focusRotaFechada
-                    ? "opacity-20 text-white/70"
-                    : isActive
+                content={!expanded ? label : undefined}
+                placement="right"
+                speed="fast"
+              >
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSelectTab(key);
+                    if (onNavigate) onNavigate();
+                  }}
+                  className={`flex w-full items-center rounded-xl text-xs font-semibold transition-all duration-300 ease-out ${
+                    isActive
                       ? "bg-white/15 text-white"
                       : "text-white/80 hover:bg-white/10 hover:text-white"
-                }`}
-              >
-                <div className="grid h-11 w-11 shrink-0 place-items-center">
-                  <ItemIcon className="h-4 w-4 text-white" />
-                </div>
-                <div
-                  className={`overflow-hidden whitespace-nowrap transition-all duration-200 ${
-                    expanded
-                      ? "pr-3 opacity-100"
-                      : "max-w-0 opacity-0 pointer-events-none"
                   }`}
                 >
-                  <span>{label}</span>
-                </div>
-              </button>
+                  <div className="grid h-11 w-11 shrink-0 place-items-center">
+                    <ItemIcon className="h-4 w-4 text-white" />
+                  </div>
+                  <div
+                    className={`overflow-hidden whitespace-nowrap transition-all duration-200 ${
+                      expanded
+                        ? "pr-3 opacity-100"
+                        : "max-w-0 opacity-0 pointer-events-none"
+                    }`}
+                  >
+                    <span>{label}</span>
+                  </div>
+                </button>
+              </AppTooltip>
             );
           })}
 
-          <div className={`flex pt-1 ${expanded ? "justify-end pr-1" : "justify-center"}`}>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onToggleExpand();
-              }}
-              title={expanded ? "Recolher menu lateral" : "Abrir menu completo"}
-              aria-label={expanded ? "Recolher menu lateral" : "Abrir menu completo"}
-              className="grid h-9 w-9 place-items-center rounded-xl text-white/85 hover:bg-white/10 hover:text-white transition"
-            >
-              {expanded ? (
-                <ChevronLeft className="h-5 w-5" />
-              ) : (
-                <ChevronRight className="h-5 w-5" />
-              )}
-            </button>
-          </div>
         </div>
       </aside>
   );

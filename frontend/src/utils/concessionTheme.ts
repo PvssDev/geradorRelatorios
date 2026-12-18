@@ -37,7 +37,7 @@ export function getConcessionTheme(
       borderLeft: "border-l-[#071d36]",
       lightBg: "#f8fafc",
       lightBorder: "#cbd5e1",
-      pastelBg: "#f1f5f9",
+      pastelBg: "#dde5ef",
       stripeColors: ["#e2e8f0", "#cbd5e1", "#071d36"],
     };
   }
@@ -55,7 +55,7 @@ export function getConcessionTheme(
           borderLeft: "border-l-[#c95b2b]",
           lightBg: "#fdf8f4",
           lightBorder: "#f1d7c4",
-          pastelBg: "#f9f1eb",
+          pastelBg: "#efe0d3",
           stripeColors: ["#ecc3a5", "#df8c56", "#a84a20"],
         };
       case "CRC":
@@ -68,7 +68,7 @@ export function getConcessionTheme(
           borderLeft: "border-l-[#c43b5a]",
           lightBg: "#fdf6f8",
           lightBorder: "#f2cfd7",
-          pastelBg: "#f9eff2",
+          pastelBg: "#f0dce2",
           stripeColors: ["#eab8c4", "#da6b85", "#9e2b46"],
         };
       case "CRA":
@@ -82,7 +82,7 @@ export function getConcessionTheme(
           borderLeft: "border-l-[#be3e3e]",
           lightBg: "#fdf6f6",
           lightBorder: "#f0cccc",
-          pastelBg: "#f9efef",
+          pastelBg: "#f0dcdc",
           stripeColors: ["#e8b5b5", "#d46666", "#9a2f2f"],
         };
     }
@@ -100,7 +100,7 @@ export function getConcessionTheme(
         borderLeft: "border-l-[#1882a6]",
         lightBg: "#f4fafe",
         lightBorder: "#c5e4f2",
-        pastelBg: "#edf6fb",
+        pastelBg: "#d9ebf5",
         stripeColors: ["#9ed5e8", "#3aa2c4", "#156385"],
       };
     case "SOCICAM":
@@ -113,7 +113,7 @@ export function getConcessionTheme(
         borderLeft: "border-l-[#5b53b0]",
         lightBg: "#f7f6fd",
         lightBorder: "#dcd9f5",
-        pastelBg: "#f1effa",
+        pastelBg: "#e0dcf3",
         stripeColors: ["#c5bff0", "#7c72cf", "#453d91"],
       };
     case "CRA":
@@ -127,7 +127,7 @@ export function getConcessionTheme(
         borderLeft: "border-l-[#2e5eb8]",
         lightBg: "#f4f7fc",
         lightBorder: "#c7d7f0",
-        pastelBg: "#edf2fa",
+        pastelBg: "#dae4f4",
         stripeColors: ["#a8c3eb", "#4c7bd1", "#22468f"],
       };
   }

@@ -3,7 +3,6 @@ import {
   Briefcase,
   Check,
   FileSpreadsheet,
-  Menu,
   RefreshCw,
   UserCheck,
   Users,
@@ -11,6 +10,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { UserAvatar } from "../auth/UserAvatar";
+import { SidebarToggleButton } from "../ui/SidebarToggleButton";
 import { AdminConfirmPasswordModal } from "../modals/AdminConfirmPasswordModal";
 import {
   GENERATOR_CARD_CLS,
@@ -25,6 +25,8 @@ import { useAuthStore } from "../../store/useAuthStore";
 import { SolicitacaoAcessoItem } from "../../types/auth.types";
 
 interface GestionamentoViewProps {
+  sidebarExpanded?: boolean;
+  onToggleDesktopMenu?: () => void;
   onToggleMobileMenu: () => void;
   onOpenResponsaveisModal: () => void;
   onOpenCoordenadoresModal: () => void;
@@ -32,6 +34,8 @@ interface GestionamentoViewProps {
 }
 
 export const GestionamentoView: React.FC<GestionamentoViewProps> = ({
+  sidebarExpanded = false,
+  onToggleDesktopMenu,
   onToggleMobileMenu,
   onOpenResponsaveisModal,
   onOpenCoordenadoresModal,
@@ -133,16 +137,13 @@ export const GestionamentoView: React.FC<GestionamentoViewProps> = ({
   return (
     <div className="min-h-screen w-full">
       <header className="sticky top-0 z-30 border-b border-[#d8e5f2]/80 bg-white/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-4">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 lg:pl-16 py-4">
           <div className="flex items-center gap-3.5">
-            <button
-              type="button"
-              aria-label="Abrir menu"
-              onClick={onToggleMobileMenu}
-              className="lg:hidden grid h-10 w-10 place-items-center rounded-xl border border-border bg-secondary text-navy"
-            >
-              <Menu className="h-5 w-5" />
-            </button>
+            <SidebarToggleButton
+              sidebarExpanded={sidebarExpanded}
+              onToggleDesktopMenu={onToggleDesktopMenu}
+              onToggleMobileMenu={onToggleMobileMenu}
+            />
             <div className="grid h-11 w-11 place-items-center rounded-2xl bg-navy text-white shadow-card">
               <Briefcase className="h-5 w-5 text-white" />
             </div>

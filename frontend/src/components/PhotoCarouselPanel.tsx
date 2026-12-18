@@ -4,6 +4,7 @@ import { getConcessionTheme, isPerformanceModeActive } from "../utils/concession
 import { useLockBodyScroll } from "../hooks/useLockBodyScroll";
 import { MonitoringDualCarousel } from "./carousel/MonitoringDualCarousel";
 import { FiscalizacaoHorizontalCarousel } from "./carousel/FiscalizacaoHorizontalCarousel";
+import { mapearStatusFotosAchados } from "../utils/ocorrenciaContagem";
 
 interface PhotoCarouselPanelProps {
   selectedNewPhotoName?: string;
@@ -44,13 +45,10 @@ export const PhotoCarouselPanel: React.FC<PhotoCarouselPanelProps> = ({
   const totalFotos = fotos.length;
   const fotoIdx = Math.max(0, Math.min(ws.carouselIndex, Math.max(0, totalFotos - 1)));
 
-  const fotosEmNc = useMemo(() => {
-    const set = new Set<string>();
-    ws.registrosNc.forEach((nc) => {
-      if (nc.Foto) set.add(nc.Foto.trim().toLowerCase());
-    });
-    return set;
-  }, [ws.registrosNc]);
+  const fotosStatusMap = useMemo(
+    () => mapearStatusFotosAchados(ws.registrosNc),
+    [ws.registrosNc]
+  );
 
   const auditedOldIds = useMemo(() => {
     const map = new Map<string, string>();
@@ -75,16 +73,6 @@ export const PhotoCarouselPanel: React.FC<PhotoCarouselPanelProps> = ({
     setAnimKey((k) => k + 1);
     setCarouselIndex((fotoIdx + 1) % totalFotos);
   }, [fotoIdx, totalFotos, setCarouselIndex]);
-
-  const handleGoTo = useCallback(
-    (targetIdx: number) => {
-      if (targetIdx === fotoIdx) return;
-      setDirection(targetIdx > fotoIdx ? "next" : "prev");
-      setAnimKey((k) => k + 1);
-      setCarouselIndex(targetIdx);
-    },
-    [fotoIdx, setCarouselIndex]
-  );
 
   const totalOld = ws.oldPhotosToMatch.length;
   const oldIdx = Math.max(0, Math.min(ws.carouselIndex, Math.max(0, totalOld - 1)));
@@ -246,7 +234,7 @@ export const PhotoCarouselPanel: React.FC<PhotoCarouselPanelProps> = ({
         newIdx={newIdx}
         newDirection={newDirection}
         newAnimKey={newAnimKey}
-        fotosEmNc={fotosEmNc}
+        fotosStatusMap={fotosStatusMap}
         onNewPrev={handleNewPrev}
         onNewNext={handleNewNext}
         onOpenGalleryModal={onOpenGalleryModal}
@@ -269,13 +257,12 @@ export const PhotoCarouselPanel: React.FC<PhotoCarouselPanelProps> = ({
       fotoIdx={fotoIdx}
       direction={direction}
       animKey={animKey}
-      fotosEmNc={fotosEmNc}
+      fotosStatusMap={fotosStatusMap}
       activeLegenda={activeLegenda}
       autoAdvanceActive={autoAdvanceActive}
       onToggleAutoAdvance={() => setAutoAdvanceActive(!autoAdvanceActive)}
       onPrev={handlePrev}
       onNext={handleNext}
-      onGoTo={handleGoTo}
       onOpenGalleryModal={onOpenGalleryModal}
       zoomUrl={zoomUrl}
       onZoom={setZoomUrl}

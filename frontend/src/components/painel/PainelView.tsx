@@ -6,12 +6,12 @@ import {
   Check,
   ChevronDown,
   LayoutDashboard,
-  Menu,
   RefreshCw,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useClickOutside } from "../../hooks/useClickOutside";
 import { AppTooltip } from "../ui/AppTooltip";
+import { SidebarToggleButton } from "../ui/SidebarToggleButton";
 import {
   VistoriaNuvemItem,
   listarVistoriasFechadasApi,
@@ -44,6 +44,8 @@ import {
 } from "./painelMetrics";
 
 interface PainelViewProps {
+  sidebarExpanded?: boolean;
+  onToggleDesktopMenu?: () => void;
   onToggleMobileMenu: () => void;
 }
 
@@ -74,6 +76,8 @@ const PERIODOS_FILTRO: ReadonlyArray<{
 ];
 
 export const PainelView: React.FC<PainelViewProps> = ({
+  sidebarExpanded = false,
+  onToggleDesktopMenu,
   onToggleMobileMenu,
 }) => {
   const perfil = useAuthStore((s) => s.perfil);
@@ -195,16 +199,13 @@ export const PainelView: React.FC<PainelViewProps> = ({
   return (
     <div className="min-h-screen w-full pb-14">
       <header className="sticky top-0 z-20 border-b border-border/80 bg-white/85 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-6 py-4">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-6 lg:pl-16 py-4">
           <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={onToggleMobileMenu}
-              className="grid h-10 w-10 place-items-center rounded-xl border border-border bg-white text-navy lg:hidden"
-              aria-label="Abrir menu"
-            >
-              <Menu className="h-5 w-5" />
-            </button>
+            <SidebarToggleButton
+              sidebarExpanded={sidebarExpanded}
+              onToggleDesktopMenu={onToggleDesktopMenu}
+              onToggleMobileMenu={onToggleMobileMenu}
+            />
             <div className="grid h-10 w-10 place-items-center rounded-xl bg-navy text-white shadow-sm">
               <LayoutDashboard className="h-5 w-5" />
             </div>

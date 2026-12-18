@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   LayoutDashboard,
-  Menu,
   RefreshCw,
   ScrollText,
   ShieldCheck,
@@ -11,6 +10,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { AdminConfirmPasswordModal } from "../modals/AdminConfirmPasswordModal";
+import { SidebarToggleButton } from "../ui/SidebarToggleButton";
 import {
   desbloquearUsuarioAdmApi,
   listarAuditLogsAdmApi,
@@ -33,12 +33,18 @@ import { PendingAdminAction } from "./adminFormatters";
 import { AdminUsersTab } from "./AdminUsersTab";
 
 interface AdminViewProps {
+  sidebarExpanded?: boolean;
+  onToggleDesktopMenu?: () => void;
   onToggleMobileMenu: () => void;
 }
 
 type AdminTab = "overview" | "users" | "audit";
 
-export const AdminView: React.FC<AdminViewProps> = ({ onToggleMobileMenu }) => {
+export const AdminView: React.FC<AdminViewProps> = ({
+  sidebarExpanded = false,
+  onToggleDesktopMenu,
+  onToggleMobileMenu,
+}) => {
   const { tipoRelatorio, categoriaRelatorio } = useReportStore();
   const theme = getConcessionTheme(tipoRelatorio, categoriaRelatorio);
   const isPerf = isPerformanceModeActive();
@@ -132,16 +138,13 @@ export const AdminView: React.FC<AdminViewProps> = ({ onToggleMobileMenu }) => {
     <div className="min-h-screen w-full">
       {/* Cabeçalho da Aba ADM */}
       <header className="sticky top-0 z-30 border-b border-[#d8e5f2]/80 bg-white/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-4">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 lg:pl-16 py-4">
           <div className="flex items-center gap-3.5">
-            <button
-              type="button"
-              aria-label="Abrir menu"
-              onClick={onToggleMobileMenu}
-              className="lg:hidden grid h-10 w-10 place-items-center rounded-xl border border-border bg-secondary text-navy"
-            >
-              <Menu className="h-5 w-5" />
-            </button>
+            <SidebarToggleButton
+              sidebarExpanded={sidebarExpanded}
+              onToggleDesktopMenu={onToggleDesktopMenu}
+              onToggleMobileMenu={onToggleMobileMenu}
+            />
             <div className="grid h-11 w-11 place-items-center rounded-2xl bg-navy text-white shadow-card">
               <ShieldCheck className="h-5 w-5 text-white" />
             </div>

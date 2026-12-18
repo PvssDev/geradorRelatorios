@@ -59,3 +59,33 @@ export function contarNcsEPasDeRegistros(
   }
   return { ncs, pas };
 }
+
+export type FotoStatusAchado = "NC" | "PA" | "NC/PA";
+
+/**
+ * Mapeia cada foto (nome normalizado em minúsculas) para o tipo de ocorrência vinculada:
+ * "NC", "PA" ou "NC/PA" (quando possui ambos).
+ */
+export function mapearStatusFotosAchados(
+  registros: readonly RegistroNcItem[]
+): Map<string, FotoStatusAchado> {
+  const map = new Map<string, { hasNc: boolean; hasPa: boolean }>();
+  for (const nc of registros) {
+    if (!nc.Foto) continue;
+    const key = nc.Foto.trim().toLowerCase();
+    const prev = map.get(key) || { hasNc: false, hasPa: false };
+    const temNc = contarItensCampoAchado(nc["Não Conformidade"]) > 0;
+    const temPa = contarItensCampoAchado(nc["Ponto de Atenção"]) > 0;
+    map.set(key, {
+      hasNc: prev.hasNc || temNc || (!temNc && !temPa),
+      hasPa: prev.hasPa || temPa,
+    });
+  }
+  const result = new Map<string, FotoStatusAchado>();
+  map.forEach((v, k) => {
+    if (v.hasNc && v.hasPa) result.set(k, "NC/PA");
+    else if (v.hasPa) result.set(k, "PA");
+    else result.set(k, "NC");
+  });
+  return result;
+}

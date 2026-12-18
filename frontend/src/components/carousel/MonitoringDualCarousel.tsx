@@ -1,6 +1,7 @@
 import React from "react";
 import { CheckCircle2, FastForward } from "lucide-react";
 import { MonitoramentoAnteriorItem, UploadedPhotoItem } from "../../types/report.types";
+import { FotoStatusAchado } from "../../utils/ocorrenciaContagem";
 import { DarkGalleryModal } from "../modals/DarkGalleryModal";
 import { VerticalMonitorCarousel } from "../VerticalMonitorCarousel";
 import { PhotoZoomLightbox } from "./PhotoZoomLightbox";
@@ -18,7 +19,7 @@ interface MonitoringDualCarouselProps {
   newIdx: number;
   newDirection: "next" | "prev";
   newAnimKey: number;
-  fotosEmNc: Set<string>;
+  fotosStatusMap: Map<string, FotoStatusAchado>;
   onNewPrev: () => void;
   onNewNext: () => void;
   onOpenGalleryModal?: () => void;
@@ -53,7 +54,7 @@ export const MonitoringDualCarousel: React.FC<MonitoringDualCarouselProps> = ({
   newIdx,
   newDirection,
   newAnimKey,
-  fotosEmNc,
+  fotosStatusMap,
   onNewPrev,
   onNewNext,
   onOpenGalleryModal,
@@ -84,7 +85,7 @@ export const MonitoringDualCarousel: React.FC<MonitoringDualCarouselProps> = ({
   const nextNewPhoto = nextNewIdx !== null ? fotos[nextNewIdx] : null;
 
   const isCurrentNewInNc = currentNewPhoto
-    ? fotosEmNc.has(currentNewPhoto.name.trim().toLowerCase())
+    ? fotosStatusMap.has(currentNewPhoto.name.trim().toLowerCase())
     : false;
 
   const oldSrc = getOldImgSrc(oldItem);
