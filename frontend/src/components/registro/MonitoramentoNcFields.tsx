@@ -135,11 +135,7 @@ export const MonitoramentoNcFields: React.FC<MonitoramentoNcFieldsProps> = ({
         }`}
       >
         <RegistroField
-          label={
-            tipoRelatorio === "SOCICAM"
-              ? "Informação SOCICAM *"
-              : `Posicionamento ${tipoRelatorio} *`
-          }
+          label={`Manifestação ${tipoRelatorio} *`}
           className={dense ? "xl:flex xl:flex-col xl:flex-1" : ""}
         >
           <textarea
@@ -153,7 +149,7 @@ export const MonitoramentoNcFields: React.FC<MonitoramentoNcFieldsProps> = ({
           />
         </RegistroField>
         <RegistroField
-          label="Constatação em Campo *"
+          label="Constatação ARPE *"
           className={dense ? "xl:flex xl:flex-col xl:flex-1" : ""}
         >
           <textarea
@@ -167,7 +163,7 @@ export const MonitoramentoNcFields: React.FC<MonitoramentoNcFieldsProps> = ({
           />
         </RegistroField>
         <RegistroField
-          label="Análise ARPE *"
+          label="Avaliação ARPE *"
           className={dense ? "xl:flex xl:flex-col xl:flex-1" : ""}
         >
           <textarea

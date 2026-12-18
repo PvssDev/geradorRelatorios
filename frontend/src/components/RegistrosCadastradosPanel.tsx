@@ -270,9 +270,9 @@ export const RegistrosCadastradosPanel: React.FC<RegistrosCadastradosPanelProps>
         "Codificação / NC",
         tipoRelatorio === "SOCICAM" ? "Terminal" : "Pista / Trecho",
         "Situação",
-        tipoRelatorio === "SOCICAM" ? "Informação SOCICAM" : `Posicionamento ${tipoRelatorio}`,
-        "Constatação",
-        "Análise ARPE",
+        `Manifestação ${tipoRelatorio}`,
+        "Constatação ARPE",
+        "Avaliação ARPE",
         "Ações",
       ];
     }

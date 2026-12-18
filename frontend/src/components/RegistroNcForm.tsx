@@ -252,11 +252,7 @@ export const RegistroNcForm: React.FC<RegistroNcFormProps> = ({
         !analiseArpeMon.trim()
       ) {
         toast.error(
-          `Preencha ${
-            tipoRelatorio === "SOCICAM"
-              ? "Informação SOCICAM"
-              : `Posicionamento ${tipoRelatorio}`
-          }, Constatação e Análise ARPE.`
+          `Preencha Manifestação ${tipoRelatorio}, Constatação ARPE e Avaliação ARPE.`
         );
         return;
       }

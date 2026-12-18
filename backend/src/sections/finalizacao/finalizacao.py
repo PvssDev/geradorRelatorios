@@ -2,6 +2,8 @@ from docx import Document
 from docx.shared import Pt, Inches, RGBColor
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.enum.table import WD_TABLE_ALIGNMENT
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
 import os
 import re
 import pandas as pd
@@ -42,6 +44,20 @@ def formatar_data_dd_mm_yyyy(data_val):
         return dt.strftime("%d/%m/%Y")
     except Exception:
         return str(data_val)
+
+def _impedir_quebra_linha_tabela(row) -> None:
+    """Impede que uma linha de tabela seja partida ao meio entre páginas."""
+    trPr = row._tr.get_or_add_trPr()
+    if trPr.find(qn("w:cantSplit")) is None:
+        trPr.append(OxmlElement("w:cantSplit"))
+
+
+def _safe_str(val) -> str:
+    if val is None or (isinstance(val, float) and pd.isna(val)) or pd.isna(val):
+        return ""
+    txt = re.sub(r"\s+", " ", str(val)).strip()
+    return "" if txt.lower() in ("nan", "none", "null") else txt
+
 
 def _obter_caminho_foto_valido(foto_val, fotos_dir):
     """
@@ -122,41 +138,34 @@ def criar_grade_fotos(doc, df_fotos, terminal_nc, fotos_dir, data_fisc, tipo_rel
                 p_str = "Única"
             if p_str not in pistas_unicas:
                 pistas_unicas.append(p_str)
-                
+
+        table = doc.add_table(rows=0, cols=2)
+        table.style = "Table Grid"
+        table.alignment = WD_TABLE_ALIGNMENT.CENTER
+        table.autofit = False
+        table.allow_autofit = False
+        table.columns[0].width = Inches(3.635)
+        table.columns[1].width = Inches(3.635)
+
         global_idx = 0
-        for idx_pista, pista_val in enumerate(pistas_unicas):
-            # Filtra os itens desta pista
-            mask = df_fotos["Pista"].apply(lambda x: (str(x).strip() if not pd.isna(x) else "") == (pista_val if pista_val != "Única" else ""))
+        for pista_val in pistas_unicas:
+            mask = df_fotos["Pista"].apply(
+                lambda x: (str(x).strip() if not pd.isna(x) else "")
+                == (pista_val if pista_val != "Única" else "")
+            )
             df_pista = df_fotos[mask].copy()
             if df_pista.empty:
                 continue
-                
-            records_pista = df_pista.to_dict('records')
-            for rec in records_pista:
-                # Título da NC (ex: NC_01_SH04 - KM 2 + 300 - Afundamento...)
-                p_nc_desc = doc.add_paragraph()
-                p_nc_desc.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
-                p_nc_desc.paragraph_format.space_before = Pt(12)
-                p_nc_desc.paragraph_format.space_after = Pt(6)
-                p_nc_desc.paragraph_format.line_spacing = 1.15
-                
-                def _safe_str(val):
-                    if val is None or (isinstance(val, float) and pd.isna(val)) or pd.isna(val):
-                        return ""
-                    txt = re.sub(r"\s+", " ", str(val)).strip()
-                    return "" if txt.lower() in ("nan", "none", "null") else txt
 
+            for rec in df_pista.to_dict("records"):
                 ident = _safe_str(rec.get("Identificação", ""))
                 trecho_val = _safe_str(rec.get("Trecho", ""))
                 desc_nc = _safe_str(rec.get("Não Conformidade", ""))
-                
+
                 parts = []
                 if "CRA" in str(tipo_relatorio).upper():
                     cod_val = _obter_texto_localizacao_cra(rec)
-                    if cod_val:
-                        parts.append(cod_val)
-                    else:
-                        parts.append("Codificação Não Informada")
+                    parts.append(cod_val if cod_val else "Codificação Não Informada")
                 else:
                     if ident:
                         parts.append(ident)
@@ -164,68 +173,81 @@ def criar_grade_fotos(doc, df_fotos, terminal_nc, fotos_dir, data_fisc, tipo_rel
                         parts.append(trecho_val)
                     if desc_nc and desc_nc != ident:
                         parts.append(desc_nc)
-                
-                run_nc_desc = p_nc_desc.add_run(" – ".join(parts))
+
+                # Linha 1 (mesclada nas 2 colunas): Codificação dentro da tabela
+                row_cod = table.add_row()
+                _impedir_quebra_linha_tabela(row_cod)
+                cell_cod = row_cod.cells[0].merge(row_cod.cells[1])
+                cell_cod.width = Inches(7.27)
+                p_cod = cell_cod.paragraphs[0]
+                p_cod.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                p_cod.paragraph_format.left_indent = Inches(0)
+                p_cod.paragraph_format.first_line_indent = Inches(0)
+                p_cod.paragraph_format.space_before = Pt(4)
+                p_cod.paragraph_format.space_after = Pt(4)
+                p_cod.paragraph_format.keep_with_next = True
+                run_nc_desc = p_cod.add_run(" – ".join(parts))
                 run_nc_desc.bold = True
-                run_nc_desc.font.name = 'Aptos'
-                run_nc_desc.font.size = Pt(11)
-                
-                # Criar tabela de 2 colunas e 2 linhas
-                table = doc.add_table(rows=2, cols=2)
-                table.style = 'Table Grid'
-                table.alignment = WD_TABLE_ALIGNMENT.CENTER
-                table.autofit = False
-                table.allow_autofit = False
-                
-                table.columns[0].width = Inches(3.635)
-                table.columns[1].width = Inches(3.635)
-                table.rows[0].cells[0].width = Inches(3.635)
-                table.rows[0].cells[1].width = Inches(3.635)
-                table.rows[1].cells[0].width = Inches(3.635)
-                table.rows[1].cells[1].width = Inches(3.635)
-                
-                # Foto Esquerda (Anterior)
-                p_img_left = table.rows[0].cells[0].paragraphs[0]
+                run_nc_desc.font.name = "Aptos"
+                run_nc_desc.font.size = Pt(10.5)
+
+                # Linha 2: Fotos (Anterior à esquerda | Nova à direita)
+                row_imgs = table.add_row()
+                _impedir_quebra_linha_tabela(row_imgs)
+                row_imgs.cells[0].width = Inches(3.635)
+                row_imgs.cells[1].width = Inches(3.635)
+
+                p_img_left = row_imgs.cells[0].paragraphs[0]
                 p_img_left.alignment = WD_ALIGN_PARAGRAPH.CENTER
                 p_img_left.paragraph_format.left_indent = Inches(0)
                 p_img_left.paragraph_format.first_line_indent = Inches(0)
                 p_img_left.paragraph_format.space_before = Pt(4)
                 p_img_left.paragraph_format.space_after = Pt(4)
-                
+                p_img_left.paragraph_format.keep_with_next = True
+
                 foto_ant = rec.get("Foto Anterior", "")
                 foto_path_left = _obter_caminho_foto_valido(foto_ant, fotos_dir)
                 if foto_path_left:
                     try:
                         run_img_left = p_img_left.add_run()
-                        run_img_left.add_picture(foto_path_left, width=Inches(2.708), height=Inches(2.708))
+                        run_img_left.add_picture(
+                            foto_path_left, width=Inches(2.708), height=Inches(2.708)
+                        )
                     except Exception:
                         pass
-                
-                # Foto Direita (Nova)
-                p_img_right = table.rows[0].cells[1].paragraphs[0]
+
+                p_img_right = row_imgs.cells[1].paragraphs[0]
                 p_img_right.alignment = WD_ALIGN_PARAGRAPH.CENTER
                 p_img_right.paragraph_format.left_indent = Inches(0)
                 p_img_right.paragraph_format.first_line_indent = Inches(0)
                 p_img_right.paragraph_format.space_before = Pt(4)
                 p_img_right.paragraph_format.space_after = Pt(4)
-                
+                p_img_right.paragraph_format.keep_with_next = True
+
                 foto_new = rec.get("Foto") or rec.get("Fotos") or rec.get("foto") or ""
                 foto_path_right = _obter_caminho_foto_valido(foto_new, fotos_dir)
                 if foto_path_right:
                     try:
                         run_img_right = p_img_right.add_run()
-                        run_img_right.add_picture(foto_path_right, width=Inches(2.708), height=Inches(2.708))
+                        run_img_right.add_picture(
+                            foto_path_right, width=Inches(2.708), height=Inches(2.708)
+                        )
                     except Exception:
                         pass
-                    
-                # Legenda Esquerda
-                p_caption_left = table.rows[1].cells[0].paragraphs[0]
+
+                # Linha 3: Legendas (Anterior à esquerda | Nova à direita)
+                row_caps = table.add_row()
+                _impedir_quebra_linha_tabela(row_caps)
+                row_caps.cells[0].width = Inches(3.635)
+                row_caps.cells[1].width = Inches(3.635)
+
+                p_caption_left = row_caps.cells[0].paragraphs[0]
                 p_caption_left.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
                 p_caption_left.paragraph_format.left_indent = Inches(0)
                 p_caption_left.paragraph_format.first_line_indent = Inches(0)
                 p_caption_left.paragraph_format.space_before = Pt(4)
                 p_caption_left.paragraph_format.space_after = Pt(4)
-                
+
                 num_left = str(2 * global_idx + 1).zfill(2)
                 legenda_ant = str(rec.get("Legenda Anterior", "")).strip()
                 if legenda_ant:
@@ -241,30 +263,37 @@ def criar_grade_fotos(doc, df_fotos, terminal_nc, fotos_dir, data_fisc, tipo_rel
                         else f"Foto {num_left}"
                     )
                     run_caption_left = p_caption_left.add_run(legenda_ant)
-                    run_caption_left.font.name = 'Aptos'
+                    run_caption_left.font.name = "Aptos"
                     run_caption_left.font.size = Pt(10)
-                
-                # Legenda Direita
-                p_caption_right = table.rows[1].cells[1].paragraphs[0]
+
+                p_caption_right = row_caps.cells[1].paragraphs[0]
                 p_caption_right.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
                 p_caption_right.paragraph_format.left_indent = Inches(0)
                 p_caption_right.paragraph_format.first_line_indent = Inches(0)
                 p_caption_right.paragraph_format.space_before = Pt(4)
                 p_caption_right.paragraph_format.space_after = Pt(4)
-                
+
                 num_right = str(2 * global_idx + 2).zfill(2)
-                obs_text = str(rec.get("Observações") or rec.get("Legenda da Foto") or "").strip().rstrip(".")
+                obs_text = str(
+                    rec.get("Observações") or rec.get("Legenda da Foto") or ""
+                ).strip().rstrip(".")
                 data_foto_r = rec.get("Data da Foto")
                 if not data_foto_r or data_foto_r == "xx/xx/xxxx":
-                    data_foto_r = extrair_data_original_foto(foto_path_right or foto_new, fallback=data_fallback or "xx/xx/xxxx")
+                    data_foto_r = extrair_data_original_foto(
+                        foto_path_right or foto_new,
+                        fallback=data_fallback or "xx/xx/xxxx",
+                    )
                 if (not data_foto_r or data_foto_r == "xx/xx/xxxx") and data_fallback:
                     data_foto_r = data_fallback
-                caption_right_text = f"Foto {num_right} – {obs_text}, em {data_foto_r}." if obs_text else f"Foto {num_right}, em {data_foto_r}."
+                caption_right_text = (
+                    f"Foto {num_right} – {obs_text}, em {data_foto_r}."
+                    if obs_text
+                    else f"Foto {num_right}, em {data_foto_r}."
+                )
                 run_caption_right = p_caption_right.add_run(caption_right_text)
-                run_caption_right.font.name = 'Aptos'
+                run_caption_right.font.name = "Aptos"
                 run_caption_right.font.size = Pt(10)
-                
-                doc.add_paragraph() # Espaço entre tabelas
+
                 global_idx += 1
         return
 

@@ -657,9 +657,7 @@ export const EditRecordsModal: React.FC<{
 
                       <div>
                         <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                          {tipoRelatorio === "SOCICAM"
-                            ? "Informação SOCICAM"
-                            : `Posicionamento ${tipoRelatorio}`}
+                          {`Manifestação ${tipoRelatorio}`}
                         </label>
                         <textarea
                           rows={2}
@@ -671,7 +669,7 @@ export const EditRecordsModal: React.FC<{
 
                       <div>
                         <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                          Constatação
+                          Constatação ARPE
                         </label>
                         <textarea
                           rows={2}
@@ -683,7 +681,7 @@ export const EditRecordsModal: React.FC<{
 
                       <div>
                         <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                          Análise ARPE
+                          Avaliação ARPE
                         </label>
                         <textarea
                           rows={2}
