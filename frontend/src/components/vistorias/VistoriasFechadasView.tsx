@@ -24,6 +24,7 @@ import {
   gerarEBaixarRelatorioDeDados,
 } from "../../services/vistoriaActionsShared";
 import {
+  NUVEM_EM_MANUTENCAO,
   VistoriaNuvemItem,
   decidirQuebraFechadaApi,
   decidirSubstituicaoFechadaApi,
@@ -88,6 +89,12 @@ export const VistoriasFechadasView: React.FC<VistoriasFechadasViewProps> = ({
   const ultimaAssinaturaRef = useRef<string | null>(null);
 
   const carregar = useCallback(async (silencioso = false) => {
+    if (NUVEM_EM_MANUTENCAO) {
+      setItens([]);
+      setErro(null);
+      setLoading(false);
+      return;
+    }
     if (!silencioso) setLoading(true);
     setErro(null);
     try {
@@ -110,7 +117,7 @@ export const VistoriasFechadasView: React.FC<VistoriasFechadasViewProps> = ({
     void carregar();
   }, [carregar]);
 
-  useCloudSyncPolling(() => carregar(true));
+  useCloudSyncPolling(() => carregar(true), !NUVEM_EM_MANUTENCAO);
 
   const porConcessao = useMemo(() => {
     const mapa: Record<
@@ -212,25 +219,18 @@ export const VistoriasFechadasView: React.FC<VistoriasFechadasViewProps> = ({
     if (!perfil?.usuario) return;
     setBusyId(v.id);
     try {
-      const { novoNome, nomePasta, fotosIndisponiveisPorCota } =
-        await copiarVistoriaNuvemParaPastaLocal({
-          vistoriaId: v.id,
-          idFiscalizacao: v.id_fiscalizacao,
-          concessao: v.concessao,
-          modalidade: v.modalidade,
-          usuario: perfil.usuario,
-          autorNome: perfil.nome_completo,
-        });
+      const { novoNome, nomePasta } = await copiarVistoriaNuvemParaPastaLocal({
+        vistoriaId: v.id,
+        idFiscalizacao: v.id_fiscalizacao,
+        concessao: v.concessao,
+        modalidade: v.modalidade,
+        usuario: perfil.usuario,
+        autorNome: perfil.nome_completo,
+      });
       setPastaLocalStatus(true, nomePasta);
-      if (fotosIndisponiveisPorCota) {
-        toast.warning(
-          `Dados da cópia "${novoNome}" salvos no local (${nomePasta})! As imagens estão indisponíveis no Cloud Storage — envie as mesmas fotos no Gerador para vinculá-las automaticamente.`
-        );
-      } else {
-        toast.success(
-          `Cópia "${novoNome}" salva na sua pasta local (${nomePasta})!`
-        );
-      }
+      toast.success(
+        `Cópia "${novoNome}" salva na sua pasta local (${nomePasta})!`
+      );
     } catch (err) {
       if (err instanceof Error && err.name !== "AbortError") {
         toast.error(err.message);
@@ -504,15 +504,20 @@ export const VistoriasFechadasView: React.FC<VistoriasFechadasViewProps> = ({
             </AppTooltip>
 
             <AppTooltip
-              content="Importar relatório .docx fechado para o acervo"
+              content={
+                NUVEM_EM_MANUTENCAO
+                  ? "Nuvem em manutenção — importação temporariamente bloqueada"
+                  : "Importar relatório .docx fechado para o acervo"
+              }
               speed="normal"
             >
               <motion.button
                 type="button"
-                whileHover={isPerf ? undefined : { y: -1 }}
+                disabled={NUVEM_EM_MANUTENCAO}
+                whileHover={isPerf || NUVEM_EM_MANUTENCAO ? undefined : { y: -1 }}
                 whileTap={isPerf ? undefined : { scale: 0.96 }}
                 onClick={() => setShowImportModal(true)}
-                className="inline-flex items-center gap-2 rounded-xl bg-navy px-4 py-2 text-xs font-bold text-white shadow-md transition-all hover:bg-navy-2 hover:shadow-lg"
+                className="inline-flex items-center gap-2 rounded-xl bg-navy px-4 py-2 text-xs font-bold text-white shadow-md transition-all hover:bg-navy-2 hover:shadow-lg disabled:opacity-40 disabled:pointer-events-none"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>Adicionar Vistoria</span>
@@ -523,13 +528,25 @@ export const VistoriasFechadasView: React.FC<VistoriasFechadasViewProps> = ({
       </div>
 
       <div className="mx-auto max-w-[1440px] px-5 pt-6 lg:px-8">
-        {erro && (
-          <div className="mb-4 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-semibold text-red-700">
-            {erro}
+        {NUVEM_EM_MANUTENCAO ? (
+          <div className="rounded-3xl border border-amber-300/80 bg-amber-50/90 p-10 text-center space-y-2 shadow-sm">
+            <p className="text-sm font-extrabold text-amber-900">
+              Vistorias na nuvem em manutenção
+            </p>
+            <p className="text-xs text-amber-800 max-w-md mx-auto">
+              Toda interação com a nuvem está temporariamente pausada para
+              migração de armazenamento.
+            </p>
           </div>
-        )}
+        ) : (
+          <>
+            {erro && (
+              <div className="mb-4 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-semibold text-red-700">
+                {erro}
+              </div>
+            )}
 
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
           {CONCESSOES.map((conc) => {
             const dados = porConcessao[conc];
             const themeFisc = getConcessionTheme(conc, "Fiscalização", true);
@@ -702,7 +719,9 @@ export const VistoriasFechadasView: React.FC<VistoriasFechadasViewProps> = ({
               </section>
             );
           })}
-        </div>
+            </div>
+          </>
+        )}
       </div>
 
       <ImportarVistoriaFechadaModal

@@ -13,6 +13,7 @@ import { useClickOutside } from "../../hooks/useClickOutside";
 import { AppTooltip } from "../ui/AppTooltip";
 import { SidebarToggleButton } from "../ui/SidebarToggleButton";
 import {
+  NUVEM_EM_MANUTENCAO,
   VistoriaNuvemItem,
   listarVistoriasFechadasApi,
   listarVistoriasNuvemApi,
@@ -106,6 +107,13 @@ export const PainelView: React.FC<PainelViewProps> = ({
   const [loading, setLoading] = useState(true);
 
   const carregarDados = useCallback(async (silencioso = false) => {
+    if (NUVEM_EM_MANUTENCAO) {
+      setFechadas([]);
+      setAbertas([]);
+      setPrazos(carregarTodosPrazosLocal());
+      setLoading(false);
+      return;
+    }
     if (!silencioso) setLoading(true);
     try {
       const [fechadasRes, abertasRes] = await Promise.all([

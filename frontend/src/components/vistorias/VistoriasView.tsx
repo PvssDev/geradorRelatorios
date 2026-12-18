@@ -33,6 +33,7 @@ import {
 } from "../../services/vistoriasLocalStorage";
 import { AuthApiError } from "../../services/authApi";
 import {
+  NUVEM_EM_MANUTENCAO,
   bloquearEdicaoVistoriaNuvemApi,
   desbloquearEdicaoVistoriaNuvemApi,
   enviarVistoriaParaNuvemApi,
@@ -81,8 +82,6 @@ interface VistoriasViewProps {
   onToggleMobileMenu: () => void;
   onOpenInGenerator: () => void;
 }
-
-const NUVEM_EM_MANUTENCAO = false;
 
 export const VistoriasView: React.FC<VistoriasViewProps> = ({
   sidebarExpanded = false,
@@ -556,15 +555,9 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
         snapshot: { ...dados.snapshot, registrosNc: novosRegistros },
         origem: "local",
       });
-      if ("fotosIndisponiveisPorCota" in dados && dados.fotosIndisponiveisPorCota) {
-        toast.warning(
-          `Dados da cópia "${novoNome}" salvos no local (${handle.name})! As imagens estão indisponíveis no Cloud Storage — envie as mesmas fotos no Gerador para vinculá-las automaticamente.`
-        );
-      } else {
-        toast.success(
-          `Cópia "${novoNome}" salva na sua pasta local (${handle.name})!`
-        );
-      }
+      toast.success(
+        `Cópia "${novoNome}" salva na sua pasta local (${handle.name})!`
+      );
       await carregarLocais(true);
     } catch (err) {
       limparSeRemovidaDaNuvem(item, err);
@@ -675,18 +668,10 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
         origem: "nuvem_puxada",
         vistoriaIdExterno: item.id,
       });
-      if (!puxada.mantidaNaNuvem) {
-        setNuvem((prev) => prev.filter((v) => v.id !== item.id));
-      }
-      if (puxada.fotosIndisponiveisPorCota) {
-        toast.warning(
-          `Dados da vistoria ${item.idFiscalizacao} salvos na pasta local (${handle.name})! As imagens não puderam ser baixadas do Cloud Storage — basta enviar as mesmas fotos no Gerador.`
-        );
-      } else {
-        toast.success(
-          `Vistoria ${item.idFiscalizacao} salva na sua pasta local (${handle.name}) e removida da nuvem!`
-        );
-      }
+      setNuvem((prev) => prev.filter((v) => v.id !== item.id));
+      toast.success(
+        `Vistoria ${item.idFiscalizacao} salva na sua pasta local (${handle.name}) e removida da nuvem!`
+      );
       await carregarTudo(true);
     } catch (err) {
       limparSeRemovidaDaNuvem(item, err);
@@ -901,7 +886,11 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
                   onBaixarFotosZip={(v) => void handleBaixarFotosZip(v)}
                   onVerDetalhes={(v) => void handleVerDetalhes(v)}
                   onAbrirNoGerador={(v) => void handleAbrirNoGerador(v)}
-                  onEnviarNuvem={(v) => void handleEnviarParaNuvem(v)}
+                  onEnviarNuvem={
+                    NUVEM_EM_MANUTENCAO
+                      ? undefined
+                      : (v) => void handleEnviarParaNuvem(v)
+                  }
                   onPuxarParaLocal={(v) => void handlePuxarParaLocal(v)}
                   onCopiarParaLocal={(v) => void handleCopiarParaLocal(v)}
                   onAlterarAutor={(v) => setReatribuirTarget(v)}

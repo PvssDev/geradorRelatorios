@@ -12,7 +12,12 @@ import { ConfirmDeleteModal } from "./Modals";
 import { PastaNaoEncontradaError, solicitarPastaGeradorBD } from "../services/localDirectoryStorage";
 import { removerVistoriaLocalUsuario } from "../services/vistoriasLocalStorage";
 import { executarSalvarVistoriaLocalUnificada } from "../services/salvarVistoriaLocalAction";
-import { enviarVistoriaParaNuvemApi } from "../services/vistoriasCloudApi";
+import {
+  NUVEM_EM_MANUTENCAO,
+  NUVEM_MANUTENCAO_MSG,
+  enviarVistoriaParaNuvemApi,
+} from "../services/vistoriasCloudApi";
+import { AppTooltip } from "./ui/AppTooltip";
 import { useAuthStore } from "../store/useAuthStore";
 import { extractActiveSessionSnapshot, useReportStore } from "../store/useReportStore";
 import { getConcessionTheme } from "../utils/concessionTheme";
@@ -79,6 +84,10 @@ export const SummaryAndActionsPanel: React.FC<SummaryAndActionsPanelProps> = ({
   };
 
   const handleEnviarParaNuvem = async () => {
+    if (NUVEM_EM_MANUTENCAO) {
+      toast.info(NUVEM_MANUTENCAO_MSG);
+      return;
+    }
     if (!activeFisc || !activeFiscId) {
       toast.error("Preencha os Dados Gerais (ID da Fiscalização) antes de enviar.");
       return;
@@ -156,19 +165,34 @@ export const SummaryAndActionsPanel: React.FC<SummaryAndActionsPanelProps> = ({
             </span>
           </button>
 
-          <button
-            type="button"
-            disabled={!activeFiscId || savingLocal || sendingCloud}
-            onClick={() => void handleEnviarParaNuvem()}
-            className="btn-tactile-navy"
+          <AppTooltip
+            content={
+              NUVEM_EM_MANUTENCAO
+                ? NUVEM_MANUTENCAO_MSG
+                : undefined
+            }
+            speed="normal"
           >
-            {sendingCloud ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <CloudUpload className="h-4 w-4" />
-            )}
-            <span>{sendingCloud ? "Enviando..." : "Enviar para Nuvem"}</span>
-          </button>
+            <button
+              type="button"
+              disabled={!activeFiscId || savingLocal || sendingCloud || NUVEM_EM_MANUTENCAO}
+              onClick={() => void handleEnviarParaNuvem()}
+              className="btn-tactile-navy"
+            >
+              {sendingCloud ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <CloudUpload className="h-4 w-4" />
+              )}
+              <span>
+                {NUVEM_EM_MANUTENCAO
+                  ? "Nuvem em Manutenção"
+                  : sendingCloud
+                  ? "Enviando..."
+                  : "Enviar para Nuvem"}
+              </span>
+            </button>
+          </AppTooltip>
 
           <button
             type="button"

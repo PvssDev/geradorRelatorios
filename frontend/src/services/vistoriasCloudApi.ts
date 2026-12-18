@@ -16,6 +16,16 @@ import {
 import { InspectionSessionSnapshot } from "../store/useReportStore";
 import { UserRole } from "../types/auth.types";
 
+export const NUVEM_EM_MANUTENCAO = true;
+export const NUVEM_MANUTENCAO_MSG =
+  "Vistorias na nuvem em manutenção. Toda interação com a nuvem está temporariamente bloqueada.";
+
+function assertNuvemDisponivel(): void {
+  if (NUVEM_EM_MANUTENCAO) {
+    throw new Error(NUVEM_MANUTENCAO_MSG);
+  }
+}
+
 export interface FechamentoMeta {
   readonly fechada: boolean;
   readonly tipo: "FISC" | "MON";
@@ -143,7 +153,7 @@ export async function enviarBackupLocalSilenciosoApi(params: {
   cabecalho: FiscalizacaoItem;
   snapshot: InspectionSessionSnapshot;
 }): Promise<void> {
-  if (isCloudStorageTravado()) return;
+  if (NUVEM_EM_MANUTENCAO || isCloudStorageTravado()) return;
   try {
     const fotosMeta: Array<{ nome_arquivo: string; storage_key: string }> = [];
     if (params.snapshot.photos.length > 0) {
@@ -272,6 +282,7 @@ async function parseJsonOrThrow<T>(res: Response, fallback: string): Promise<T> 
 }
 
 export async function listarVistoriasNuvemApi(): Promise<VistoriaNuvemItem[]> {
+  assertNuvemDisponivel();
   const res = await authFetch(SYNC_ENDPOINTS.vistorias, { method: "GET" }, 20_000);
   const data = await parseJsonOrThrow<{ vistorias?: VistoriaNuvemItem[] }>(
     res,
@@ -284,6 +295,7 @@ export async function verificarVersaoVistoriasNuvemApi(): Promise<{
   total: number;
   assinatura: string;
 }> {
+  assertNuvemDisponivel();
   const res = await authFetch(
     `${SYNC_ENDPOINTS.vistorias}/versao`,
     { method: "GET" },
@@ -303,6 +315,7 @@ export async function enviarVistoriaParaNuvemApi(params: {
   cabecalho: FiscalizacaoItem;
   snapshot: InspectionSessionSnapshot;
 }): Promise<{ vistoria_id: string; id_fiscalizacao: string; total_fotos: number }> {
+  assertNuvemDisponivel();
   const rawIdSafe = params.id
     .trim()
     .replace(/[^a-zA-Z0-9._-]/g, "_")
@@ -435,9 +448,12 @@ export async function enviarVistoriaParaNuvemApi(params: {
 
 async function hidratarVistoriaNuvem(
   v: VistoriaNuvemItem,
-  fotosList: FotoNuvemDownloadItem[],
-  allowEmptyPhotos = false
-): Promise<HidratacaoVistoriaResult> {
+  fotosList: FotoNuvemDownloadItem[]
+): Promise<{
+  vistoria: VistoriaNuvemItem;
+  cabecalho: FiscalizacaoItem;
+  snapshot: InspectionSessionSnapshot;
+}> {
   const payload = v.payload_json || {};
 
   const cabecalho: FiscalizacaoItem =
@@ -529,14 +545,10 @@ async function hidratarVistoriaNuvem(
     (item): item is UploadedPhotoItem => item !== null
   );
 
-  let fotosIndisponiveisPorCota = false;
   if (fotosList.length > 0 && photos.length === 0) {
-    if (!allowEmptyPhotos) {
-      throw new Error(
-        `Não foi possível baixar nenhuma das ${fotosList.length} foto(s) da vistoria na nuvem.`
-      );
-    }
-    fotosIndisponiveisPorCota = true;
+    throw new Error(
+      `Não foi possível baixar nenhuma das ${fotosList.length} foto(s) da vistoria na nuvem.`
+    );
   }
   if (fotosComFalha > 0) {
     console.warn(
@@ -559,30 +571,22 @@ async function hidratarVistoriaNuvem(
     relatoriosGerados: [],
   };
 
-  return { vistoria: v, cabecalho, snapshot, fotosIndisponiveisPorCota };
+  return { vistoria: v, cabecalho, snapshot };
 }
 
 type HidratacaoVistoriaResult = {
   vistoria: VistoriaNuvemItem;
   cabecalho: FiscalizacaoItem;
   snapshot: InspectionSessionSnapshot;
-  fotosIndisponiveisPorCota?: boolean;
 };
 
 const _hidratacaoCache = new Map<string, HidratacaoVistoriaResult>();
-
-function isErroCotaOuStorage(err: unknown): boolean {
-  if (err instanceof AuthApiError && err.status === 503) return true;
-  const msg = err instanceof Error ? err.message : String(err || "");
-  return /STORAGE_QUOTA|AccessDenied|Transaction cap|Cloud Storage|fotos da vistoria/i.test(
-    msg
-  );
-}
 
 export async function obterVistoriaNuvemSomenteLeituraApi(
   vistoriaId: string,
   paraCopia = false
 ): Promise<HidratacaoVistoriaResult> {
+  assertNuvemDisponivel();
   const encodedId = encodeURIComponent(vistoriaId);
   const qs = paraCopia ? "?para_copia=true" : "";
   const [res, fotosRes] = await Promise.all([
@@ -595,37 +599,18 @@ export async function obterVistoriaNuvemSomenteLeituraApi(
       `${SYNC_ENDPOINTS.vistorias}/${encodedId}/fotos-urls${qs}`,
       { method: "GET" },
       15_000
-    ).catch(() => null),
+    ),
   ]);
-  const data = await parseJsonOrThrow<{ vistoria: VistoriaNuvemItem }>(
-    res,
-    "Vistoria não encontrada ou indisponível na nuvem."
-  );
-
-  let fotosList: FotoNuvemDownloadItem[] = [];
-  let fotosFalharamPorCota = false;
-  if (!fotosRes) {
-    if (!paraCopia) {
-      throw new Error("Não foi possível obter as fotos da vistoria na nuvem.");
-    }
-    fotosFalharamPorCota = true;
-  } else {
-    try {
-      const fotosData = await parseJsonOrThrow<{ fotos?: FotoNuvemDownloadItem[] }>(
-        fotosRes,
-        "Não foi possível obter as fotos da vistoria na nuvem."
-      );
-      fotosList = fotosData.fotos || [];
-    } catch (err) {
-      if (!paraCopia && !isErroCotaOuStorage(err)) {
-        throw err;
-      }
-      if (!paraCopia) {
-        throw err;
-      }
-      fotosFalharamPorCota = true;
-    }
-  }
+  const [data, fotosData] = await Promise.all([
+    parseJsonOrThrow<{ vistoria: VistoriaNuvemItem }>(
+      res,
+      "Vistoria não encontrada ou indisponível na nuvem."
+    ),
+    parseJsonOrThrow<{ fotos?: FotoNuvemDownloadItem[] }>(
+      fotosRes,
+      "Não foi possível obter as fotos da vistoria na nuvem."
+    ),
+  ]);
 
   const cacheKey = `${vistoriaId}:${data.vistoria.atualizado_em || ""}`;
   const cached = _hidratacaoCache.get(cacheKey);
@@ -633,14 +618,7 @@ export async function obterVistoriaNuvemSomenteLeituraApi(
     return cached;
   }
 
-  const hidratado = await hidratarVistoriaNuvem(
-    data.vistoria,
-    fotosList,
-    paraCopia
-  );
-  if (fotosFalharamPorCota || (data.vistoria.total_fotos || 0) > 0 && hidratado.snapshot.photos.length === 0) {
-    hidratado.fotosIndisponiveisPorCota = true;
-  }
+  const hidratado = await hidratarVistoriaNuvem(data.vistoria, fotosData.fotos || []);
   const faltamFotosEsperadas =
     (data.vistoria.total_fotos || 0) > 0 && hidratado.snapshot.photos.length === 0;
   if (!faltamFotosEsperadas) {
@@ -657,48 +635,26 @@ export async function puxarVistoriaDaNuvemApi(vistoriaId: string): Promise<{
   vistoria: VistoriaNuvemItem;
   cabecalho: FiscalizacaoItem;
   snapshot: InspectionSessionSnapshot;
-  fotosIndisponiveisPorCota?: boolean;
-  mantidaNaNuvem?: boolean;
 }> {
-  const encodedId = encodeURIComponent(vistoriaId);
-  try {
-    const res = await authFetch(
-      `${SYNC_ENDPOINTS.vistorias}/${encodedId}/puxar`,
-      { method: "POST" },
-      15_000
-    );
-    const data = await parseJsonOrThrow<{
-      vistoria: VistoriaNuvemItem;
-      fotos: FotoNuvemDownloadItem[];
-    }>(res, "Não foi possível puxar a vistoria da nuvem.");
+  assertNuvemDisponivel();
+  const res = await authFetch(
+    `${SYNC_ENDPOINTS.vistorias}/${encodeURIComponent(vistoriaId)}/puxar`,
+    { method: "POST" },
+    15_000
+  );
+  const data = await parseJsonOrThrow<{
+    vistoria: VistoriaNuvemItem;
+    fotos: FotoNuvemDownloadItem[];
+  }>(res, "Não foi possível puxar a vistoria da nuvem.");
 
-    return await hidratarVistoriaNuvem(data.vistoria, data.fotos || [], true);
-  } catch (err) {
-    if (!isErroCotaOuStorage(err)) {
-      throw err;
-    }
-    const res = await authFetch(
-      `${SYNC_ENDPOINTS.vistorias}/${encodedId}`,
-      { method: "GET" },
-      15_000
-    );
-    const data = await parseJsonOrThrow<{ vistoria: VistoriaNuvemItem }>(
-      res,
-      "Não foi possível puxar os dados da vistoria no Supabase."
-    );
-    const hidratado = await hidratarVistoriaNuvem(data.vistoria, [], true);
-    return {
-      ...hidratado,
-      fotosIndisponiveisPorCota: true,
-      mantidaNaNuvem: true,
-    };
-  }
+  return hidratarVistoriaNuvem(data.vistoria, data.fotos || []);
 }
 
 export async function reatribuirAutorVistoriaApi(
   vistoriaId: string,
   novoAutorId: string
 ): Promise<void> {
+  assertNuvemDisponivel();
   const res = await authFetch(
     `${SYNC_ENDPOINTS.vistorias}/${encodeURIComponent(vistoriaId)}/atribuir`,
     {
@@ -713,6 +669,7 @@ export async function reatribuirAutorVistoriaApi(
 }
 
 export async function removerVistoriaNuvemApi(vistoriaId: string): Promise<void> {
+  assertNuvemDisponivel();
   const res = await authFetch(
     `${SYNC_ENDPOINTS.vistorias}/${encodeURIComponent(vistoriaId)}`,
     { method: "DELETE" }
@@ -726,6 +683,7 @@ export async function removerVistoriaNuvemApi(vistoriaId: string): Promise<void>
 export async function bloquearEdicaoVistoriaNuvemApi(
   vistoriaId: string
 ): Promise<void> {
+  assertNuvemDisponivel();
   const res = await authFetch(
     `${SYNC_ENDPOINTS.vistorias}/${encodeURIComponent(vistoriaId)}/lock`,
     { method: "POST" }
@@ -739,6 +697,7 @@ export async function bloquearEdicaoVistoriaNuvemApi(
 export async function desbloquearEdicaoVistoriaNuvemApi(
   vistoriaId: string
 ): Promise<void> {
+  assertNuvemDisponivel();
   const res = await authFetch(
     `${SYNC_ENDPOINTS.vistorias}/${encodeURIComponent(vistoriaId)}/unlock`,
     { method: "POST" }
@@ -753,6 +712,7 @@ export async function renomearVistoriaNuvemApi(
   vistoriaId: string,
   novoNome: string
 ): Promise<{ id_fiscalizacao: string }> {
+  assertNuvemDisponivel();
   const res = await authFetch(
     `${SYNC_ENDPOINTS.vistorias}/${encodeURIComponent(vistoriaId)}/renomear`,
     {
@@ -767,6 +727,7 @@ export async function renomearVistoriaNuvemApi(
 }
 
 export async function listarVistoriasFechadasApi(): Promise<VistoriaNuvemItem[]> {
+  assertNuvemDisponivel();
   const res = await authFetch(`${AUTH_API_BASE}/api/sync/vistorias-fechadas`);
   const data = await parseJsonOrThrow<{ vistorias: VistoriaNuvemItem[] }>(
     res,
@@ -779,6 +740,7 @@ export async function previewFechamentoVistoriaApi(
   vistoriaId: string,
   fiscalizacaoOrigem?: string
 ): Promise<PreviewFechamentoResponse> {
+  assertNuvemDisponivel();
   const qs = fiscalizacaoOrigem
     ? `?fiscalizacao_origem=${encodeURIComponent(fiscalizacaoOrigem)}`
     : "";
@@ -800,6 +762,7 @@ export async function fecharVistoriaNuvemApi(
   pendente_substituicao: boolean;
   id_fiscalizacao?: string;
 }> {
+  assertNuvemDisponivel();
   const res = await authFetch(
     `${SYNC_ENDPOINTS.vistorias}/${encodeURIComponent(vistoriaId)}/fechar`,
     {
@@ -816,6 +779,7 @@ export async function fecharVistoriaNuvemApi(
 export async function quebrarVistoriaFechadaApi(
   vistoriaId: string
 ): Promise<{ ok: boolean; quebrada: boolean; pendente: boolean; id_fiscalizacao?: string }> {
+  assertNuvemDisponivel();
   const res = await authFetch(
     `${AUTH_API_BASE}/api/sync/vistorias-fechadas/${encodeURIComponent(vistoriaId)}/quebrar`,
     { method: "POST" }
@@ -827,6 +791,7 @@ export async function decidirQuebraFechadaApi(
   vistoriaId: string,
   aceitar: boolean
 ): Promise<{ ok: boolean; quebrada: boolean; id_fiscalizacao?: string }> {
+  assertNuvemDisponivel();
   const res = await authFetch(
     `${AUTH_API_BASE}/api/sync/vistorias-fechadas/${encodeURIComponent(vistoriaId)}/decidir-quebra`,
     {
@@ -841,6 +806,7 @@ export async function decidirSubstituicaoFechadaApi(
   vistoriaId: string,
   aceitar: boolean
 ): Promise<{ ok: boolean; substituida: boolean; id_fiscalizacao?: string }> {
+  assertNuvemDisponivel();
   const res = await authFetch(
     `${AUTH_API_BASE}/api/sync/vistorias-fechadas/${encodeURIComponent(vistoriaId)}/decidir-substituicao`,
     {
@@ -907,6 +873,7 @@ export async function importarVistoriaFechadaDocxApi(payload: {
   metadados: Record<string, unknown>;
   itens: DocxFechadaItem[];
 }): Promise<{ ok: boolean; id_fiscalizacao: string; total_fotos: number }> {
+  assertNuvemDisponivel();
   const res = await authFetch(
     `${AUTH_API_BASE}/api/sync/vistorias-fechadas/importar-docx`,
     {
