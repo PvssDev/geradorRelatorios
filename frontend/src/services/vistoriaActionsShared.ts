@@ -84,7 +84,11 @@ export async function copiarVistoriaNuvemParaPastaLocal(params: {
   modalidade: CategoriaRelatorio;
   usuario: string;
   autorNome?: string;
-}): Promise<{ novoNome: string; nomePasta: string }> {
+}): Promise<{
+  novoNome: string;
+  nomePasta: string;
+  fotosIndisponiveisPorCota?: boolean;
+}> {
   const handle = await solicitarPastaGeradorBD(false);
   useReportStore.getState().setPastaLocalStatus(true, handle.name);
 
@@ -125,7 +129,11 @@ export async function copiarVistoriaNuvemParaPastaLocal(params: {
     origem: "local",
   });
 
-  return { novoNome, nomePasta: handle.name };
+  return {
+    novoNome,
+    nomePasta: handle.name,
+    fotosIndisponiveisPorCota: dados.fotosIndisponiveisPorCota,
+  };
 }
 
 export async function baixarFotosZipDeSnapshot(params: {

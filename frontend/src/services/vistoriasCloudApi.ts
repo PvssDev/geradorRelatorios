@@ -435,12 +435,9 @@ export async function enviarVistoriaParaNuvemApi(params: {
 
 async function hidratarVistoriaNuvem(
   v: VistoriaNuvemItem,
-  fotosList: FotoNuvemDownloadItem[]
-): Promise<{
-  vistoria: VistoriaNuvemItem;
-  cabecalho: FiscalizacaoItem;
-  snapshot: InspectionSessionSnapshot;
-}> {
+  fotosList: FotoNuvemDownloadItem[],
+  allowEmptyPhotos = false
+): Promise<HidratacaoVistoriaResult> {
   const payload = v.payload_json || {};
 
   const cabecalho: FiscalizacaoItem =
@@ -532,10 +529,14 @@ async function hidratarVistoriaNuvem(
     (item): item is UploadedPhotoItem => item !== null
   );
 
+  let fotosIndisponiveisPorCota = false;
   if (fotosList.length > 0 && photos.length === 0) {
-    throw new Error(
-      `Não foi possível baixar nenhuma das ${fotosList.length} foto(s) da vistoria na nuvem.`
-    );
+    if (!allowEmptyPhotos) {
+      throw new Error(
+        `Não foi possível baixar nenhuma das ${fotosList.length} foto(s) da vistoria na nuvem.`
+      );
+    }
+    fotosIndisponiveisPorCota = true;
   }
   if (fotosComFalha > 0) {
     console.warn(
@@ -558,16 +559,25 @@ async function hidratarVistoriaNuvem(
     relatoriosGerados: [],
   };
 
-  return { vistoria: v, cabecalho, snapshot };
+  return { vistoria: v, cabecalho, snapshot, fotosIndisponiveisPorCota };
 }
 
 type HidratacaoVistoriaResult = {
   vistoria: VistoriaNuvemItem;
   cabecalho: FiscalizacaoItem;
   snapshot: InspectionSessionSnapshot;
+  fotosIndisponiveisPorCota?: boolean;
 };
 
 const _hidratacaoCache = new Map<string, HidratacaoVistoriaResult>();
+
+function isErroCotaOuStorage(err: unknown): boolean {
+  if (err instanceof AuthApiError && err.status === 503) return true;
+  const msg = err instanceof Error ? err.message : String(err || "");
+  return /STORAGE_QUOTA|AccessDenied|Transaction cap|Cloud Storage|fotos da vistoria/i.test(
+    msg
+  );
+}
 
 export async function obterVistoriaNuvemSomenteLeituraApi(
   vistoriaId: string,
@@ -585,18 +595,37 @@ export async function obterVistoriaNuvemSomenteLeituraApi(
       `${SYNC_ENDPOINTS.vistorias}/${encodedId}/fotos-urls${qs}`,
       { method: "GET" },
       15_000
-    ),
+    ).catch(() => null),
   ]);
-  const [data, fotosData] = await Promise.all([
-    parseJsonOrThrow<{ vistoria: VistoriaNuvemItem }>(
-      res,
-      "Vistoria não encontrada ou indisponível na nuvem."
-    ),
-    parseJsonOrThrow<{ fotos?: FotoNuvemDownloadItem[] }>(
-      fotosRes,
-      "Não foi possível obter as fotos da vistoria na nuvem."
-    ),
-  ]);
+  const data = await parseJsonOrThrow<{ vistoria: VistoriaNuvemItem }>(
+    res,
+    "Vistoria não encontrada ou indisponível na nuvem."
+  );
+
+  let fotosList: FotoNuvemDownloadItem[] = [];
+  let fotosFalharamPorCota = false;
+  if (!fotosRes) {
+    if (!paraCopia) {
+      throw new Error("Não foi possível obter as fotos da vistoria na nuvem.");
+    }
+    fotosFalharamPorCota = true;
+  } else {
+    try {
+      const fotosData = await parseJsonOrThrow<{ fotos?: FotoNuvemDownloadItem[] }>(
+        fotosRes,
+        "Não foi possível obter as fotos da vistoria na nuvem."
+      );
+      fotosList = fotosData.fotos || [];
+    } catch (err) {
+      if (!paraCopia && !isErroCotaOuStorage(err)) {
+        throw err;
+      }
+      if (!paraCopia) {
+        throw err;
+      }
+      fotosFalharamPorCota = true;
+    }
+  }
 
   const cacheKey = `${vistoriaId}:${data.vistoria.atualizado_em || ""}`;
   const cached = _hidratacaoCache.get(cacheKey);
@@ -604,7 +633,14 @@ export async function obterVistoriaNuvemSomenteLeituraApi(
     return cached;
   }
 
-  const hidratado = await hidratarVistoriaNuvem(data.vistoria, fotosData.fotos || []);
+  const hidratado = await hidratarVistoriaNuvem(
+    data.vistoria,
+    fotosList,
+    paraCopia
+  );
+  if (fotosFalharamPorCota || (data.vistoria.total_fotos || 0) > 0 && hidratado.snapshot.photos.length === 0) {
+    hidratado.fotosIndisponiveisPorCota = true;
+  }
   const faltamFotosEsperadas =
     (data.vistoria.total_fotos || 0) > 0 && hidratado.snapshot.photos.length === 0;
   if (!faltamFotosEsperadas) {
@@ -621,18 +657,42 @@ export async function puxarVistoriaDaNuvemApi(vistoriaId: string): Promise<{
   vistoria: VistoriaNuvemItem;
   cabecalho: FiscalizacaoItem;
   snapshot: InspectionSessionSnapshot;
+  fotosIndisponiveisPorCota?: boolean;
+  mantidaNaNuvem?: boolean;
 }> {
-  const res = await authFetch(
-    `${SYNC_ENDPOINTS.vistorias}/${encodeURIComponent(vistoriaId)}/puxar`,
-    { method: "POST" },
-    15_000
-  );
-  const data = await parseJsonOrThrow<{
-    vistoria: VistoriaNuvemItem;
-    fotos: FotoNuvemDownloadItem[];
-  }>(res, "Não foi possível puxar a vistoria da nuvem.");
+  const encodedId = encodeURIComponent(vistoriaId);
+  try {
+    const res = await authFetch(
+      `${SYNC_ENDPOINTS.vistorias}/${encodedId}/puxar`,
+      { method: "POST" },
+      15_000
+    );
+    const data = await parseJsonOrThrow<{
+      vistoria: VistoriaNuvemItem;
+      fotos: FotoNuvemDownloadItem[];
+    }>(res, "Não foi possível puxar a vistoria da nuvem.");
 
-  return hidratarVistoriaNuvem(data.vistoria, data.fotos || []);
+    return await hidratarVistoriaNuvem(data.vistoria, data.fotos || [], true);
+  } catch (err) {
+    if (!isErroCotaOuStorage(err)) {
+      throw err;
+    }
+    const res = await authFetch(
+      `${SYNC_ENDPOINTS.vistorias}/${encodedId}`,
+      { method: "GET" },
+      15_000
+    );
+    const data = await parseJsonOrThrow<{ vistoria: VistoriaNuvemItem }>(
+      res,
+      "Não foi possível puxar os dados da vistoria no Supabase."
+    );
+    const hidratado = await hidratarVistoriaNuvem(data.vistoria, [], true);
+    return {
+      ...hidratado,
+      fotosIndisponiveisPorCota: true,
+      mantidaNaNuvem: true,
+    };
+  }
 }
 
 export async function reatribuirAutorVistoriaApi(

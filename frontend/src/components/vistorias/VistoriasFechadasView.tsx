@@ -212,18 +212,25 @@ export const VistoriasFechadasView: React.FC<VistoriasFechadasViewProps> = ({
     if (!perfil?.usuario) return;
     setBusyId(v.id);
     try {
-      const { novoNome, nomePasta } = await copiarVistoriaNuvemParaPastaLocal({
-        vistoriaId: v.id,
-        idFiscalizacao: v.id_fiscalizacao,
-        concessao: v.concessao,
-        modalidade: v.modalidade,
-        usuario: perfil.usuario,
-        autorNome: perfil.nome_completo,
-      });
+      const { novoNome, nomePasta, fotosIndisponiveisPorCota } =
+        await copiarVistoriaNuvemParaPastaLocal({
+          vistoriaId: v.id,
+          idFiscalizacao: v.id_fiscalizacao,
+          concessao: v.concessao,
+          modalidade: v.modalidade,
+          usuario: perfil.usuario,
+          autorNome: perfil.nome_completo,
+        });
       setPastaLocalStatus(true, nomePasta);
-      toast.success(
-        `Cópia "${novoNome}" salva na sua pasta local (${nomePasta})!`
-      );
+      if (fotosIndisponiveisPorCota) {
+        toast.warning(
+          `Dados da cópia "${novoNome}" salvos no local (${nomePasta})! As imagens estão indisponíveis no Cloud Storage — envie as mesmas fotos no Gerador para vinculá-las automaticamente.`
+        );
+      } else {
+        toast.success(
+          `Cópia "${novoNome}" salva na sua pasta local (${nomePasta})!`
+        );
+      }
     } catch (err) {
       if (err instanceof Error && err.name !== "AbortError") {
         toast.error(err.message);
