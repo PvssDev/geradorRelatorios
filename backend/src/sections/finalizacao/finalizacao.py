@@ -158,23 +158,16 @@ def criar_grade_fotos(doc, df_fotos, terminal_nc, fotos_dir, data_fisc, tipo_rel
                 continue
 
             for rec in df_pista.to_dict("records"):
-                ident = _safe_str(rec.get("Identificação", ""))
-                trecho_val = _safe_str(rec.get("Trecho", ""))
-                desc_nc = _safe_str(rec.get("Não Conformidade", ""))
+                raw_cod = (
+                    _safe_str(rec.get("Codificação", ""))
+                    or _safe_str(rec.get("Identificação", ""))
+                    or _safe_str(rec.get("Trecho", ""))
+                )
+                # Garante apenas o código/identificação caso venha concatenado com descrição por "|" ou quebra de linha
+                cod_limpo = re.split(r"\s*\|\s*|\r?\n", raw_cod, maxsplit=1)[0].strip()
+                titulo_codigo = cod_limpo if cod_limpo else "Codificação Não Informada"
 
-                parts = []
-                if "CRA" in str(tipo_relatorio).upper():
-                    cod_val = _obter_texto_localizacao_cra(rec)
-                    parts.append(cod_val if cod_val else "Codificação Não Informada")
-                else:
-                    if ident:
-                        parts.append(ident)
-                    if trecho_val:
-                        parts.append(trecho_val)
-                    if desc_nc and desc_nc != ident:
-                        parts.append(desc_nc)
-
-                # Linha 1 (mesclada nas 2 colunas): Codificação dentro da tabela
+                # Linha 1 (mesclada nas 2 colunas): Apenas o código acima das duas imagens
                 row_cod = table.add_row()
                 _impedir_quebra_linha_tabela(row_cod)
                 cell_cod = row_cod.cells[0].merge(row_cod.cells[1])
@@ -186,7 +179,7 @@ def criar_grade_fotos(doc, df_fotos, terminal_nc, fotos_dir, data_fisc, tipo_rel
                 p_cod.paragraph_format.space_before = Pt(4)
                 p_cod.paragraph_format.space_after = Pt(4)
                 p_cod.paragraph_format.keep_with_next = True
-                run_nc_desc = p_cod.add_run(" – ".join(parts))
+                run_nc_desc = p_cod.add_run(titulo_codigo)
                 run_nc_desc.bold = True
                 run_nc_desc.font.name = "Aptos"
                 run_nc_desc.font.size = Pt(10.5)

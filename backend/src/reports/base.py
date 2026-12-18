@@ -639,13 +639,21 @@ class BaseMonitoramentoMixin:
                 run.bold = bold
             return p
 
-        add_cover_p("", bold=False, size_pt=12, space_after=6)
-        add_cover_p("", bold=False, size_pt=12, space_after=6)
+        base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        logo_cabecalho_mon = os.path.join(base_dir, "assets", "cabecalho_monitoramento.png")
+        if os.path.exists(logo_cabecalho_mon):
+            doc.add_picture(logo_cabecalho_mon, width=Inches(2.606))
+            doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
+            doc.paragraphs[-1].paragraph_format.space_before = Pt(0)
+            doc.paragraphs[-1].paragraph_format.space_after = Pt(6)
+        else:
+            add_cover_p("", bold=False, size_pt=12, space_after=6)
+            add_cover_p("", bold=False, size_pt=12, space_after=6)
+
         add_cover_p("COORDENADORIA DE TRANSPORTES E RODOVIAS", bold=True, size_pt=12, space_after=4)
         add_cover_p(f"RELATÓRIO DO {n_curr_str} MONITORAMENTO DO PROCESSO", bold=True, size_pt=12, space_after=4)
         add_cover_p(f"DE FISCALIZAÇÃO TÉCNICO-OPERACIONAL CTR Nº {ctr_display}", bold=True, size_pt=12, space_after=12)
 
-        base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         capa_mon = os.path.join(base_dir, "assets", "capa_monitoramento.png")
         if not os.path.exists(capa_mon):
             capa_mon = os.path.join(base_dir, "assets", "capa_1.png")
