@@ -128,8 +128,10 @@ export async function authFetch(
     const timer = window.setTimeout(() => controller.abort(), timeoutMs);
     try {
       const storedAccess = getStoredAccessToken();
+      const isFormData =
+        typeof FormData !== "undefined" && init.body instanceof FormData;
       const baseHeaders: Record<string, string> = {
-        "Content-Type": "application/json",
+        ...(isFormData ? {} : { "Content-Type": "application/json" }),
         "X-Requested-With": "XMLHttpRequest",
       };
       if (storedAccess) {
@@ -242,7 +244,7 @@ export async function refreshSessionWebApi(): Promise<PerfilUsuario | null> {
 }
 
 export async function logoutWebApi(): Promise<void> {
-  await authFetch(AUTH_ENDPOINTS.logout, { method: "POST" }).catch(() => {});
+  await authFetch(AUTH_ENDPOINTS.logout, { method: "POST" }).catch(() => { });
   clearStoredTokens();
 }
 
@@ -254,7 +256,7 @@ export async function sendHeartbeatWebApi(): Promise<void> {
       body: JSON.stringify({ client_type: "web" }),
     },
     4000
-  ).catch(() => {});
+  ).catch(() => { });
 }
 
 export async function solicitarAcessoApi(
