@@ -683,17 +683,20 @@ export async function puxarVistoriaDaNuvemApi(vistoriaId: string): Promise<{
   snapshot: InspectionSessionSnapshot;
 }> {
   assertNuvemDisponivel();
+  // Hidrata e baixa as fotos ANTES de remover a vistoria da nuvem (evita 404 no proxy Drive/Storage)
+  const hidratada = await obterVistoriaNuvemSomenteLeituraApi(vistoriaId, true);
+
   const res = await authFetch(
     `${SYNC_ENDPOINTS.vistorias}/${encodeURIComponent(vistoriaId)}/puxar`,
     { method: "POST" },
     15_000
   );
-  const data = await parseJsonOrThrow<{
+  await parseJsonOrThrow<{
     vistoria: VistoriaNuvemItem;
     fotos: FotoNuvemDownloadItem[];
   }>(res, "Não foi possível puxar a vistoria da nuvem.");
 
-  return hidratarVistoriaNuvem(data.vistoria, data.fotos || []);
+  return hidratada;
 }
 
 export async function reatribuirAutorVistoriaApi(

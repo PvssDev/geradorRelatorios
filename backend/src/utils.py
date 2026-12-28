@@ -2,6 +2,7 @@ from docx.shared import Pt, RGBColor
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from openpyxl import load_workbook
 import os
+import re
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 import pandas as pd
@@ -29,9 +30,10 @@ def normalizar_status_gerado(serie):
 
 
 def adicionar_titulo_secao(doc, texto):
-    """Adiciona um título de seção formatado usando o estilo Heading 3."""
+    """Adiciona um título de seção formatado usando o estilo Heading 3 (sem ponto após número)."""
+    texto_limpo = re.sub(r"^(\d+)\.\s+", r"\1 ", str(texto or ""))
     secao = doc.add_paragraph(style='Heading 3')
-    run = secao.add_run(texto)
+    run = secao.add_run(texto_limpo)
     run.bold = True
     run.font.name = 'Aptos'
     run.font.size = Pt(12)

@@ -3,6 +3,7 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.enum.section import WD_SECTION
 from docx.enum.table import WD_TABLE_ALIGNMENT
 import os
+import re
 import pandas as pd
 from utils import formatar_mes_ano, extrair_ano, extrair_mes_ano_numerico
 from database.manager import carregar_responsaveis
@@ -271,7 +272,7 @@ def gerar_sumario(doc, row, report_config, nc_df=None):
 
     for idx, linha in enumerate(linhas):
         parts = linha.split('\t')
-        num_part = parts[0].strip() if len(parts) > 0 and parts[0].strip() else ""
+        num_part = re.sub(r"^(\d+)\.$", r"\1", parts[0].strip()) if len(parts) > 0 and parts[0].strip() else ""
         titulo_part = parts[1].strip() if len(parts) > 1 else parts[0].strip()
         page_part = parts[2].strip() if len(parts) > 2 else "4"
         
