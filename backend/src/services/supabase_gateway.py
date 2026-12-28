@@ -16,6 +16,11 @@ import httpx
 
 from core.rules.auth_sync_rules import PRESIGN_EXPIRES_SECONDS, SENHA_DESCARTADA_SENTINEL
 from core.rules.storage_quota_rules import is_provider_quota_error
+from services.drive_storage import (
+    DriveStorageError,
+    GoogleDriveStorageService,
+    is_gdrive_storage_key,
+)
 from services.s3_storage import S3StorageError, S3StorageService
 from services.storage_quota_guard import StorageQuotaGuard, StorageQuotaLockedError
 
@@ -59,6 +64,7 @@ class HttpSupabaseGateway:
         anon_key: Optional[str] = None,
         service_role_key: Optional[str] = None,
         storage_bucket: Optional[str] = None,
+        drive_service: Optional[GoogleDriveStorageService] = None,
     ):
         self.base_url = (supabase_url or os.environ.get("SUPABASE_URL", "")).strip().rstrip("/")
         self.anon_key = (anon_key or os.environ.get("SUPABASE_ANON_KEY", "")).strip()
@@ -74,7 +80,17 @@ class HttpSupabaseGateway:
         self._cache_ttl_sec = 25.0
         self._audit_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="arpe-audit")
         self._s3 = S3StorageService()
+        self._drive = drive_service or GoogleDriveStorageService()
+        self._media_backend = os.environ.get("MEDIA_STORAGE_BACKEND", "").strip().lower()
         self._quota_guard = StorageQuotaGuard(self)
+
+    def is_gdrive_active(self) -> bool:
+        """Indica se o backend de mídia ativo é o Google Drive."""
+        if self._media_backend == "gdrive":
+            return True
+        if self._media_backend == "s3":
+            return False
+        return self._drive.is_configured()
 
     def _guard_s3(self, delta_class_a: int = 0, delta_class_b: int = 0, delta_bytes: int = 0) -> None:
         try:
@@ -629,6 +645,8 @@ class HttpSupabaseGateway:
         return f"{self.base_url}/storage/v1{raw_path}"
 
     def create_presigned_upload_url(self, storage_key: str, tamanho_kb: int = 0) -> str:
+        if self.is_gdrive_active():
+            return ""
         if self._s3.is_configured():
             self._guard_s3(delta_class_a=1, delta_bytes=max(0, int(tamanho_kb)) * 1024)
             return self._s3.create_presigned_upload_url(storage_key, expires_in=PRESIGN_EXPIRES_SECONDS)
@@ -650,7 +668,9 @@ class HttpSupabaseGateway:
     def create_presigned_upload_urls_batch(
         self, storage_keys: List[str], total_bytes: int = 0
     ) -> Dict[str, str]:
-        """Emite múltiplas URLs assinadas de upload em memória (S3/B2) ou paralelo (Supabase)."""
+        """Emite múltiplas URLs assinadas de upload em memória (S3/B2) ou vazio no modo Drive proxy."""
+        if self.is_gdrive_active():
+            return {k: "" for k in storage_keys}
         if self._s3.is_configured():
             if not storage_keys:
                 return {}
@@ -699,6 +719,8 @@ class HttpSupabaseGateway:
             return None
 
     def create_presigned_download_url(self, storage_key: str, expires_in: int = PRESIGN_EXPIRES_SECONDS) -> str:
+        if is_gdrive_storage_key(storage_key):
+            return ""
         ttl = min(expires_in, PRESIGN_EXPIRES_SECONDS)
         if self._s3.is_configured():
             self._guard_s3(delta_class_a=1, delta_class_b=1)
@@ -717,16 +739,21 @@ class HttpSupabaseGateway:
         storage_keys: List[str],
         expires_in: int = PRESIGN_EXPIRES_SECONDS,
     ) -> Dict[str, str]:
-        """Emite URLs assinadas de leitura em lote (S3/B2 com Dual-Read fallback para Supabase)."""
+        """Emite URLs assinadas de leitura em lote (Drive usa proxy autenticado; S3/B2 com fallback Supabase)."""
         keys = [k for k in storage_keys if k]
         if not keys:
             return {}
         ttl = min(expires_in, PRESIGN_EXPIRES_SECONDS)
 
+        gdrive_map = {k: "" for k in keys if is_gdrive_storage_key(k)}
+        keys = [k for k in keys if not is_gdrive_storage_key(k)]
+        if not keys:
+            return gdrive_map
+
         if self._s3.is_configured():
             prefixos_qtd = len({f"{k.rsplit('/', 1)[0]}/" if "/" in k else "" for k in keys})
             self._guard_s3(delta_class_a=prefixos_qtd, delta_class_b=len(keys))
-            resultado: Dict[str, str] = {}
+            resultado: Dict[str, str] = dict(gdrive_map)
             faltantes: List[str] = []
             try:
                 existing_keys = self._s3.list_existing_keys(keys)
@@ -743,7 +770,7 @@ class HttpSupabaseGateway:
                 return resultado
             keys = faltantes
         else:
-            resultado = {}
+            resultado = dict(gdrive_map)
 
         self._require_configured()
         if len(keys) == 1:
@@ -799,6 +826,11 @@ class HttpSupabaseGateway:
         return res.content, content_type
 
     def download_storage_object(self, storage_key: str) -> tuple[bytes, str]:
+        if is_gdrive_storage_key(storage_key):
+            try:
+                return self._drive.download_storage_object(storage_key)
+            except DriveStorageError as exc:
+                raise SupabaseGatewayError(str(exc), exc.status_code) from exc
         if self._s3.is_configured():
             self._guard_s3(delta_class_b=1)
             try:
@@ -835,12 +867,17 @@ class HttpSupabaseGateway:
             if isinstance(r, dict) and r.get("name") and r.get("id")
         ]
 
-    def upload_storage_object(self, storage_key: str, data: bytes, content_type: str = "image/jpeg") -> None:
+    def upload_storage_object(self, storage_key: str, data: bytes, content_type: str = "image/jpeg") -> str:
+        if self.is_gdrive_active():
+            try:
+                return self._drive.upload_storage_object(storage_key, data, content_type=content_type)
+            except DriveStorageError as exc:
+                raise SupabaseGatewayError(str(exc), exc.status_code) from exc
         if self._s3.is_configured():
             self._guard_s3(delta_class_a=1, delta_bytes=len(data))
             try:
                 self._s3.upload_storage_object(storage_key, data, content_type=content_type)
-                return
+                return storage_key
             except S3StorageError as exc:
                 self._raise_s3_error(exc)
         self._require_configured()
@@ -856,6 +893,7 @@ class HttpSupabaseGateway:
         )
         if res.status_code not in (200, 201):
             raise SupabaseGatewayError("Falha ao enviar arquivo para o Storage privado.", 502)
+        return storage_key
 
     def upsert_vistoria_transito(self, record: Dict[str, Any]) -> Dict[str, Any]:
         self._require_configured()
@@ -1011,17 +1049,22 @@ class HttpSupabaseGateway:
             raise SupabaseGatewayError("Falha ao redirecionar autoria da vistoria.", 502)
 
     def delete_storage_objects(self, storage_keys: List[str]) -> None:
-        if self._s3.is_configured() and storage_keys:
-            self._guard_s3(delta_class_a=max(1, (len(storage_keys) + 999) // 1000))
+        gdrive_keys = [k for k in storage_keys if is_gdrive_storage_key(k)]
+        other_keys = [k for k in storage_keys if k and not is_gdrive_storage_key(k)]
+        if gdrive_keys:
             try:
-                self._s3.delete_storage_objects(storage_keys)
+                self._drive.delete_storage_objects(gdrive_keys)
+            except DriveStorageError as exc:
+                logger.warning("Falha parcial ao remover fotos do Google Drive: %s", exc)
+        if self._s3.is_configured() and other_keys:
+            self._guard_s3(delta_class_a=max(1, (len(other_keys) + 999) // 1000))
+            try:
+                self._s3.delete_storage_objects(other_keys)
             except S3StorageError as exc:
                 self._raise_s3_error(exc)
         if not self.is_configured():
             return
-        for key in storage_keys:
-            if not key:
-                continue
+        for key in other_keys:
             self._client.delete(
                 f"{self.base_url}/storage/v1/object/{self.storage_bucket}/{key}",
                 headers=self._admin_headers(),

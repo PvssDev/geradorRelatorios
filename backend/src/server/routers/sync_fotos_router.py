@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
 """Sub-router de mídia no Storage, notificações, push tokens e acervo de monitoramento."""
 
-from typing import Any, Dict, Optional
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
 from pydantic import BaseModel, Field
 
 from core.rules.auth_sync_rules import (
@@ -133,6 +134,64 @@ def emitir_presigned_upload_lote(
         raise HTTPException(status_code=exc.status_code, detail=str(exc))
 
 
+@router.post(
+    "/vistorias/{vistoria_id}/fotos-lote",
+    dependencies=[Depends(verificar_origem_confiavel)],
+)
+async def upload_fotos_lote_proxy(
+    vistoria_id: str,
+    files: List[UploadFile] = File(...),
+    caller: Dict[str, Any] = Depends(get_authenticated_perfil),
+    gateway: HttpSupabaseGateway = Depends(get_supabase_gateway),
+):
+    """Recebe mini-lote de fotos comprimidas e envia ao provedor ativo (Google Drive/S3) via fila global."""
+    if not files or len(files) > 12:
+        raise HTTPException(status_code=422, detail="Envie entre 1 e 12 fotos por lote.")
+
+    try:
+        vistoria_existente = gateway.get_vistoria_transito(vistoria_id)
+        if (
+            vistoria_existente
+            and str(vistoria_existente.get("autor_id")) != str(caller["id"])
+            and not pode_aprovar_acessos(caller["role"])
+        ):
+            raise HTTPException(status_code=403, detail="Sem permissão para anexar fotos nesta vistoria.")
+
+        itens_leitura: List[tuple[str, str, int, bytes]] = []
+        for upload in files:
+            nome_arq = str(upload.filename or "foto.jpg")
+            content_type = str(upload.content_type or "image/jpeg")
+            raw_bytes = await upload.read()
+            tamanho_kb = max(1, (len(raw_bytes) + 1023) // 1024)
+            erro = validar_presign_upload(
+                nome_arquivo=nome_arq,
+                content_type=content_type,
+                tamanho_kb=tamanho_kb,
+            )
+            if erro:
+                raise HTTPException(status_code=422, detail=erro)
+            key_sugerida = gerar_storage_key_segura(vistoria_id)
+            itens_leitura.append((nome_arq, content_type, tamanho_kb, raw_bytes, key_sugerida))
+
+        def _enviar_uma(item: tuple[str, str, int, bytes, str]) -> Dict[str, Any]:
+            nome_arq, ctype, tam_kb, dados, key_sugerida = item
+            chave_final = gateway.upload_storage_object(key_sugerida, dados, content_type=ctype)
+            return {
+                "nome_arquivo": nome_arq,
+                "storage_key": chave_final,
+                "tamanho_kb": tam_kb,
+            }
+
+        with ThreadPoolExecutor(max_workers=min(8, len(itens_leitura))) as pool:
+            resultados = list(pool.map(_enviar_uma, itens_leitura))
+
+        return {"vistoria_id": vistoria_id, "itens": resultados}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    except SupabaseGatewayError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc))
+
+
 @router.get("/vistorias/{vistoria_id}/fotos-urls")
 def obter_urls_assinadas_vistoria(
     vistoria_id: str,
@@ -213,7 +272,11 @@ def baixar_conteudo_foto_vistoria(
             raise HTTPException(status_code=404, detail="Foto não encontrada.")
 
         conteudo, content_type = gateway.download_storage_object(str(foto["storage_key"]))
-        return Response(content=conteudo, media_type=content_type)
+        return Response(
+            content=conteudo,
+            media_type=content_type,
+            headers={"Cache-Control": "private, max-age=300"},
+        )
     except SupabaseGatewayError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc))
 

@@ -16,7 +16,7 @@ import {
 import { InspectionSessionSnapshot } from "../store/useReportStore";
 import { UserRole } from "../types/auth.types";
 
-export const NUVEM_EM_MANUTENCAO = true;
+export const NUVEM_EM_MANUTENCAO = false;
 export const NUVEM_MANUTENCAO_MSG =
   "Vistorias na nuvem em manutenção. Toda interação com a nuvem está temporariamente bloqueada.";
 
@@ -389,35 +389,81 @@ export async function enviarVistoriaParaNuvemApi(params: {
       });
     })();
 
-    const uploaded = await mapWithConcurrency(
-      comprimidas,
-      12,
-      async ({ photo, tamanhoKb, fileToSend }, idx) => {
-        const presign = presignItems[idx];
-        const putRes = await fetch(presign.upload_url, {
-          method: "PUT",
-          headers: { "Content-Type": "image/jpeg" },
-          body: fileToSend,
-        });
-        if (!putRes.ok) {
-          throw new Error(`Falha ao enviar foto ${photo.name} para o Storage.`);
-        }
-        const fotoIdSafe = (photo.id || `foto_${idx + 1}_${Date.now()}`)
-          .trim()
-          .replace(/[^a-zA-Z0-9._-]/g, "_")
-          .slice(0, 80);
-        const ocorrenciaNumero =
-          numByFotoName.get(photo.name.trim().toLowerCase()) ?? null;
-        return {
-          id: fotoIdSafe.length >= 2 ? fotoIdSafe : `f_${idx + 1}`,
-          nome_arquivo: photo.name,
-          storage_key: presign.storage_key,
-          tamanho_kb: tamanhoKb,
-          ocorrencia_numero: ocorrenciaNumero,
-        };
+    const usaUploadProxyDrive = presignItems.some((p) => !p.upload_url);
+
+    if (usaUploadProxyDrive) {
+      const BATCH_SIZE = 5;
+      const chunks: Array<typeof comprimidas> = [];
+      for (let i = 0; i < comprimidas.length; i += BATCH_SIZE) {
+        chunks.push(comprimidas.slice(i, i + BATCH_SIZE));
       }
-    );
-    fotosPayload.push(...uploaded);
+      const loteResponses = await mapWithConcurrency(
+        chunks,
+        2,
+        async (chunk, chunkIdx) => {
+          const fd = new FormData();
+          chunk.forEach(({ photo, fileToSend }) => {
+            fd.append("files", fileToSend, photo.name);
+          });
+          const res = await authFetch(
+            `${SYNC_ENDPOINTS.vistorias}/${encodeURIComponent(vistoriaIdSafe)}/fotos-lote`,
+            { method: "POST", body: fd },
+            45_000
+          );
+          const data = await parseJsonOrThrow<{
+            itens: Array<{ nome_arquivo: string; storage_key: string; tamanho_kb: number }>;
+          }>(res, "Falha ao enviar lote de fotos para o Google Drive.");
+          return data.itens.map((item, localIdx) => {
+            const orig = chunk[localIdx];
+            const globalIdx = chunkIdx * BATCH_SIZE + localIdx;
+            const fotoIdSafe = (orig.photo.id || `foto_${globalIdx + 1}_${Date.now()}`)
+              .trim()
+              .replace(/[^a-zA-Z0-9._-]/g, "_")
+              .slice(0, 80);
+            const ocorrenciaNumero =
+              numByFotoName.get(orig.photo.name.trim().toLowerCase()) ?? null;
+            return {
+              id: fotoIdSafe.length >= 2 ? fotoIdSafe : `f_${globalIdx + 1}`,
+              nome_arquivo: orig.photo.name,
+              storage_key: item.storage_key,
+              tamanho_kb: item.tamanho_kb,
+              ocorrencia_numero: ocorrenciaNumero,
+            };
+          });
+        }
+      );
+      loteResponses.forEach((arr) => fotosPayload.push(...arr));
+    } else {
+      const uploaded = await mapWithConcurrency(
+        comprimidas,
+        12,
+        async ({ photo, tamanhoKb, fileToSend }, idx) => {
+          const presign = presignItems[idx];
+          const putRes = await fetch(presign.upload_url, {
+            method: "PUT",
+            headers: { "Content-Type": "image/jpeg" },
+            body: fileToSend,
+          });
+          if (!putRes.ok) {
+            throw new Error(`Falha ao enviar foto ${photo.name} para o Storage.`);
+          }
+          const fotoIdSafe = (photo.id || `foto_${idx + 1}_${Date.now()}`)
+            .trim()
+            .replace(/[^a-zA-Z0-9._-]/g, "_")
+            .slice(0, 80);
+          const ocorrenciaNumero =
+            numByFotoName.get(photo.name.trim().toLowerCase()) ?? null;
+          return {
+            id: fotoIdSafe.length >= 2 ? fotoIdSafe : `f_${idx + 1}`,
+            nome_arquivo: photo.name,
+            storage_key: presign.storage_key,
+            tamanho_kb: tamanhoKb,
+            ocorrencia_numero: ocorrenciaNumero,
+          };
+        }
+      );
+      fotosPayload.push(...uploaded);
+    }
   }
 
   const syncRes = await authFetch(
@@ -494,7 +540,7 @@ async function hidratarVistoriaNuvem(
   let fotosComFalha = 0;
   const downloadedPhotos = await mapWithConcurrency(
     fotosList,
-    12,
+    8,
     async (f, i): Promise<UploadedPhotoItem | null> => {
       try {
         let blob: Blob | null = null;
@@ -513,7 +559,7 @@ async function hidratarVistoriaNuvem(
           const proxyRes = await authFetch(
             `${SYNC_ENDPOINTS.vistorias}/${encodeURIComponent(v.id)}/fotos/${encodeURIComponent(f.id)}/conteudo?para_copia=true`,
             { method: "GET" },
-            20_000
+            35_000
           );
           if (proxyRes.ok) {
             blob = await proxyRes.blob();

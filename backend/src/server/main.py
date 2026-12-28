@@ -252,6 +252,8 @@ async def gerar_relatorios_endpoint(request: Request):
     documento_anterior = doc_ant_raw if hasattr(doc_ant_raw, "filename") else None
     planilha_raw = form_data.get("planilha_elegibilidade")
     planilha_elegibilidade = planilha_raw if hasattr(planilha_raw, "filename") else None
+    cloud_id_raw = form_data.get("cloud_vistoria_id")
+    cloud_vistoria_id = cloud_id_raw.strip() if isinstance(cloud_id_raw, str) else ""
 
     try:
         payload = GerarRelatorioPayloadSchema.model_validate_json(payload_json)
@@ -306,6 +308,37 @@ async def gerar_relatorios_endpoint(request: Request):
                     content = comprimir_imagem_para_word(content, max_kb=500)
                 with open(dest_path, "wb") as f:
                     f.write(content)
+
+        # 1.0b Se não vieram fotos via multipart mas veio cloud_vistoria_id, baixar direto do storage (Drive/S3)
+        if not fotos_atuais and cloud_vistoria_id:
+            from concurrent.futures import ThreadPoolExecutor
+            from services.supabase_gateway import get_supabase_gateway
+            from services.sync_vistorias_service import recuperar_fotos_storage_se_vazio
+
+            gateway = get_supabase_gateway()
+            vistoria_cloud = gateway.get_vistoria_transito(cloud_vistoria_id)
+            if vistoria_cloud:
+                fotos_cloud = recuperar_fotos_storage_se_vazio(gateway, cloud_vistoria_id, vistoria_cloud)
+                itens_cloud = [
+                    (os.path.basename(str(f.get("nome_arquivo") or "")), str(f.get("storage_key") or ""))
+                    for f in fotos_cloud
+                    if f.get("nome_arquivo") and f.get("storage_key")
+                ]
+
+                def _baixar_cloud(item: tuple[str, str]) -> None:
+                    nome_arq, s_key = item
+                    try:
+                        conteudo, _ = gateway.download_storage_object(s_key)
+                        if payload.compress_images:
+                            conteudo = comprimir_imagem_para_word(conteudo, max_kb=500)
+                        with open(os.path.join(fotos_dir, nome_arq), "wb") as fh:
+                            fh.write(conteudo)
+                    except Exception as exc:
+                        avisos.append(f"Falha ao baixar foto '{nome_arq}' da nuvem: {exc}")
+
+                if itens_cloud:
+                    with ThreadPoolExecutor(max_workers=min(8, len(itens_cloud))) as pool:
+                        list(pool.map(_baixar_cloud, itens_cloud))
 
         # 1.1 Processar planilha de elegibilidade (Quadro 1 CRA Fiscalização)
         planilha_elegibilidade_stream: Optional[io.BytesIO] = None
