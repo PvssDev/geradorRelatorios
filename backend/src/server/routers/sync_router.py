@@ -64,7 +64,10 @@ def sincronizar_vistoria_finalizada(
 
     prefixo_esperado = f"{payload.id}/"
     for foto in payload.fotos:
-        if not foto.storage_key.startswith(prefixo_esperado) or ".." in foto.storage_key:
+        sk = foto.storage_key or ""
+        eh_gdrive_valido = sk.startswith("gdrive:") and len(sk) > 7 and "/" not in sk and ".." not in sk
+        eh_s3_valido = sk.startswith(prefixo_esperado) and ".." not in sk
+        if not (eh_gdrive_valido or eh_s3_valido):
             raise HTTPException(
                 status_code=422,
                 detail=f"Chave de storage inválida para a vistoria ({foto.nome_arquivo}).",
