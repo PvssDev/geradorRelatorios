@@ -82,6 +82,7 @@ class HttpSupabaseGateway:
         self._s3 = S3StorageService()
         self._drive = drive_service or GoogleDriveStorageService()
         self._media_backend = os.environ.get("MEDIA_STORAGE_BACKEND", "").strip().lower()
+        self._cloud_cutover_at = os.environ.get("CLOUD_CUTOVER_AT", "2026-12-28T14:25:00+00:00").strip()
         self._quota_guard = StorageQuotaGuard(self)
 
     def is_gdrive_active(self) -> bool:
@@ -933,6 +934,8 @@ class HttpSupabaseGateway:
         }
         if autor_id_filter:
             params["autor_id"] = f"eq.{autor_id_filter}"
+        if self.is_gdrive_active() and self._cloud_cutover_at:
+            params["atualizado_em"] = f"gte.{self._cloud_cutover_at}"
         res = self._client.get(
             f"{self.base_url}/rest/v1/vistorias_transito",
             headers=self._admin_headers(),
@@ -974,6 +977,8 @@ class HttpSupabaseGateway:
         }
         if autor_id_filter:
             params["autor_id"] = f"eq.{autor_id_filter}"
+        if self.is_gdrive_active() and self._cloud_cutover_at:
+            params["atualizado_em"] = f"gte.{self._cloud_cutover_at}"
         res = self._client.get(
             f"{self.base_url}/rest/v1/vistorias_transito",
             headers=self._admin_headers(),

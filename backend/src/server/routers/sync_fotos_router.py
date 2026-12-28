@@ -157,11 +157,16 @@ async def upload_fotos_lote_proxy(
         ):
             raise HTTPException(status_code=403, detail="Sem permissão para anexar fotos nesta vistoria.")
 
-        itens_leitura: List[tuple[str, str, int, bytes]] = []
+        itens_leitura: List[tuple[str, str, int, bytes, str]] = []
         for upload in files:
             nome_arq = str(upload.filename or "foto.jpg")
             content_type = str(upload.content_type or "image/jpeg")
             raw_bytes = await upload.read()
+            if len(raw_bytes) > 500 * 1024:
+                from services.image_service import comprimir_imagem_para_word
+
+                raw_bytes = comprimir_imagem_para_word(raw_bytes, max_kb=480)
+                content_type = "image/jpeg"
             tamanho_kb = max(1, (len(raw_bytes) + 1023) // 1024)
             erro = validar_presign_upload(
                 nome_arquivo=nome_arq,

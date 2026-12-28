@@ -141,10 +141,11 @@ def descriptografar_senha_temporaria(token: str, secret: str) -> str:
 
 def validar_presign_upload(nome_arquivo: str, content_type: str, tamanho_kb: int) -> Optional[str]:
     ext = os.path.splitext((nome_arquivo or "").strip())[1].lower()
-    if ext not in (".jpg", ".jpeg"):
-        return "Apenas imagens JPEG (.jpg / .jpeg) são permitidas."
-    if (content_type or "").strip().lower() != "image/jpeg":
-        return "Content-Type inválido: esperado image/jpeg."
+    if ext not in (".jpg", ".jpeg", ".png", ".webp"):
+        return "Apenas imagens (.jpg, .jpeg, .png, .webp) são permitidas."
+    ctype = (content_type or "").strip().lower()
+    if ctype not in ("image/jpeg", "image/jpg", "image/png", "image/webp", "application/octet-stream"):
+        return "Content-Type inválido: esperado imagem JPEG/PNG/WEBP."
     if tamanho_kb <= 0 or tamanho_kb > MAX_FOTO_KB:
         return f"Tamanho da foto inválido ({tamanho_kb} KB). Máximo permitido: {MAX_FOTO_KB} KB."
     return None
