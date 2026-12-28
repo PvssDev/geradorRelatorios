@@ -832,6 +832,11 @@ class HttpSupabaseGateway:
                 return self._drive.download_storage_object(storage_key)
             except DriveStorageError as exc:
                 raise SupabaseGatewayError(str(exc), exc.status_code) from exc
+        if self.is_gdrive_active() and str(storage_key or "").strip().startswith(("backup/", "_backups/")):
+            try:
+                return self._drive.download_by_path(storage_key)
+            except DriveStorageError as exc:
+                raise SupabaseGatewayError(str(exc), exc.status_code) from exc
         if self._s3.is_configured():
             self._guard_s3(delta_class_b=1)
             try:
@@ -843,6 +848,12 @@ class HttpSupabaseGateway:
         return self._download_supabase_storage_object(storage_key)
 
     def list_storage_objects(self, prefix: str) -> List[Dict[str, Any]]:
+        if self.is_gdrive_active():
+            try:
+                return self._drive.list_path_objects(prefix)
+            except DriveStorageError as exc:
+                logger.warning("Falha ao listar %s no Google Drive: %s", prefix, exc)
+                return []
         if self._s3.is_configured():
             self._guard_s3(delta_class_a=1)
             try:
@@ -1055,12 +1066,24 @@ class HttpSupabaseGateway:
 
     def delete_storage_objects(self, storage_keys: List[str]) -> None:
         gdrive_keys = [k for k in storage_keys if is_gdrive_storage_key(k)]
-        other_keys = [k for k in storage_keys if k and not is_gdrive_storage_key(k)]
+        gdrive_paths = [
+            k for k in storage_keys
+            if k and not is_gdrive_storage_key(k) and self.is_gdrive_active()
+        ]
+        other_keys = [
+            k for k in storage_keys
+            if k and not is_gdrive_storage_key(k) and not self.is_gdrive_active()
+        ]
         if gdrive_keys:
             try:
                 self._drive.delete_storage_objects(gdrive_keys)
             except DriveStorageError as exc:
                 logger.warning("Falha parcial ao remover fotos do Google Drive: %s", exc)
+        if gdrive_paths:
+            try:
+                self._drive.delete_by_paths(gdrive_paths)
+            except DriveStorageError as exc:
+                logger.warning("Falha parcial ao remover arquivos no Google Drive: %s", exc)
         if self._s3.is_configured() and other_keys:
             self._guard_s3(delta_class_a=max(1, (len(other_keys) + 999) // 1000))
             try:
@@ -1075,6 +1098,15 @@ class HttpSupabaseGateway:
                 headers=self._admin_headers(),
                 timeout=8.0,
             )
+
+    def delete_vistoria_media_folder(self, vistoria_id: str) -> None:
+        """Remove a pasta da vistoria no Google Drive (quando ativo)."""
+        if not self.is_gdrive_active():
+            return
+        try:
+            self._drive.delete_vistoria_folder(vistoria_id)
+        except DriveStorageError as exc:
+            logger.warning("Falha ao remover pasta da vistoria %s no Google Drive: %s", vistoria_id, exc)
 
     def delete_vistoria_transito(self, vistoria_id: str) -> None:
         self._require_configured()

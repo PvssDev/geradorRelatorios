@@ -104,7 +104,9 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
 
   const [editandoNome, setEditandoNome] = useState(false);
   const [rascunhoNome, setRascunhoNome] = useState(item.idFiscalizacao);
-  const [busyAction, setBusyAction] = useState<"report" | "zip" | null>(null);
+  const [busyAction, setBusyAction] = useState<
+    "report" | "zip" | "copy" | "open" | "upload" | "pull" | null
+  >(null);
 
   useEffect(() => {
     if (!isBusy) setBusyAction(null);
@@ -112,6 +114,11 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
 
   const isGeneratingReport = isBusy && busyAction === "report";
   const isDownloadingZip = isBusy && busyAction === "zip";
+  const isCopying = isBusy && busyAction === "copy";
+  const isOpening = isBusy && busyAction === "open";
+  const isUploading = isBusy && busyAction === "upload";
+  const isPulling = isBusy && busyAction === "pull";
+  const isDeleting = isBusy && busyAction === null;
   const [salvandoNome, setSalvandoNome] = useState(false);
   const [expanded, setExpanded] = useState(!compactDefault);
   const [isHovered, setIsHovered] = useState(false);
@@ -581,6 +588,8 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
                     content={
                       emEdicaoPorOutro
                         ? "Em edição pelo proprietário"
+                        : isCopying
+                        ? "Copiando para pasta local..."
                         : "Copiar para sua pasta local como cópia editável"
                     }
                     speed="normal"
@@ -588,11 +597,18 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
                     <button
                       type="button"
                       disabled={isBusy || emEdicaoPorOutro}
-                      onClick={() => onCopiarParaLocal(item)}
+                      onClick={() => {
+                        setBusyAction("copy");
+                        onCopiarParaLocal(item);
+                      }}
                       aria-label="Copiar para pasta local"
-                      className="p-1.5 text-[#071d36] transition-colors hover:text-accent disabled:opacity-40"
+                      className="p-1.5 text-[#071d36] transition-colors hover:text-accent disabled:opacity-60"
                     >
-                      <Copy className="h-4 w-4" />
+                      {isCopying ? (
+                        <Loader2 className="h-4 w-4 animate-spin text-accent" />
+                      ) : (
+                        <Copy className="h-4 w-4" />
+                      )}
                     </button>
                   </AppTooltip>
 
@@ -633,10 +649,14 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
                         type="button"
                         disabled={isBusy}
                         onClick={() => onRemover(item)}
-                        className="p-1.5 text-[#071d36] transition-colors hover:text-red-600 disabled:opacity-40"
+                        className="p-1.5 text-[#071d36] transition-colors hover:text-red-600 disabled:opacity-60"
                         aria-label="Apagar vistoria"
                       >
-                        <Trash2 className="h-4 w-4" />
+                        {isDeleting ? (
+                          <Loader2 className="h-4 w-4 animate-spin text-red-600" />
+                        ) : (
+                          <Trash2 className="h-4 w-4" />
+                        )}
                       </button>
                     </AppTooltip>
                   )}
@@ -704,17 +724,28 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
                     {fechadaMode && (
                       <>
                         <AppTooltip
-                          content="Duplicar para sua pasta local como cópia editável"
+                          content={
+                            isCopying
+                              ? "Copiando para pasta local..."
+                              : "Duplicar para sua pasta local como cópia editável"
+                          }
                           speed="normal"
                         >
                           <button
                             type="button"
                             disabled={isBusy}
-                            onClick={() => onCopiarParaLocal(item)}
+                            onClick={() => {
+                              setBusyAction("copy");
+                              onCopiarParaLocal(item);
+                            }}
                             aria-label="Duplicar para pasta local"
-                            className="p-1.5 text-[#071d36] transition-colors hover:text-accent disabled:opacity-40"
+                            className="p-1.5 text-[#071d36] transition-colors hover:text-accent disabled:opacity-60"
                           >
-                            <Copy className="h-4 w-4" />
+                            {isCopying ? (
+                              <Loader2 className="h-4 w-4 animate-spin text-accent" />
+                            ) : (
+                              <Copy className="h-4 w-4" />
+                            )}
                           </button>
                         </AppTooltip>
                         {onBaixarFotosZip && (
@@ -747,11 +778,18 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
                       <button
                         type="button"
                         disabled={isBusy}
-                        onClick={() => onAbrirNoGerador(item)}
+                        onClick={() => {
+                          setBusyAction("open");
+                          onAbrirNoGerador(item);
+                        }}
                         className="btn-tactile-navy !py-2 !px-3.5 !text-xs"
                       >
-                        <FolderOpen className="h-3.5 w-3.5" />
-                        <span>Editar no Gerador</span>
+                        {isOpening ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <FolderOpen className="h-3.5 w-3.5" />
+                        )}
+                        <span>{isOpening ? "Abrindo..." : "Editar no Gerador"}</span>
                       </button>
                     )}
 
@@ -759,11 +797,18 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
                       <button
                         type="button"
                         disabled={isBusy}
-                        onClick={() => onEnviarNuvem(item)}
+                        onClick={() => {
+                          setBusyAction("upload");
+                          onEnviarNuvem(item);
+                        }}
                         className="btn-ghost-navy !py-2 !px-3 !text-xs"
                       >
-                        <CloudUpload className="h-3.5 w-3.5 text-accent" />
-                        <span>Enviar p/ Nuvem</span>
+                        {isUploading ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
+                        ) : (
+                          <CloudUpload className="h-3.5 w-3.5 text-accent" />
+                        )}
+                        <span>{isUploading ? "Enviando..." : "Enviar p/ Nuvem"}</span>
                       </button>
                     )}
                   </div>
@@ -782,11 +827,18 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
                           <button
                             type="button"
                             disabled={isBusy || emEdicaoPorOutro}
-                            onClick={() => onPuxarParaLocal(item)}
+                            onClick={() => {
+                              setBusyAction("pull");
+                              onPuxarParaLocal(item);
+                            }}
                             className="btn-ghost-navy !py-2 !px-3 !text-xs"
                           >
-                            <CloudDownload className="h-3.5 w-3.5 text-ok" />
-                            <span>Puxar p/ Pasta Local</span>
+                            {isPulling ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin text-ok" />
+                            ) : (
+                              <CloudDownload className="h-3.5 w-3.5 text-ok" />
+                            )}
+                            <span>{isPulling ? "Puxando..." : "Puxar p/ Pasta Local"}</span>
                           </button>
                         </AppTooltip>
                       )}

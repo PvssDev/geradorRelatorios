@@ -151,6 +151,7 @@ class PresignUploadBatchResponseSchema(StrictBaseModel):
 
 class BackupLocalPresignRequestSchema(StrictBaseModel):
     vistoria_id: str = Field(..., min_length=1, max_length=100)
+    id_fiscalizacao: Optional[str] = Field(default=None, max_length=120)
     nomes_fotos: List[str] = Field(default_factory=list, max_length=200)
 
 

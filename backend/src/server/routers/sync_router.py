@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
 """Router FastAPI principal de Sincronização Mobile <-> Web (CRUD e handoff de vistorias)."""
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Request, UploadFile
 
 from core.rules.auth_sync_rules import (
     PRESIGN_EXPIRES_SECONDS,
@@ -28,13 +29,17 @@ from server.auth_sync_schemas import (
 )
 from server.dependencies.auth_deps import get_authenticated_perfil, verificar_origem_confiavel
 from services.backup_service import (
+    BACKUP_FOTOS_PREFIX,
+    _sanitizar_nome_arquivo_foto,
     executar_backup_diario,
     executar_backup_fechadas_24h_silencioso,
     limpar_backups_daily_silencioso,
     listar_backups_por_usuario,
+    normalizar_nome_pasta_vistoria,
     preparar_presign_fotos_backup_local,
     salvar_backup_vistoria_entrada,
     salvar_snapshot_lixeira,
+    sincronizar_fotos_backup_vistoria,
 )
 from services.supabase_gateway import HttpSupabaseGateway, SupabaseGatewayError, get_supabase_gateway
 from services.sync_vistorias_service import (
@@ -148,10 +153,17 @@ def sincronizar_vistoria_finalizada(
                 else caller
             )
             autor_user = str((autor_perfil or caller).get("usuario") or "usuario")
+            fotos_dicts = [f.model_dump() for f in payload.fotos]
+            sincronizar_fotos_backup_vistoria(
+                gateway,
+                vistoria_id=payload.id,
+                id_fiscalizacao=id_fiscalizacao_final,
+                fotos=fotos_dicts,
+            )
             salvar_backup_vistoria_entrada(
                 gateway,
                 saved,
-                [f.model_dump() for f in payload.fotos],
+                fotos_dicts,
                 autor_usuario=autor_user,
                 origem="daily_nuvem",
             )
@@ -291,6 +303,8 @@ def concluir_e_expurgar_vistoria(
         storage_keys = [str(f.get("storage_key", "")) for f in fotos if f.get("storage_key")]
         if storage_keys:
             gateway.delete_storage_objects(storage_keys)
+        if getattr(gateway, "is_gdrive_active", lambda: False)():
+            gateway.delete_vistoria_media_folder(vistoria_id)
         gateway.delete_fotos_temp_by_vistoria(vistoria_id)
         gateway.update_vistoria_status(vistoria_id, "emitida", total_fotos=0)
 
@@ -355,6 +369,8 @@ def remover_vistoria_sincronizada(
 
         if storage_keys:
             gateway.delete_storage_objects(storage_keys)
+        if getattr(gateway, "is_gdrive_active", lambda: False)():
+            gateway.delete_vistoria_media_folder(vistoria_id)
 
         gateway.insert_audit_log(
             ator_id=str(caller["id"]),
@@ -427,6 +443,11 @@ def puxar_vistoria_da_nuvem(
                 status_code=404,
                 detail="Vistoria já foi puxada ou removida da nuvem por outro usuário.",
             )
+
+        if getattr(gateway, "is_gdrive_active", lambda: False)():
+            background_tasks.add_task(gateway.delete_vistoria_media_folder, vistoria_id)
+        elif storage_keys:
+            background_tasks.add_task(gateway.delete_storage_objects, storage_keys)
 
         background_tasks.add_task(
             gateway.insert_audit_log,
@@ -583,8 +604,57 @@ def presign_fotos_backup_local_usuario(
             autor_usuario=autor_user,
             vistoria_id=payload.vistoria_id,
             nomes_fotos=payload.nomes_fotos,
+            id_fiscalizacao=payload.id_fiscalizacao,
         )
         return {"itens": itens}
+    except SupabaseGatewayError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc))
+
+
+@router.post("/backup-local/fotos-lote", dependencies=[Depends(verificar_origem_confiavel)])
+async def upload_fotos_backup_local_lote(
+    vistoria_id: str = Form(...),
+    id_fiscalizacao: Optional[str] = Form(default=None),
+    files: List[UploadFile] = File(...),
+    caller: Dict[str, Any] = Depends(get_authenticated_perfil),
+    gateway: HttpSupabaseGateway = Depends(get_supabase_gateway),
+):
+    """Recebe fotos novas do backup local e envia para backup/fotos/<nome_vistoria> no Drive."""
+    if not files or len(files) > 12:
+        raise HTTPException(status_code=422, detail="Envie entre 1 e 12 fotos por lote.")
+    nome_pasta = normalizar_nome_pasta_vistoria(id_fiscalizacao, vistoria_id)
+    prefixo = f"{BACKUP_FOTOS_PREFIX}/{nome_pasta}"
+    try:
+        existentes_lower = {
+            str(obj.get("name") or "").strip().lower()
+            for obj in gateway.list_storage_objects(prefixo)
+            if isinstance(obj, dict) and obj.get("name")
+        }
+        pendentes: List[tuple[str, bytes, str, str]] = []
+        for upload in files:
+            nome_arq = _sanitizar_nome_arquivo_foto(str(upload.filename or "foto.jpg"))
+            if nome_arq.lower() in existentes_lower:
+                continue
+            raw_bytes = await upload.read()
+            ctype = str(upload.content_type or "image/jpeg")
+            storage_key = f"{prefixo}/{nome_arq}"
+            pendentes.append((nome_arq, raw_bytes, ctype, storage_key))
+
+        def _enviar(item: tuple[str, bytes, str, str]) -> Dict[str, Any]:
+            nome_arq, dados, ctype, storage_key = item
+            chave_final = gateway.upload_storage_object(storage_key, dados, content_type=ctype)
+            return {"nome_arquivo": nome_arq, "storage_key": chave_final}
+
+        itens: List[Dict[str, Any]] = []
+        if pendentes:
+            with ThreadPoolExecutor(max_workers=min(8, len(pendentes))) as pool:
+                itens = list(pool.map(_enviar, pendentes))
+        if hasattr(gateway, "is_gdrive_active") and gateway.is_gdrive_active():
+            try:
+                gateway._drive.touch_folder(["backup", "fotos", nome_pasta])
+            except Exception:
+                pass
+        return {"ok": True, "itens": itens}
     except SupabaseGatewayError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc))
 

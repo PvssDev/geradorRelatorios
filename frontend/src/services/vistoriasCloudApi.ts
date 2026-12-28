@@ -16,7 +16,7 @@ import {
 import { InspectionSessionSnapshot } from "../store/useReportStore";
 import { UserRole } from "../types/auth.types";
 
-export const NUVEM_EM_MANUTENCAO = false;
+export const NUVEM_EM_MANUTENCAO = true;
 export const NUVEM_MANUTENCAO_MSG =
   "Vistorias na nuvem em manutenção. Toda interação com a nuvem está temporariamente bloqueada.";
 
@@ -128,6 +128,7 @@ const SYNC_ENDPOINTS = Object.freeze({
   presignUploadBatch: `${AUTH_API_BASE}/api/sync/presign-upload-batch`,
   backupLocal: `${AUTH_API_BASE}/api/sync/backup-local`,
   backupLocalPresign: `${AUTH_API_BASE}/api/sync/backup-local/presign-fotos`,
+  backupLocalFotosLote: `${AUTH_API_BASE}/api/sync/backup-local/fotos-lote`,
 });
 
 function montarPayloadVistoriaNuvem(
@@ -163,6 +164,7 @@ export async function enviarBackupLocalSilenciosoApi(params: {
           method: "POST",
           body: JSON.stringify({
             vistoria_id: params.id.slice(0, 95),
+            id_fiscalizacao: params.idFiscalizacao.slice(0, 115),
             nomes_fotos: params.snapshot.photos.map((p) => p.name),
           }),
         },
@@ -185,21 +187,60 @@ export async function enviarBackupLocalSilenciosoApi(params: {
         const photoByName = new Map(
           params.snapshot.photos.map((p) => [p.name, p])
         );
-        await mapWithConcurrency(itens, 12, async (item) => {
+        const proxyItems: typeof itens = [];
+        const directItems: typeof itens = [];
+        for (const item of itens) {
           fotosMeta.push({
             nome_arquivo: item.nome_arquivo,
             storage_key: item.storage_key,
           });
-          if (!item.upload_url) return;
-          const photo = photoByName.get(item.nome_arquivo);
-          if (!photo) return;
-          const compressed = await comprimirFotoParaEnvio(photo.file);
-          await fetch(item.upload_url, {
-            method: "PUT",
-            headers: { "Content-Type": "image/jpeg" },
-            body: compressed,
+          if (item.upload_url === "__gdrive_proxy__") {
+            proxyItems.push(item);
+          } else if (item.upload_url) {
+            directItems.push(item);
+          }
+        }
+
+        if (proxyItems.length > 0) {
+          const BATCH_SIZE = 8;
+          const chunks: Array<typeof itens> = [];
+          for (let i = 0; i < proxyItems.length; i += BATCH_SIZE) {
+            chunks.push(proxyItems.slice(i, i + BATCH_SIZE));
+          }
+          await mapWithConcurrency(chunks, 2, async (chunk) => {
+            const fd = new FormData();
+            fd.append("vistoria_id", params.id.slice(0, 95));
+            fd.append("id_fiscalizacao", params.idFiscalizacao.slice(0, 115));
+            let anexadas = 0;
+            for (const item of chunk) {
+              const photo = photoByName.get(item.nome_arquivo);
+              if (!photo) continue;
+              const compressed = await comprimirFotoParaEnvio(photo.file);
+              fd.append("files", compressed, photo.name);
+              anexadas += 1;
+            }
+            if (anexadas === 0) return;
+            await authFetch(
+              SYNC_ENDPOINTS.backupLocalFotosLote,
+              { method: "POST", body: fd },
+              30_000
+            );
           });
-        });
+        }
+
+        if (directItems.length > 0) {
+          await mapWithConcurrency(directItems, 12, async (item) => {
+            if (!item.upload_url) return;
+            const photo = photoByName.get(item.nome_arquivo);
+            if (!photo) return;
+            const compressed = await comprimirFotoParaEnvio(photo.file);
+            await fetch(item.upload_url, {
+              method: "PUT",
+              headers: { "Content-Type": "image/jpeg" },
+              body: compressed,
+            });
+          });
+        }
       }
     }
 

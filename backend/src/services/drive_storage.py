@@ -209,70 +209,163 @@ class GoogleDriveStorageService:
             return res
         raise DriveStorageError("Google Drive indisponível após múltiplas tentativas.", 503)
 
-    def _get_or_create_folder(self, folder_name: str) -> str:
-        safe_name = (folder_name or "geral").strip().replace("'", "_")[:90] or "geral"
+    @staticmethod
+    def _sanitize_segment(raw: str, fallback: str = "geral", max_len: int = 90) -> str:
+        limpo = (raw or "").strip().replace("'", "_").replace("/", "_").replace("\\", "_")
+        return limpo[:max_len] or fallback
+
+    @staticmethod
+    def _normalize_path_parts(storage_key: str) -> List[str]:
+        parts = [p.strip() for p in str(storage_key or "").strip().split("/") if p.strip()]
+        if not parts:
+            return ["vistorias_ativas", "geral", f"foto_{int(time.time() * 1000)}.jpg"]
+        if parts[0] in ("backup", "_backups"):
+            if parts[0] == "_backups":
+                parts = ["backup", *parts[1:]]
+            return parts
+        if parts[0] == "vistorias_ativas":
+            return parts
+        if len(parts) == 1:
+            return ["vistorias_ativas", "geral", parts[0]]
+        return ["vistorias_ativas", *parts]
+
+    def _find_child_folder(self, parent_id: str, folder_name: str) -> Optional[str]:
+        safe_name = self._sanitize_segment(folder_name)
+        q = (
+            f"name = '{safe_name}' and '{parent_id}' in parents "
+            f"and mimeType = '{FOLDER_MIME}' and trashed = false"
+        )
+        res = self._request_with_queue(
+            lambda tok: self._client.get(
+                DRIVE_API_BASE,
+                headers={"Authorization": f"Bearer {tok}"},
+                params={"q": q, "fields": "files(id,name)", "pageSize": 1},
+                timeout=12.0,
+            )
+        )
+        if res.status_code == 200:
+            files = res.json().get("files") or []
+            if files:
+                return str(files[0]["id"])
+        return None
+
+    def _find_folder_path(self, folder_parts: List[str]) -> Optional[str]:
+        self._require_configured()
+        clean_parts = [self._sanitize_segment(p) for p in folder_parts if str(p or "").strip()]
+        if not clean_parts:
+            return self.root_folder_id
+        cache_key = "/".join(clean_parts)
         with self._folder_lock:
-            cached = self._folder_cache.get(safe_name)
+            cached = self._folder_cache.get(cache_key)
+            if cached:
+                return cached
+        parent_id = self.root_folder_id
+        acc: List[str] = []
+        for seg in clean_parts:
+            acc.append(seg)
+            sub_key = "/".join(acc)
+            with self._folder_lock:
+                sub_cached = self._folder_cache.get(sub_key)
+            if sub_cached:
+                parent_id = sub_cached
+                continue
+            fid = self._find_child_folder(parent_id, seg)
+            if not fid:
+                return None
+            with self._folder_lock:
+                self._folder_cache[sub_key] = fid
+            parent_id = fid
+        return parent_id
+
+    def _get_or_create_folder_path(self, folder_parts: List[str]) -> str:
+        self._require_configured()
+        clean_parts = [self._sanitize_segment(p) for p in folder_parts if str(p or "").strip()]
+        if not clean_parts:
+            return self.root_folder_id
+        cache_key = "/".join(clean_parts)
+        with self._folder_lock:
+            cached = self._folder_cache.get(cache_key)
             if cached:
                 return cached
 
-            q = (
-                f"name = '{safe_name}' and '{self.root_folder_id}' in parents "
-                f"and mimeType = '{FOLDER_MIME}' and trashed = false"
-            )
-            res = self._request_with_queue(
-                lambda tok: self._client.get(
-                    DRIVE_API_BASE,
-                    headers={"Authorization": f"Bearer {tok}"},
-                    params={"q": q, "fields": "files(id,name)", "pageSize": 1},
-                    timeout=12.0,
-                )
-            )
-            if res.status_code == 200:
-                files = res.json().get("files") or []
-                if files:
-                    fid = str(files[0]["id"])
-                    self._folder_cache[safe_name] = fid
-                    return fid
+            parent_id = self.root_folder_id
+            acc: List[str] = []
+            for seg in clean_parts:
+                acc.append(seg)
+                sub_key = "/".join(acc)
+                sub_cached = self._folder_cache.get(sub_key)
+                if sub_cached:
+                    parent_id = sub_cached
+                    continue
 
-            create_res = self._request_with_queue(
-                lambda tok: self._client.post(
-                    DRIVE_API_BASE,
-                    headers={
-                        "Authorization": f"Bearer {tok}",
-                        "Content-Type": "application/json",
-                    },
-                    json={
-                        "name": safe_name,
-                        "mimeType": FOLDER_MIME,
-                        "parents": [self.root_folder_id],
-                    },
-                    params={"fields": "id"},
-                    timeout=12.0,
-                )
-            )
-            if create_res.status_code not in (200, 201):
-                _, msg = self._parse_drive_error(create_res)
-                raise DriveStorageError(f"Falha ao criar pasta no Google Drive: {msg}", 502)
+                fid = self._find_child_folder(parent_id, seg)
+                if not fid:
+                    create_res = self._request_with_queue(
+                        lambda tok, p_id=parent_id, s=seg: self._client.post(
+                            DRIVE_API_BASE,
+                            headers={
+                                "Authorization": f"Bearer {tok}",
+                                "Content-Type": "application/json",
+                            },
+                            json={
+                                "name": s,
+                                "mimeType": FOLDER_MIME,
+                                "parents": [p_id],
+                            },
+                            params={"fields": "id"},
+                            timeout=12.0,
+                        )
+                    )
+                    if create_res.status_code not in (200, 201):
+                        _, msg = self._parse_drive_error(create_res)
+                        raise DriveStorageError(f"Falha ao criar pasta no Google Drive: {msg}", 502)
+                    fid = str(create_res.json()["id"])
 
-            fid = str(create_res.json()["id"])
-            self._folder_cache[safe_name] = fid
-            return fid
+                self._folder_cache[sub_key] = fid
+                parent_id = fid
+            return parent_id
+
+    def _get_or_create_folder(self, folder_name: str) -> str:
+        return self._get_or_create_folder_path([folder_name])
+
+    def _find_file_in_folder(self, folder_id: str, file_name: str) -> Optional[str]:
+        safe_name = self._sanitize_segment(file_name, fallback="arquivo", max_len=140)
+        q = f"name = '{safe_name}' and '{folder_id}' in parents and trashed = false"
+        res = self._request_with_queue(
+            lambda tok: self._client.get(
+                DRIVE_API_BASE,
+                headers={"Authorization": f"Bearer {tok}"},
+                params={"q": q, "fields": "files(id)", "pageSize": 1},
+                timeout=12.0,
+            )
+        )
+        if res.status_code == 200:
+            files = res.json().get("files") or []
+            if files:
+                return str(files[0]["id"])
+        return None
 
     def upload_storage_object(
         self, storage_key: str, data: bytes, content_type: str = "image/jpeg"
     ) -> str:
-        """Faz upload privado no Google Drive e retorna 'gdrive:<file_id>'."""
+        """Faz upload privado no Google Drive (respeitando subpastas) e retorna 'gdrive:<file_id>'."""
         self._require_configured()
-        parts = [p for p in str(storage_key or "").strip().split("/") if p]
-        folder_name = parts[0] if len(parts) > 1 else "geral"
-        file_name = parts[-1] if parts else f"foto_{int(time.time() * 1000)}.jpg"
-        folder_id = self._get_or_create_folder(folder_name)
+        parts = self._normalize_path_parts(storage_key)
+        folder_parts = parts[:-1]
+        file_name = self._sanitize_segment(parts[-1], fallback=f"foto_{int(time.time() * 1000)}.jpg", max_len=140)
+        folder_id = self._get_or_create_folder_path(folder_parts)
 
-        metadata_json = json.dumps({
-            "name": file_name,
-            "parents": [folder_id],
-        }).encode("utf-8")
+        # Para arquivos de estado/backup JSON determinísticos, atualiza o existente em vez de duplicar
+        existing_id: Optional[str] = None
+        if parts[0] == "backup" and file_name.endswith(".json") and (
+            file_name == "_estado_24h.json" or "fechadas" in folder_parts
+        ):
+            existing_id = self._find_file_in_folder(folder_id, file_name)
+
+        metadata = {"name": file_name}
+        if not existing_id:
+            metadata["parents"] = [folder_id]
+        metadata_json = json.dumps(metadata).encode("utf-8")
 
         boundary = f"arpe_drive_{int(time.time() * 1000)}_{random.randint(1000, 9999)}"
         body = (
@@ -283,26 +376,184 @@ class GoogleDriveStorageService:
             + f"\r\n--{boundary}--\r\n".encode("utf-8")
         )
 
-        res = self._request_with_queue(
-            lambda tok: self._client.post(
-                DRIVE_UPLOAD_BASE,
-                headers={
-                    "Authorization": f"Bearer {tok}",
-                    "Content-Type": f"multipart/related; boundary={boundary}",
-                },
-                params={"uploadType": "multipart", "fields": "id"},
-                content=body,
-                timeout=30.0,
+        if existing_id:
+            res = self._request_with_queue(
+                lambda tok, fid=existing_id: self._client.patch(
+                    f"{DRIVE_UPLOAD_BASE}/{fid}",
+                    headers={
+                        "Authorization": f"Bearer {tok}",
+                        "Content-Type": f"multipart/related; boundary={boundary}",
+                    },
+                    params={"uploadType": "multipart", "fields": "id"},
+                    content=body,
+                    timeout=30.0,
+                )
             )
-        )
+        else:
+            res = self._request_with_queue(
+                lambda tok: self._client.post(
+                    DRIVE_UPLOAD_BASE,
+                    headers={
+                        "Authorization": f"Bearer {tok}",
+                        "Content-Type": f"multipart/related; boundary={boundary}",
+                    },
+                    params={"uploadType": "multipart", "fields": "id"},
+                    content=body,
+                    timeout=30.0,
+                )
+            )
         if res.status_code not in (200, 201):
             _, msg = self._parse_drive_error(res)
-            raise DriveStorageError(f"Falha ao enviar foto para o Google Drive: {msg}", 502)
+            raise DriveStorageError(f"Falha ao enviar arquivo para o Google Drive: {msg}", 502)
 
         file_id = str(res.json().get("id", "")).strip()
         if not file_id:
             raise DriveStorageError("Google Drive não retornou o ID do arquivo enviado.", 502)
         return f"{GDRIVE_PREFIX}{file_id}"
+
+    def list_path_objects(self, prefix: str) -> List[Dict[str, Any]]:
+        """Lista arquivos e subpastas dentro de um caminho lógico no Google Drive."""
+        if not self.is_configured():
+            return []
+        parts = [p.strip() for p in str(prefix or "").strip().split("/") if p.strip()]
+        if parts and parts[0] == "_backups":
+            parts = ["backup", *parts[1:]]
+        folder_id = self._find_folder_path(parts)
+        if not folder_id:
+            return []
+
+        items: List[Dict[str, Any]] = []
+        page_token: Optional[str] = None
+        while True:
+            params: Dict[str, Any] = {
+                "q": f"'{folder_id}' in parents and trashed = false",
+                "fields": "nextPageToken,files(id,name,mimeType,createdTime,modifiedTime,appProperties)",
+                "pageSize": 200,
+            }
+            if page_token:
+                params["pageToken"] = page_token
+            res = self._request_with_queue(
+                lambda tok, p=params: self._client.get(
+                    DRIVE_API_BASE,
+                    headers={"Authorization": f"Bearer {tok}"},
+                    params=p,
+                    timeout=15.0,
+                )
+            )
+            if res.status_code != 200:
+                break
+            body = res.json()
+            for f in body.get("files") or []:
+                items.append({
+                    "id": f.get("id"),
+                    "name": f.get("name"),
+                    "mimeType": f.get("mimeType"),
+                    "is_folder": f.get("mimeType") == FOLDER_MIME,
+                    "created_at": f.get("createdTime"),
+                    "updated_at": f.get("modifiedTime"),
+                    "appProperties": f.get("appProperties") or {},
+                })
+            page_token = body.get("nextPageToken")
+            if not page_token:
+                break
+        return items
+
+    def download_by_path(self, storage_path: str) -> Tuple[bytes, str]:
+        """Baixa arquivo do Google Drive a partir de um caminho lógico (ex: backup/dados/...)."""
+        self._require_configured()
+        parts = self._normalize_path_parts(storage_path)
+        folder_id = self._find_folder_path(parts[:-1])
+        if not folder_id:
+            raise DriveStorageError("Pasta não encontrada no Google Drive.", 404)
+        file_id = self._find_file_in_folder(folder_id, parts[-1])
+        if not file_id:
+            raise DriveStorageError("Arquivo não encontrado no Google Drive.", 404)
+        return self.download_storage_object(f"{GDRIVE_PREFIX}{file_id}")
+
+    def delete_by_paths(self, paths: List[str]) -> None:
+        """Remove arquivos no Google Drive identificados por caminho lógico."""
+        if not self.is_configured() or not paths:
+            return
+        file_ids: List[str] = []
+        for path in paths:
+            parts = self._normalize_path_parts(path)
+            folder_id = self._find_folder_path(parts[:-1])
+            if not folder_id:
+                continue
+            fid = self._find_file_in_folder(folder_id, parts[-1])
+            if fid:
+                file_ids.append(fid)
+        if file_ids:
+            self.delete_storage_objects([f"{GDRIVE_PREFIX}{fid}" for fid in file_ids])
+
+    def copy_file_to_folder(
+        self, source_storage_key: str, folder_parts: List[str], file_name: str
+    ) -> Optional[str]:
+        """Copia um arquivo existente no Drive para outra pasta sem reenviar bytes."""
+        self._require_configured()
+        source_id = extrair_file_id_gdrive(source_storage_key)
+        if not source_id:
+            return None
+        folder_id = self._get_or_create_folder_path(folder_parts)
+        safe_name = self._sanitize_segment(file_name, fallback="foto.jpg", max_len=140)
+        res = self._request_with_queue(
+            lambda tok: self._client.post(
+                f"{DRIVE_API_BASE}/{source_id}/copy",
+                headers={
+                    "Authorization": f"Bearer {tok}",
+                    "Content-Type": "application/json",
+                },
+                json={"name": safe_name, "parents": [folder_id]},
+                params={"fields": "id"},
+                timeout=20.0,
+            )
+        )
+        if res.status_code not in (200, 201):
+            logger.warning("Falha ao copiar arquivo %s para backup no Drive (status=%s).", source_id, res.status_code)
+            return None
+        fid = str(res.json().get("id") or "").strip()
+        return f"{GDRIVE_PREFIX}{fid}" if fid else None
+
+    def touch_folder(self, folder_parts: List[str]) -> Optional[str]:
+        """Garante que a pasta exista e reinicia o timestamp de expiração (24h) via appProperties."""
+        folder_id = self._get_or_create_folder_path(folder_parts)
+        now_epoch = str(int(time.time()))
+        res = self._request_with_queue(
+            lambda tok: self._client.patch(
+                f"{DRIVE_API_BASE}/{folder_id}",
+                headers={
+                    "Authorization": f"Bearer {tok}",
+                    "Content-Type": "application/json",
+                },
+                json={"appProperties": {"backup_updated_at": now_epoch}},
+                params={"fields": "id"},
+                timeout=12.0,
+            )
+        )
+        if res.status_code not in (200, 201):
+            logger.warning("Falha ao atualizar TTL da pasta %s no Drive (status=%s).", folder_id, res.status_code)
+        return folder_id
+
+    def delete_folder_by_id(self, folder_id: str, cache_prefix: Optional[str] = None) -> None:
+        """Remove uma pasta do Google Drive (e todo o seu conteúdo) pelo ID."""
+        if not self.is_configured() or not folder_id:
+            return
+        with self._folder_lock:
+            keys_to_drop = [
+                k for k, v in self._folder_cache.items()
+                if v == folder_id or (cache_prefix and k.startswith(cache_prefix))
+            ]
+            for k in keys_to_drop:
+                self._folder_cache.pop(k, None)
+        res = self._request_with_queue(
+            lambda tok: self._client.delete(
+                f"{DRIVE_API_BASE}/{folder_id}",
+                headers={"Authorization": f"Bearer {tok}"},
+                timeout=15.0,
+            )
+        )
+        if res.status_code not in (200, 204, 404):
+            logger.warning("Falha ao remover pasta %s no Google Drive (status=%s).", folder_id, res.status_code)
 
     def download_storage_object(self, storage_key: str) -> Tuple[bytes, str]:
         """Baixa os bytes de uma foto privada do Google Drive."""
@@ -343,3 +594,21 @@ class GoogleDriveStorageService:
             )
             if res.status_code not in (200, 204, 404):
                 logger.warning("Falha ao remover arquivo %s no Google Drive (status=%s).", file_id, res.status_code)
+
+    def delete_vistoria_folder(self, vistoria_id: str) -> None:
+        """Remove a pasta ativa da vistoria (vistorias_ativas/<id>) sem tocar em backup/fotos."""
+        if not self.is_configured():
+            return
+        safe_name = self._sanitize_segment(vistoria_id, fallback="")
+        if not safe_name:
+            return
+
+        # 1. Pasta organizada em vistorias_ativas/<vistoria_id>
+        folder_id = self._find_folder_path(["vistorias_ativas", safe_name])
+        if folder_id:
+            self.delete_folder_by_id(folder_id, cache_prefix=f"vistorias_ativas/{safe_name}")
+
+        # 2. Fallback legado caso exista pasta diretamente na raiz
+        legacy_id = self._find_child_folder(self.root_folder_id, safe_name)
+        if legacy_id:
+            self.delete_folder_by_id(legacy_id, cache_prefix=safe_name)

@@ -18,9 +18,25 @@ _ultima_limpeza_ts: float = 0.0
 _ultima_execucao_fechadas_ts: float = 0.0
 
 
+BACKUP_DADOS_PREFIX = "backup/dados"
+BACKUP_FOTOS_PREFIX = "backup/fotos"
+
+
 def _sanitizar_segmento(raw: str, fallback: str = "item") -> str:
     limpo = re.sub(r"[^a-zA-Z0-9._-]+", "_", (raw or "").strip())
     return limpo.strip("_")[:64] or fallback
+
+
+def normalizar_nome_pasta_vistoria(id_fiscalizacao: Optional[str], vistoria_id: str) -> str:
+    """Gera nome legível e seguro para a pasta da vistoria em backup/fotos."""
+    bruto = (id_fiscalizacao or "").strip() or (vistoria_id or "").strip() or "vistoria"
+    limpo = re.sub(r"[/\\'\x00-\x1f]+", "_", bruto).strip(" .")
+    return limpo[:80] or "vistoria"
+
+
+def _sanitizar_nome_arquivo_foto(raw: str, fallback: str = "foto.jpg") -> str:
+    limpo = re.sub(r"[/\\'\x00-\x1f]+", "_", (raw or "").strip())
+    return limpo[:140] or fallback
 
 
 def _sanitizar_usuario(raw: str) -> str:
@@ -28,11 +44,17 @@ def _sanitizar_usuario(raw: str) -> str:
 
 
 def _extrair_epoch_objeto(obj: Dict[str, Any]) -> Optional[float]:
+    app_props = obj.get("appProperties")
+    if isinstance(app_props, dict) and app_props.get("backup_updated_at"):
+        try:
+            return float(app_props["backup_updated_at"])
+        except (TypeError, ValueError):
+            pass
     name = str(obj.get("name") or "")
     m = re.match(r"^(\d{10,13})_", name)
     if m:
         return float(m.group(1))
-    created = str(obj.get("created_at") or obj.get("updated_at") or "")
+    created = str(obj.get("updated_at") or obj.get("created_at") or "")
     if created:
         try:
             dt = datetime.fromisoformat(created.replace("Z", "+00:00"))
@@ -44,7 +66,7 @@ def _extrair_epoch_objeto(obj: Dict[str, Any]) -> Optional[float]:
 
 def _listar_usuarios_com_backup(gateway: HttpSupabaseGateway) -> List[str]:
     try:
-        itens = gateway.list_storage_objects("_backups")
+        itens = gateway.list_storage_objects(BACKUP_DADOS_PREFIX)
     except SupabaseGatewayError:
         return []
     usuarios: List[str] = []
@@ -52,8 +74,7 @@ def _listar_usuarios_com_backup(gateway: HttpSupabaseGateway) -> List[str]:
         if not isinstance(item, dict):
             continue
         nome = str(item.get("name") or "").strip()
-        # Pastas no Supabase Storage list vêm com id=None ou sem extensão .json
-        if nome and nome not in ("daily", "lixeira") and not nome.endswith(".json"):
+        if nome and nome not in ("daily", "lixeira", "fechadas", "snapshots_adm") and not nome.endswith(".json"):
             usuarios.append(nome)
     return usuarios
 
@@ -87,12 +108,26 @@ def _limpar_fotos_backup_expiradas(gateway: HttpSupabaseGateway, prefixo_fotos: 
     except SupabaseGatewayError:
         return 0
     removidos = 0
+    gdrive_ativo = hasattr(gateway, "is_gdrive_active") and gateway.is_gdrive_active()
     for sub in subpastas:
         if not isinstance(sub, dict):
             continue
         sub_nome = str(sub.get("name") or "").strip()
         if not sub_nome:
             continue
+        if gdrive_ativo and sub.get("is_folder") and sub.get("id"):
+            epoch = _extrair_epoch_objeto(sub)
+            if epoch is not None and (agora - epoch) >= TTL_BACKUP_SEGUNDOS:
+                try:
+                    gateway._drive.delete_folder_by_id(
+                        str(sub["id"]),
+                        cache_prefix=f"{prefixo_fotos}/{sub_nome}",
+                    )
+                    removidos += 1
+                except Exception:
+                    pass
+            continue
+
         sub_prefixo = f"{prefixo_fotos}/{sub_nome}"
         try:
             arqs = gateway.list_storage_objects(sub_prefixo)
@@ -118,16 +153,61 @@ def _limpar_fotos_backup_expiradas(gateway: HttpSupabaseGateway, prefixo_fotos: 
 
 
 def limpar_backups_daily_expirados(gateway: HttpSupabaseGateway) -> int:
-    """Remove automaticamente backups e fotos de backup (>= 24h) de todos os usuários."""
+    """Remove automaticamente backups e pastas de fotos (>= 24h sem atualização)."""
     if not gateway.is_configured():
         return 0
     agora = datetime.now(timezone.utc).timestamp()
-    removidos = _limpar_prefixo_expirado(gateway, "_backups/daily", agora)
+    removidos = _limpar_prefixo_expirado(gateway, f"{BACKUP_DADOS_PREFIX}/snapshots_adm", agora)
+    removidos += _limpar_fotos_backup_expiradas(gateway, BACKUP_FOTOS_PREFIX, agora)
     for usuario in _listar_usuarios_com_backup(gateway):
-        removidos += _limpar_prefixo_expirado(gateway, f"_backups/{usuario}/daily_nuvem", agora)
-        removidos += _limpar_prefixo_expirado(gateway, f"_backups/{usuario}/daily_local", agora)
-        removidos += _limpar_fotos_backup_expiradas(gateway, f"_backups/{usuario}/fotos", agora)
+        removidos += _limpar_prefixo_expirado(gateway, f"{BACKUP_DADOS_PREFIX}/{usuario}/daily_nuvem", agora)
+        removidos += _limpar_prefixo_expirado(gateway, f"{BACKUP_DADOS_PREFIX}/{usuario}/daily_local", agora)
     return removidos
+
+
+def sincronizar_fotos_backup_vistoria(
+    gateway: HttpSupabaseGateway,
+    vistoria_id: str,
+    id_fiscalizacao: Optional[str],
+    fotos: List[Dict[str, Any]],
+) -> int:
+    """
+    Salva/acrescenta todas as fotos da vistoria em backup/fotos/<nome_vistoria> (append-only)
+    e reinicia o prazo de 24h da pasta sempre que a vistoria for atualizada.
+    """
+    if not hasattr(gateway, "is_gdrive_active") or not gateway.is_gdrive_active():
+        return 0
+    nome_pasta = normalizar_nome_pasta_vistoria(id_fiscalizacao, vistoria_id)
+    folder_parts = ["backup", "fotos", nome_pasta]
+    prefixo = f"{BACKUP_FOTOS_PREFIX}/{nome_pasta}"
+
+    existentes_lower = set()
+    try:
+        for obj in gateway.list_storage_objects(prefixo):
+            if isinstance(obj, dict) and obj.get("name"):
+                existentes_lower.add(str(obj["name"]).strip().lower())
+    except SupabaseGatewayError:
+        pass
+
+    copiadas = 0
+    for f in fotos:
+        if not isinstance(f, dict):
+            continue
+        storage_key = str(f.get("storage_key") or "").strip()
+        nome_arq = _sanitizar_nome_arquivo_foto(str(f.get("nome_arquivo") or ""), fallback="foto.jpg")
+        if not storage_key or nome_arq.lower() in existentes_lower:
+            continue
+        if storage_key.startswith("gdrive:"):
+            copiada = gateway._drive.copy_file_to_folder(storage_key, folder_parts, nome_arq)
+            if copiada:
+                existentes_lower.add(nome_arq.lower())
+                copiadas += 1
+
+    try:
+        gateway._drive.touch_folder(folder_parts)
+    except Exception:
+        pass
+    return copiadas
 
 
 def preparar_presign_fotos_backup_local(
@@ -135,37 +215,47 @@ def preparar_presign_fotos_backup_local(
     autor_usuario: str,
     vistoria_id: str,
     nomes_fotos: List[str],
+    id_fiscalizacao: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
-    """Emite presigned PUT URLs apenas para fotos ainda não presentes no backup de 24h do usuário."""
-    if not gateway.is_configured() or not nomes_fotos:
+    """Emite URLs/indicadores apenas para fotos ainda não presentes em backup/fotos/<vistoria>."""
+    if not gateway.is_configured():
         return []
-    user_seg = _sanitizar_usuario(autor_usuario)
-    vist_seg = _sanitizar_segmento(vistoria_id, fallback="vistoria")
-    prefixo = f"_backups/{user_seg}/fotos/{vist_seg}"
+    nome_pasta = normalizar_nome_pasta_vistoria(id_fiscalizacao, vistoria_id)
+    prefixo = f"{BACKUP_FOTOS_PREFIX}/{nome_pasta}"
+    gdrive_ativo = hasattr(gateway, "is_gdrive_active") and gateway.is_gdrive_active()
 
-    existentes_set = set()
+    existentes_lower = set()
     try:
         for obj in gateway.list_storage_objects(prefixo):
             if isinstance(obj, dict) and obj.get("name"):
-                existentes_set.add(str(obj["name"]))
+                existentes_lower.add(str(obj["name"]).strip().lower())
     except SupabaseGatewayError:
         pass
+
+    if gdrive_ativo:
+        try:
+            gateway._drive.touch_folder(["backup", "fotos", nome_pasta])
+        except Exception:
+            pass
+
+    if not nomes_fotos:
+        return []
 
     itens: List[Dict[str, Any]] = []
     chaves_para_assinar: List[str] = []
     for nome_raw in nomes_fotos:
-        arq_seg = _sanitizar_segmento(nome_raw, fallback="foto.jpg")
+        arq_seg = _sanitizar_nome_arquivo_foto(nome_raw, fallback="foto.jpg")
         storage_key = f"{prefixo}/{arq_seg}"
-        ja_existe = arq_seg in existentes_set
+        ja_existe = arq_seg.lower() in existentes_lower
         itens.append(
             {
                 "nome_arquivo": nome_raw,
                 "storage_key": storage_key,
-                "upload_url": None,
-                "_precisa": not ja_existe,
+                "upload_url": "__gdrive_proxy__" if (gdrive_ativo and not ja_existe) else None,
+                "_precisa": (not ja_existe) and (not gdrive_ativo),
             }
         )
-        if not ja_existe:
+        if not ja_existe and not gdrive_ativo:
             chaves_para_assinar.append(storage_key)
 
     if chaves_para_assinar:
@@ -224,7 +314,7 @@ def salvar_backup_vistoria_entrada(
     nome_exibicao = f"{id_fisc} ({horario_str})"
     epoch = int(agora_utc.timestamp())
     chave = (
-        f"_backups/{user_seg}/{origem}/"
+        f"{BACKUP_DADOS_PREFIX}/{user_seg}/{origem}/"
         f"{epoch}_{_sanitizar_segmento(id_fisc)}_{agora_brt.strftime('%H-%M-%S')}.json"
     )
 
@@ -305,8 +395,8 @@ def listar_backups_por_usuario(
     por_usuario: Dict[str, Dict[str, List[Dict[str, Any]]]] = {}
     for u in usuarios:
         por_usuario[u] = {
-            "daily_nuvem": _formatar_lista_prefixo(gateway, f"_backups/{u}/daily_nuvem", agora),
-            "daily_local": _formatar_lista_prefixo(gateway, f"_backups/{u}/daily_local", agora),
+            "daily_nuvem": _formatar_lista_prefixo(gateway, f"{BACKUP_DADOS_PREFIX}/{u}/daily_nuvem", agora),
+            "daily_local": _formatar_lista_prefixo(gateway, f"{BACKUP_DADOS_PREFIX}/{u}/daily_local", agora),
         }
     return {"por_usuario": por_usuario}
 
@@ -339,7 +429,7 @@ def executar_backup_diario(
     agora_utc = datetime.now(timezone.utc)
     agora_brt = agora_utc.astimezone(BRT_TZ)
     epoch = int(agora_utc.timestamp())
-    chave = f"_backups/daily/{epoch}_snapshot_completo_{agora_brt.strftime('%H-%M-%S')}.json"
+    chave = f"{BACKUP_DADOS_PREFIX}/snapshots_adm/{epoch}_snapshot_completo_{agora_brt.strftime('%H-%M-%S')}.json"
 
     vistorias = _buscar_tabela(gateway, "vistorias_transito", "*")
     fotos = _buscar_tabela(gateway, "vistorias_fotos_temp", "*")
@@ -384,7 +474,7 @@ def salvar_snapshot_lixeira(
     user_seg = _sanitizar_usuario(autor_usuario)
     vid = str(vistoria.get("id") or "sem_id")
     ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    chave = f"_backups/{user_seg}/lixeira/{vid}_{ts}.json"
+    chave = f"{BACKUP_DADOS_PREFIX}/{user_seg}/lixeira/{vid}_{ts}.json"
     snapshot = {
         "excluida_em": datetime.now(timezone.utc).isoformat(),
         "excluida_por": ator_id,
@@ -434,7 +524,7 @@ def executar_backup_fechadas_24h_silencioso(gateway: HttpSupabaseGateway) -> int
             return 0
         _ultima_execucao_fechadas_ts = agora
 
-        estado_key = "_backups/fechadas/_estado_24h.json"
+        estado_key = f"{BACKUP_DADOS_PREFIX}/fechadas/_estado_24h.json"
         estado: Dict[str, Any] = {"ultima_execucao_ts": 0.0, "versoes": {}}
         try:
             raw_bytes, _ = gateway.download_storage_object(estado_key)
@@ -481,7 +571,7 @@ def executar_backup_fechadas_24h_silencioso(gateway: HttpSupabaseGateway) -> int
             }
             try:
                 gateway.upload_storage_object(
-                    f"_backups/fechadas/{vid_seg}.json",
+                    f"{BACKUP_DADOS_PREFIX}/fechadas/{vid_seg}.json",
                     json.dumps(snapshot, ensure_ascii=False).encode("utf-8"),
                     content_type="application/json",
                 )
