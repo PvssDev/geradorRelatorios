@@ -7,7 +7,7 @@ import os
 import random
 import threading
 import time
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 import httpx
 
 logger = logging.getLogger(__name__)
