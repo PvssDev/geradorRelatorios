@@ -67,7 +67,7 @@ def _extrair_epoch_objeto(obj: Dict[str, Any]) -> Optional[float]:
 
 def _listar_usuarios_com_backup(gateway: HttpSupabaseGateway) -> List[str]:
     try:
-        itens = gateway.list_storage_objects(BACKUP_DADOS_PREFIX)
+        itens = gateway.list_storage_objects(f"{BACKUP_DADOS_PREFIX}/usuarios")
     except SupabaseGatewayError:
         return []
     usuarios: List[str] = []
@@ -75,7 +75,7 @@ def _listar_usuarios_com_backup(gateway: HttpSupabaseGateway) -> List[str]:
         if not isinstance(item, dict):
             continue
         nome = str(item.get("name") or "").strip()
-        if nome and nome not in ("daily", "lixeira", "fechadas", "snapshots_adm") and not nome.endswith(".json"):
+        if nome and not nome.endswith(".json"):
             usuarios.append(nome)
     return usuarios
 
@@ -162,8 +162,8 @@ def limpar_backups_daily_expirados(gateway: HttpSupabaseGateway) -> int:
     removidos += _limpar_fotos_backup_expiradas(gateway, BACKUP_VISTORIAS_PREFIX, agora)
     removidos += _limpar_fotos_backup_expiradas(gateway, BACKUP_FOTOS_PREFIX, agora)
     for usuario in _listar_usuarios_com_backup(gateway):
-        removidos += _limpar_prefixo_expirado(gateway, f"{BACKUP_DADOS_PREFIX}/{usuario}/daily_nuvem", agora)
-        removidos += _limpar_prefixo_expirado(gateway, f"{BACKUP_DADOS_PREFIX}/{usuario}/daily_local", agora)
+        removidos += _limpar_prefixo_expirado(gateway, f"{BACKUP_DADOS_PREFIX}/usuarios/{usuario}/daily_nuvem", agora)
+        removidos += _limpar_prefixo_expirado(gateway, f"{BACKUP_DADOS_PREFIX}/usuarios/{usuario}/daily_local", agora)
     return removidos
 
 
@@ -316,7 +316,7 @@ def salvar_backup_vistoria_entrada(
     nome_exibicao = f"{id_fisc} ({horario_str})"
     epoch = int(agora_utc.timestamp())
     chave = (
-        f"{BACKUP_DADOS_PREFIX}/{user_seg}/{origem}/"
+        f"{BACKUP_DADOS_PREFIX}/usuarios/{user_seg}/{origem}/"
         f"{epoch}_{_sanitizar_segmento(id_fisc)}_{agora_brt.strftime('%H-%M-%S')}.json"
     )
 
@@ -397,8 +397,8 @@ def listar_backups_por_usuario(
     por_usuario: Dict[str, Dict[str, List[Dict[str, Any]]]] = {}
     for u in usuarios:
         por_usuario[u] = {
-            "daily_nuvem": _formatar_lista_prefixo(gateway, f"{BACKUP_DADOS_PREFIX}/{u}/daily_nuvem", agora),
-            "daily_local": _formatar_lista_prefixo(gateway, f"{BACKUP_DADOS_PREFIX}/{u}/daily_local", agora),
+            "daily_nuvem": _formatar_lista_prefixo(gateway, f"{BACKUP_DADOS_PREFIX}/usuarios/{u}/daily_nuvem", agora),
+            "daily_local": _formatar_lista_prefixo(gateway, f"{BACKUP_DADOS_PREFIX}/usuarios/{u}/daily_local", agora),
         }
     return {"por_usuario": por_usuario}
 
@@ -476,7 +476,7 @@ def salvar_snapshot_lixeira(
     user_seg = _sanitizar_usuario(autor_usuario)
     vid = str(vistoria.get("id") or "sem_id")
     ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    chave = f"{BACKUP_DADOS_PREFIX}/{user_seg}/lixeira/{vid}_{ts}.json"
+    chave = f"{BACKUP_DADOS_PREFIX}/usuarios/{user_seg}/lixeira/{vid}_{ts}.json"
     snapshot = {
         "excluida_em": datetime.now(timezone.utc).isoformat(),
         "excluida_por": ator_id,

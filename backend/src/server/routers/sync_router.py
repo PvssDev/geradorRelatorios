@@ -439,7 +439,7 @@ def puxar_vistoria_da_nuvem(
             )
 
         if getattr(gateway, "is_gdrive_active", lambda: False)():
-            background_tasks.add_task(gateway.move_vistoria_media_to_backup, vistoria_id)
+            gateway.move_vistoria_media_to_backup(vistoria_id, storage_keys=storage_keys)
         elif storage_keys:
             background_tasks.add_task(gateway.delete_storage_objects, storage_keys)
 

@@ -593,7 +593,24 @@ class GoogleDriveStorageService:
             if res.status_code not in (200, 204, 404):
                 logger.warning("Falha ao remover arquivo %s no Google Drive (status=%s).", file_id, res.status_code)
 
-    def move_vistoria_to_backup(self, vistoria_id: str) -> bool:
+    def _get_file_parent_id(self, file_id: str) -> Optional[str]:
+        res = self._request_with_queue(
+            lambda tok: self._client.get(
+                f"{DRIVE_API_BASE}/{file_id}",
+                headers={"Authorization": f"Bearer {tok}"},
+                params={"fields": "parents"},
+                timeout=10.0,
+            )
+        )
+        if res.status_code == 200:
+            parents = res.json().get("parents") or []
+            if parents:
+                return str(parents[0])
+        return None
+
+    def move_vistoria_to_backup(
+        self, vistoria_id: str, storage_keys: Optional[List[str]] = None
+    ) -> bool:
         """
         Move a pasta da vistoria da raiz para backup/vistorias/<vistoria_id>
         reiniciando o TTL de 24h (zero duplicação de espaço e remove da raiz).
@@ -612,6 +629,18 @@ class GoogleDriveStorageService:
                 folder_id = self._find_child_folder(vativas_id, safe_name)
                 if folder_id:
                     parent_id = vativas_id
+        if not folder_id and storage_keys:
+            for key in storage_keys:
+                fid = extrair_file_id_gdrive(key)
+                if not fid:
+                    continue
+                detected_folder = self._get_file_parent_id(fid)
+                if detected_folder and detected_folder != self.root_folder_id:
+                    folder_id = detected_folder
+                    detected_parent = self._get_file_parent_id(detected_folder)
+                    if detected_parent:
+                        parent_id = detected_parent
+                    break
         if not folder_id:
             return False
 
@@ -670,6 +699,9 @@ class GoogleDriveStorageService:
             self.delete_folder_by_id(backup_folder_id, cache_prefix=f"backup/vistorias/{safe_name}")
             return False
 
+        if backup_folder_id == root_existing:
+            return True
+
         res = self._request_with_queue(
             lambda tok: self._client.patch(
                 f"{DRIVE_API_BASE}/{backup_folder_id}",
@@ -682,7 +714,7 @@ class GoogleDriveStorageService:
                     "removeParents": backup_vistorias_id,
                     "fields": "id",
                 },
-                json={},
+                json={"name": safe_name},
                 timeout=15.0,
             )
         )

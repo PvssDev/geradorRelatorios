@@ -1117,13 +1117,15 @@ class HttpSupabaseGateway:
         except DriveStorageError as exc:
             logger.warning("Falha ao remover pasta da vistoria %s no Google Drive: %s", vistoria_id, exc)
 
-    def move_vistoria_media_to_backup(self, vistoria_id: str) -> None:
+    def move_vistoria_media_to_backup(
+        self, vistoria_id: str, storage_keys: Optional[List[str]] = None
+    ) -> None:
         """Move a pasta da vistoria da raiz para backup/vistorias (TTL 24h) ao puxar."""
         if not self.is_gdrive_active():
             return
         try:
-            self._drive.move_vistoria_to_backup(vistoria_id)
-        except DriveStorageError as exc:
+            self._drive.move_vistoria_to_backup(vistoria_id, storage_keys=storage_keys)
+        except Exception as exc:
             logger.warning("Falha ao mover pasta da vistoria %s para backup no Google Drive: %s", vistoria_id, exc)
 
     def restore_vistoria_media_from_backup(self, vistoria_id: str) -> None:
