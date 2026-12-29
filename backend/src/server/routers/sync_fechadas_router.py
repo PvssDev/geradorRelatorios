@@ -20,7 +20,12 @@ from server.auth_sync_schemas import (
     ModalidadeLiteral,
 )
 from server.dependencies.auth_deps import get_authenticated_perfil
-from services.backup_service import executar_backup_fechadas_24h_silencioso
+from services.backup_service import (
+    arquivar_vistoria_para_backup,
+    executar_backup_fechadas_24h_silencioso,
+    normalizar_nome_pasta_vistoria,
+    salvar_dados_vistoria_raiz,
+)
 from services.monitoramento_service import extrair_vistoria_fechada_de_docx
 from services.supabase_gateway import HttpSupabaseGateway, SupabaseGatewayError, get_supabase_gateway
 from services.sync_vistorias_service import (
@@ -206,6 +211,52 @@ def fechar_vistoria_nuvem(
             status_handoff="emitida",
             total_fotos=total_fotos_restantes,
         )
+
+        def _organizar_fechada_drive() -> None:
+            nome_antigo = str(vistoria.get("id_fiscalizacao") or vistoria_id)
+            nome_pasta_antigo = normalizar_nome_pasta_vistoria(nome_antigo, vistoria_id)
+            nome_pasta_fechado = normalizar_nome_pasta_vistoria(nome_fechado, vistoria_id)
+            fotos_rest = gateway.list_fotos_temp_by_vistoria(vistoria_id)
+            storage_keys = [str(f.get("storage_key") or "") for f in fotos_rest if f.get("storage_key")]
+            gateway.move_vistoria_media_folder(
+                source_candidates=[
+                    ["abertas", nome_pasta_antigo],
+                    ["abertas", vistoria_id],
+                    [vistoria_id],
+                ],
+                target_parent_parts=["fechadas"],
+                target_name=nome_pasta_fechado,
+                touch_ttl=False,
+                storage_keys=storage_keys,
+            )
+            autor_user = str(vistoria.get("autor_usuario") or caller.get("usuario") or "usuario")
+            vist_fechada = {
+                **vistoria,
+                "id_fiscalizacao": nome_fechado,
+                "status_handoff": "emitida",
+                "payload_json": payload_novo,
+                "total_fotos": total_fotos_restantes,
+            }
+            salvar_dados_vistoria_raiz(
+                gateway,
+                categoria="fechadas",
+                nome_vistoria=nome_fechado,
+                vistoria_id=vistoria_id,
+                vistoria=vist_fechada,
+                fotos=fotos_rest,
+                autor_usuario=autor_user,
+            )
+            arquivar_vistoria_para_backup(
+                gateway,
+                categoria="fechadas",
+                nome_vistoria=nome_fechado,
+                vistoria_id=vistoria_id,
+                vistoria=vist_fechada,
+                fotos=fotos_rest,
+                autor_usuario=autor_user,
+                mover_da_raiz=False,
+            )
+
         gateway.insert_audit_log(
             ator_id=str(caller["id"]),
             acao="VISTORIA_FECHADA",
@@ -213,7 +264,7 @@ def fechar_vistoria_nuvem(
             ip=client_ip(request),
             detalhes={"id_fiscalizacao": nome_fechado},
         )
-        background_tasks.add_task(executar_backup_fechadas_24h_silencioso, gateway, True)
+        background_tasks.add_task(_organizar_fechada_drive)
         return {
             "ok": True,
             "fechada": True,

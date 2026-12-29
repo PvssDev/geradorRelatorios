@@ -2,9 +2,10 @@
 """Sub-router de mídia no Storage, notificações, push tokens e acervo de monitoramento."""
 
 from concurrent.futures import ThreadPoolExecutor
+import uuid
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
 from pydantic import BaseModel, Field
 
 from core.rules.auth_sync_rules import (
@@ -25,6 +26,7 @@ from server.auth_sync_schemas import (
     PushTokenRequestSchema,
 )
 from server.dependencies.auth_deps import get_authenticated_perfil, verificar_origem_confiavel
+from services.backup_service import normalizar_nome_pasta_vistoria
 from services.supabase_gateway import HttpSupabaseGateway, SupabaseGatewayError, get_supabase_gateway
 from services.sync_vistorias_service import garantir_nao_fechada, recuperar_fotos_storage_se_vazio
 
@@ -141,6 +143,7 @@ def emitir_presigned_upload_lote(
 )
 async def upload_fotos_lote_proxy(
     vistoria_id: str,
+    id_fiscalizacao: Optional[str] = Form(default=None),
     files: List[UploadFile] = File(...),
     caller: Dict[str, Any] = Depends(get_authenticated_perfil),
     gateway: HttpSupabaseGateway = Depends(get_supabase_gateway),
@@ -158,7 +161,13 @@ async def upload_fotos_lote_proxy(
         ):
             raise HTTPException(status_code=403, detail="Sem permissão para anexar fotos nesta vistoria.")
 
-        gateway.restore_vistoria_media_from_backup(vistoria_id)
+        nome_pasta = normalizar_nome_pasta_vistoria(
+            id_fiscalizacao or (vistoria_existente or {}).get("id_fiscalizacao"),
+            vistoria_id,
+        )
+        gateway.restore_vistoria_media_from_backup(
+            vistoria_id, categoria="abertas", nome_vistoria=nome_pasta
+        )
         itens_leitura: List[tuple[str, str, int, bytes, str]] = []
         for upload in files:
             nome_arq = str(upload.filename or "foto.jpg")
@@ -177,7 +186,11 @@ async def upload_fotos_lote_proxy(
             )
             if erro:
                 raise HTTPException(status_code=422, detail=erro)
-            key_sugerida = gerar_storage_key_segura(vistoria_id)
+            key_sugerida = (
+                f"abertas/{nome_pasta}/fotos/{uuid.uuid4().hex}.jpg"
+                if getattr(gateway, "is_gdrive_active", lambda: False)()
+                else gerar_storage_key_segura(vistoria_id)
+            )
             itens_leitura.append((nome_arq, content_type, tamanho_kb, raw_bytes, key_sugerida))
 
         def _enviar_uma(item: tuple[str, str, int, bytes, str]) -> Dict[str, Any]:

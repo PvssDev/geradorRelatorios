@@ -146,8 +146,30 @@ def executar_quebra_vistoria(
     gateway: HttpSupabaseGateway,
     vistoria: Dict[str, Any],
 ) -> str:
-    """Reverte uma vistoria fechada para Vistorias Abertas restaurando um nome único."""
+    """Reverte uma vistoria fechada para Vistorias Abertas, preservando cópia em backup/fechadas."""
+    from services.backup_service import (
+        arquivar_vistoria_para_backup,
+        normalizar_nome_pasta_vistoria,
+        salvar_dados_vistoria_raiz,
+    )
+
     vistoria_id = str(vistoria["id"])
+    nome_fechado_atual = str(vistoria.get("id_fiscalizacao") or vistoria_id)
+    fotos = gateway.list_fotos_temp_by_vistoria(vistoria_id)
+    autor_usuario = str(vistoria.get("autor_usuario") or "usuario")
+
+    # Cópia de segurança da fechada em backup/fechadas/<nome> (TTL 24h)
+    arquivar_vistoria_para_backup(
+        gateway,
+        categoria="fechadas",
+        nome_vistoria=nome_fechado_atual,
+        vistoria_id=vistoria_id,
+        vistoria=vistoria,
+        fotos=fotos,
+        autor_usuario=autor_usuario,
+        mover_da_raiz=False,
+    )
+
     payload_json = dict(vistoria.get("payload_json") or {})
     fech = payload_json.pop("fechamento", None)
     nome_base = str((fech or {}).get("nome_original") or vistoria.get("id_fiscalizacao") or vistoria_id)
@@ -160,6 +182,26 @@ def executar_quebra_vistoria(
     nome_restaurado = resolver_nome_unico_vistoria(nome_base, nomes_existentes)
     payload_json = aplicar_nome_em_payload_json(payload_json, nome_restaurado)
     gateway.update_vistoria_nome(vistoria_id, nome_restaurado, payload_json)
+
+    nome_fechado_pasta = normalizar_nome_pasta_vistoria(nome_fechado_atual, vistoria_id)
+    nome_aberto_pasta = normalizar_nome_pasta_vistoria(nome_restaurado, vistoria_id)
+    storage_keys = [str(f.get("storage_key") or "") for f in fotos if f.get("storage_key")]
+    gateway.move_vistoria_media_folder(
+        source_candidates=[["fechadas", nome_fechado_pasta], ["fechadas", vistoria_id]],
+        target_parent_parts=["abertas"],
+        target_name=nome_aberto_pasta,
+        touch_ttl=False,
+        storage_keys=storage_keys,
+    )
+    salvar_dados_vistoria_raiz(
+        gateway,
+        categoria="abertas",
+        nome_vistoria=nome_restaurado,
+        vistoria_id=vistoria_id,
+        vistoria={**vistoria, "id_fiscalizacao": nome_restaurado, "payload_json": payload_json},
+        fotos=fotos,
+        autor_usuario=autor_usuario,
+    )
     return nome_restaurado
 
 

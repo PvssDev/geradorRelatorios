@@ -29,8 +29,9 @@ from server.auth_sync_schemas import (
 )
 from server.dependencies.auth_deps import get_authenticated_perfil, verificar_origem_confiavel
 from services.backup_service import (
-    BACKUP_FOTOS_PREFIX,
+    BACKUP_ABERTAS_PREFIX,
     _sanitizar_nome_arquivo_foto,
+    arquivar_vistoria_para_backup,
     executar_backup_diario,
     executar_backup_fechadas_24h_silencioso,
     limpar_backups_daily_silencioso,
@@ -38,6 +39,7 @@ from services.backup_service import (
     normalizar_nome_pasta_vistoria,
     preparar_presign_fotos_backup_local,
     salvar_backup_vistoria_entrada,
+    salvar_dados_vistoria_raiz,
     salvar_snapshot_lixeira,
 )
 from services.supabase_gateway import HttpSupabaseGateway, SupabaseGatewayError, get_supabase_gateway
@@ -153,13 +155,18 @@ def sincronizar_vistoria_finalizada(
             )
             autor_user = str((autor_perfil or caller).get("usuario") or "usuario")
             fotos_dicts = [f.model_dump() for f in payload.fotos]
-            gateway.restore_vistoria_media_from_backup(payload.id)
-            salvar_backup_vistoria_entrada(
+            nome_pasta = normalizar_nome_pasta_vistoria(id_fiscalizacao_final, payload.id)
+            gateway.restore_vistoria_media_from_backup(
+                payload.id, categoria="abertas", nome_vistoria=nome_pasta
+            )
+            salvar_dados_vistoria_raiz(
                 gateway,
-                saved,
-                fotos_dicts,
+                categoria="abertas",
+                nome_vistoria=id_fiscalizacao_final,
+                vistoria_id=payload.id,
+                vistoria=saved,
+                fotos=fotos_dicts,
                 autor_usuario=autor_user,
-                origem="daily_nuvem",
             )
             gateway.insert_audit_log(
                 ator_id=str(caller["id"]),
@@ -346,13 +353,8 @@ def remover_vistoria_sincronizada(
 
         fotos = gateway.list_fotos_temp_by_vistoria(vistoria_id)
         storage_keys = [str(f.get("storage_key", "")) for f in fotos if f.get("storage_key")]
-        lixeira_key = salvar_snapshot_lixeira(
-            gateway,
-            vistoria,
-            fotos,
-            str(caller["id"]),
-            autor_usuario=str(caller.get("usuario") or "usuario"),
-        )
+        nome_vistoria = str(vistoria.get("id_fiscalizacao") or vistoria_id)
+        autor_vistoria = str(vistoria.get("autor_usuario") or caller.get("usuario") or "usuario")
 
         deleted = gateway.claim_and_delete_vistoria_transito(vistoria_id)
         if not deleted:
@@ -361,10 +363,18 @@ def remover_vistoria_sincronizada(
                 detail="Vistoria já foi puxada ou removida da nuvem por outro usuário.",
             )
 
-        if storage_keys:
+        lixeira_key = arquivar_vistoria_para_backup(
+            gateway,
+            categoria="abertas",
+            nome_vistoria=nome_vistoria,
+            vistoria_id=vistoria_id,
+            vistoria=vistoria,
+            fotos=fotos,
+            autor_usuario=autor_vistoria,
+            mover_da_raiz=True,
+        )
+        if not getattr(gateway, "is_gdrive_active", lambda: False)() and storage_keys:
             gateway.delete_storage_objects(storage_keys)
-        if getattr(gateway, "is_gdrive_active", lambda: False)():
-            gateway.delete_vistoria_media_folder(vistoria_id)
 
         gateway.insert_audit_log(
             ator_id=str(caller["id"]),
@@ -439,7 +449,16 @@ def puxar_vistoria_da_nuvem(
             )
 
         if getattr(gateway, "is_gdrive_active", lambda: False)():
-            gateway.move_vistoria_media_to_backup(vistoria_id, storage_keys=storage_keys)
+            arquivar_vistoria_para_backup(
+                gateway,
+                categoria="abertas",
+                nome_vistoria=str(vistoria.get("id_fiscalizacao") or vistoria_id),
+                vistoria_id=vistoria_id,
+                vistoria=vistoria,
+                fotos=fotos,
+                autor_usuario=str(vistoria.get("autor_usuario") or caller.get("usuario") or "usuario"),
+                mover_da_raiz=True,
+            )
         elif storage_keys:
             background_tasks.add_task(gateway.delete_storage_objects, storage_keys)
 
@@ -617,7 +636,7 @@ async def upload_fotos_backup_local_lote(
     if not files or len(files) > 12:
         raise HTTPException(status_code=422, detail="Envie entre 1 e 12 fotos por lote.")
     nome_pasta = normalizar_nome_pasta_vistoria(id_fiscalizacao, vistoria_id)
-    prefixo = f"{BACKUP_FOTOS_PREFIX}/{nome_pasta}"
+    prefixo = f"{BACKUP_ABERTAS_PREFIX}/{nome_pasta}/fotos"
     try:
         existentes_lower = {
             str(obj.get("name") or "").strip().lower()
@@ -645,7 +664,7 @@ async def upload_fotos_backup_local_lote(
                 itens = list(pool.map(_enviar, pendentes))
         if hasattr(gateway, "is_gdrive_active") and gateway.is_gdrive_active():
             try:
-                gateway._drive.touch_folder(["backup", "fotos", nome_pasta])
+                gateway._drive.touch_folder(["backup", "abertas", nome_pasta])
             except Exception:
                 pass
         return {"ok": True, "itens": itens}

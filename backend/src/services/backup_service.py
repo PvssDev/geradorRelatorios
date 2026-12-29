@@ -21,6 +21,8 @@ _ultima_execucao_fechadas_ts: float = 0.0
 BACKUP_DADOS_PREFIX = "backup/dados"
 BACKUP_FOTOS_PREFIX = "backup/fotos"
 BACKUP_VISTORIAS_PREFIX = "backup/vistorias"
+BACKUP_ABERTAS_PREFIX = "backup/abertas"
+BACKUP_FECHADAS_PREFIX = "backup/fechadas"
 
 
 def _sanitizar_segmento(raw: str, fallback: str = "item") -> str:
@@ -154,17 +156,128 @@ def _limpar_fotos_backup_expiradas(gateway: HttpSupabaseGateway, prefixo_fotos: 
 
 
 def limpar_backups_daily_expirados(gateway: HttpSupabaseGateway) -> int:
-    """Remove automaticamente backups, vistorias em backup (>=24h) e pastas expiradas."""
+    """Remove automaticamente pastas em backup/abertas e backup/fechadas (>= 24h sem modificação)."""
     if not gateway.is_configured():
         return 0
     agora = datetime.now(timezone.utc).timestamp()
-    removidos = _limpar_prefixo_expirado(gateway, f"{BACKUP_DADOS_PREFIX}/snapshots_adm", agora)
+    removidos = _limpar_fotos_backup_expiradas(gateway, BACKUP_ABERTAS_PREFIX, agora)
+    removidos += _limpar_fotos_backup_expiradas(gateway, BACKUP_FECHADAS_PREFIX, agora)
+    # Limpeza de eventuais pastas legadas
+    removidos += _limpar_prefixo_expirado(gateway, f"{BACKUP_DADOS_PREFIX}/snapshots_adm", agora)
     removidos += _limpar_fotos_backup_expiradas(gateway, BACKUP_VISTORIAS_PREFIX, agora)
     removidos += _limpar_fotos_backup_expiradas(gateway, BACKUP_FOTOS_PREFIX, agora)
     for usuario in _listar_usuarios_com_backup(gateway):
         removidos += _limpar_prefixo_expirado(gateway, f"{BACKUP_DADOS_PREFIX}/usuarios/{usuario}/daily_nuvem", agora)
         removidos += _limpar_prefixo_expirado(gateway, f"{BACKUP_DADOS_PREFIX}/usuarios/{usuario}/daily_local", agora)
     return removidos
+
+
+def salvar_dados_vistoria_raiz(
+    gateway: HttpSupabaseGateway,
+    categoria: Literal["abertas", "fechadas"],
+    nome_vistoria: str,
+    vistoria_id: str,
+    vistoria: Dict[str, Any],
+    fotos: List[Any],
+    autor_usuario: str,
+) -> Optional[str]:
+    """Grava <abertas|fechadas>/<nome_vistoria>/dados/vistoria.json na raiz do Drive."""
+    if not gateway.is_configured():
+        return None
+    nome_pasta = normalizar_nome_pasta_vistoria(nome_vistoria, vistoria_id)
+    chave = f"{categoria}/{nome_pasta}/dados/vistoria.json"
+    doc = {
+        "vistoria_id": vistoria_id,
+        "id_fiscalizacao": nome_vistoria,
+        "categoria": categoria,
+        "autor_usuario": autor_usuario,
+        "autor_id": vistoria.get("autor_id"),
+        "atualizado_em": datetime.now(timezone.utc).isoformat(),
+        "vistoria": vistoria,
+        "fotos": fotos,
+    }
+    try:
+        return gateway.upload_storage_object(
+            chave,
+            json.dumps(doc, ensure_ascii=False).encode("utf-8"),
+            content_type="application/json",
+        )
+    except Exception:
+        return None
+
+
+def arquivar_vistoria_para_backup(
+    gateway: HttpSupabaseGateway,
+    categoria: Literal["abertas", "fechadas"],
+    nome_vistoria: str,
+    vistoria_id: str,
+    vistoria: Dict[str, Any],
+    fotos: List[Any],
+    autor_usuario: str,
+    mover_da_raiz: bool = True,
+) -> Optional[str]:
+    """
+    Move (quando puxada/removida) ou copia (quando fechada/aberta do fechado) a vistoria
+    para backup/<abertas|fechadas>/<nome_vistoria>/{dados,fotos} com TTL de 24h.
+    """
+    if not gateway.is_configured():
+        return None
+    nome_pasta = normalizar_nome_pasta_vistoria(nome_vistoria, vistoria_id)
+    storage_keys = [
+        str(f.get("storage_key") or "")
+        for f in fotos
+        if isinstance(f, dict) and f.get("storage_key")
+    ]
+    nomes_por_key = {
+        str(f.get("storage_key")): str(f.get("nome_arquivo") or "")
+        for f in fotos
+        if isinstance(f, dict) and f.get("storage_key")
+    }
+
+    if hasattr(gateway, "is_gdrive_active") and gateway.is_gdrive_active():
+        if mover_da_raiz:
+            gateway.move_vistoria_media_to_backup(
+                vistoria_id,
+                storage_keys=storage_keys,
+                categoria=categoria,
+                nome_vistoria=nome_pasta,
+            )
+        else:
+            gateway.copy_vistoria_media_to_backup(
+                backup_categoria=categoria,
+                nome_vistoria=nome_pasta,
+                storage_keys=storage_keys,
+                nomes_por_key=nomes_por_key,
+            )
+
+    agora_utc = datetime.now(timezone.utc)
+    chave = f"backup/{categoria}/{nome_pasta}/dados/vistoria.json"
+    snapshot = {
+        "vistoria_id": vistoria_id,
+        "id_fiscalizacao": nome_vistoria,
+        "categoria": categoria,
+        "autor_usuario": autor_usuario,
+        "autor_id": vistoria.get("autor_id"),
+        "backup_em": agora_utc.isoformat(),
+        "expira_em": (agora_utc + timedelta(seconds=TTL_BACKUP_SEGUNDOS)).isoformat(),
+        "ttl_horas": 24,
+        "vistoria": vistoria,
+        "fotos": fotos,
+    }
+    try:
+        gateway.upload_storage_object(
+            chave,
+            json.dumps(snapshot, ensure_ascii=False).encode("utf-8"),
+            content_type="application/json",
+        )
+        if hasattr(gateway, "is_gdrive_active") and gateway.is_gdrive_active():
+            try:
+                gateway._drive.touch_folder(["backup", categoria, nome_pasta])
+            except Exception:
+                pass
+        return chave
+    except Exception:
+        return None
 
 
 def sincronizar_fotos_backup_vistoria(
@@ -219,11 +332,11 @@ def preparar_presign_fotos_backup_local(
     nomes_fotos: List[str],
     id_fiscalizacao: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
-    """Emite URLs/indicadores apenas para fotos ainda não presentes em backup/fotos/<vistoria>."""
+    """Emite URLs/indicadores apenas para fotos ainda não presentes em backup/abertas/<nome>/fotos."""
     if not gateway.is_configured():
         return []
     nome_pasta = normalizar_nome_pasta_vistoria(id_fiscalizacao, vistoria_id)
-    prefixo = f"{BACKUP_FOTOS_PREFIX}/{nome_pasta}"
+    prefixo = f"{BACKUP_ABERTAS_PREFIX}/{nome_pasta}/fotos"
     gdrive_ativo = hasattr(gateway, "is_gdrive_active") and gateway.is_gdrive_active()
 
     existentes_lower = set()
@@ -236,7 +349,7 @@ def preparar_presign_fotos_backup_local(
 
     if gdrive_ativo:
         try:
-            gateway._drive.touch_folder(["backup", "fotos", nome_pasta])
+            gateway._drive.touch_folder(["backup", "abertas", nome_pasta])
         except Exception:
             pass
 
@@ -312,16 +425,13 @@ def salvar_backup_vistoria_entrada(
 
     user_seg = _sanitizar_usuario(autor_usuario)
     id_fisc = str(vistoria.get("id_fiscalizacao") or vistoria.get("id") or "vistoria")
+    nome_pasta = normalizar_nome_pasta_vistoria(id_fisc, str(vistoria.get("id") or id_fisc))
     horario_str = agora_brt.strftime("%H:%M:%S")
     nome_exibicao = f"{id_fisc} ({horario_str})"
-    epoch = int(agora_utc.timestamp())
-    chave = (
-        f"{BACKUP_DADOS_PREFIX}/usuarios/{user_seg}/{origem}/"
-        f"{epoch}_{_sanitizar_segmento(id_fisc)}_{agora_brt.strftime('%H-%M-%S')}.json"
-    )
+    chave = f"{BACKUP_ABERTAS_PREFIX}/{nome_pasta}/dados/vistoria.json"
 
     snapshot = {
-        "usuario": user_seg,
+        "autor_usuario": user_seg,
         "origem": origem,
         "nome_exibicao": nome_exibicao,
         "criado_em": agora_utc.isoformat(),
@@ -476,7 +586,7 @@ def salvar_snapshot_lixeira(
     user_seg = _sanitizar_usuario(autor_usuario)
     vid = str(vistoria.get("id") or "sem_id")
     ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    chave = f"{BACKUP_DADOS_PREFIX}/usuarios/{user_seg}/lixeira/{vid}_{ts}.json"
+    chave = f"{BACKUP_ABERTAS_PREFIX}/{normalizar_nome_pasta_vistoria(str(vistoria.get('id_fiscalizacao') or ''), vid)}/dados/vistoria.json"
     snapshot = {
         "excluida_em": datetime.now(timezone.utc).isoformat(),
         "excluida_por": ator_id,
@@ -575,11 +685,14 @@ def executar_backup_fechadas_24h_silencioso(
                 "vistoria": vist_copia,
             }
             try:
+                nome_pasta = normalizar_nome_pasta_vistoria(str(v.get("id_fiscalizacao") or ""), vid)
                 gateway.upload_storage_object(
-                    f"{BACKUP_DADOS_PREFIX}/fechadas/{vid_seg}.json",
+                    f"{BACKUP_FECHADAS_PREFIX}/{nome_pasta}/dados/vistoria.json",
                     json.dumps(snapshot, ensure_ascii=False).encode("utf-8"),
                     content_type="application/json",
                 )
+                if hasattr(gateway, "is_gdrive_active") and gateway.is_gdrive_active():
+                    gateway._drive.touch_folder(["backup", "fechadas", nome_pasta])
                 atualizadas += 1
             except Exception:
                 pass

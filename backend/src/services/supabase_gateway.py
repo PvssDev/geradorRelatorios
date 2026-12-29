@@ -1108,33 +1108,98 @@ class HttpSupabaseGateway:
                 timeout=8.0,
             )
 
-    def delete_vistoria_media_folder(self, vistoria_id: str) -> None:
+    def delete_vistoria_media_folder(
+        self,
+        vistoria_id: str,
+        categoria: str = "abertas",
+        nome_vistoria: Optional[str] = None,
+    ) -> None:
         """Remove a pasta da vistoria no Google Drive (quando ativo)."""
         if not self.is_gdrive_active():
             return
         try:
-            self._drive.delete_vistoria_folder(vistoria_id)
+            self._drive.delete_vistoria_folder(
+                vistoria_id, categoria=categoria, nome_vistoria=nome_vistoria
+            )
         except DriveStorageError as exc:
             logger.warning("Falha ao remover pasta da vistoria %s no Google Drive: %s", vistoria_id, exc)
 
-    def move_vistoria_media_to_backup(
-        self, vistoria_id: str, storage_keys: Optional[List[str]] = None
+    def move_vistoria_media_folder(
+        self,
+        source_candidates: List[List[str]],
+        target_parent_parts: List[str],
+        target_name: str,
+        touch_ttl: bool = False,
+        storage_keys: Optional[List[str]] = None,
+    ) -> bool:
+        """Move uma pasta de vistoria entre pastas do Drive (ex: abertas <-> fechadas)."""
+        if not self.is_gdrive_active():
+            return False
+        try:
+            return self._drive.move_vistoria_folder(
+                source_candidates=source_candidates,
+                target_parent_parts=target_parent_parts,
+                target_name=target_name,
+                touch_ttl=touch_ttl,
+                storage_keys=storage_keys,
+            )
+        except Exception as exc:
+            logger.warning("Falha ao mover pasta para %s no Google Drive: %s", target_name, exc)
+            return False
+
+    def copy_vistoria_media_to_backup(
+        self,
+        backup_categoria: str,
+        nome_vistoria: str,
+        storage_keys: List[str],
+        nomes_por_key: Optional[Dict[str, str]] = None,
     ) -> None:
-        """Move a pasta da vistoria da raiz para backup/vistorias (TTL 24h) ao puxar."""
+        """Copia fotos da vistoria para backup/<categoria>/<nome>/fotos e reinicia TTL 24h."""
         if not self.is_gdrive_active():
             return
         try:
-            self._drive.move_vistoria_to_backup(vistoria_id, storage_keys=storage_keys)
+            self._drive.copy_fotos_to_backup_folder(
+                ["backup", backup_categoria, nome_vistoria],
+                storage_keys=storage_keys,
+                nomes_por_key=nomes_por_key,
+            )
+        except Exception as exc:
+            logger.warning("Falha ao copiar fotos de %s para backup no Google Drive: %s", nome_vistoria, exc)
+
+    def move_vistoria_media_to_backup(
+        self,
+        vistoria_id: str,
+        storage_keys: Optional[List[str]] = None,
+        categoria: str = "abertas",
+        nome_vistoria: Optional[str] = None,
+    ) -> None:
+        """Move a pasta da vistoria da raiz para backup/<categoria>/<nome> (TTL 24h)."""
+        if not self.is_gdrive_active():
+            return
+        try:
+            self._drive.move_vistoria_to_backup(
+                vistoria_id,
+                storage_keys=storage_keys,
+                categoria=categoria,
+                nome_vistoria=nome_vistoria,
+            )
         except Exception as exc:
             logger.warning("Falha ao mover pasta da vistoria %s para backup no Google Drive: %s", vistoria_id, exc)
 
-    def restore_vistoria_media_from_backup(self, vistoria_id: str) -> None:
-        """Restaura a pasta da vistoria de backup/vistorias de volta para a raiz ao reenviar."""
+    def restore_vistoria_media_from_backup(
+        self,
+        vistoria_id: str,
+        categoria: str = "abertas",
+        nome_vistoria: Optional[str] = None,
+    ) -> None:
+        """Restaura a pasta da vistoria de backup/<categoria> de volta para a raiz ao reenviar."""
         if not self.is_gdrive_active():
             return
         try:
-            self._drive.restore_vistoria_from_backup(vistoria_id)
-        except DriveStorageError as exc:
+            self._drive.restore_vistoria_from_backup(
+                vistoria_id, categoria=categoria, nome_vistoria=nome_vistoria
+            )
+        except Exception as exc:
             logger.warning("Falha ao restaurar pasta da vistoria %s do backup no Google Drive: %s", vistoria_id, exc)
 
     def delete_vistoria_transito(self, vistoria_id: str) -> None:

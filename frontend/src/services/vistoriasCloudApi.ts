@@ -443,6 +443,7 @@ export async function enviarVistoriaParaNuvemApi(params: {
         2,
         async (chunk, chunkIdx) => {
           const fd = new FormData();
+          fd.append("id_fiscalizacao", params.idFiscalizacao.slice(0, 115));
           chunk.forEach(({ photo, fileToSend }) => {
             fd.append("files", fileToSend, photo.name);
           });
