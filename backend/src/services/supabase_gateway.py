@@ -77,7 +77,10 @@ class HttpSupabaseGateway:
         self._cache_lock = threading.Lock()
         self._token_cache: Dict[str, Tuple[str, float]] = {}
         self._perfil_cache: Dict[str, Tuple[Dict[str, Any], float]] = {}
+        self._vistoria_cache: Dict[str, Tuple[Optional[Dict[str, Any]], float]] = {}
+        self._fotos_cache: Dict[str, Tuple[List[Dict[str, Any]], float]] = {}
         self._cache_ttl_sec = 25.0
+        self._media_cache_ttl_sec = 20.0
         self._audit_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="arpe-audit")
         self._s3 = S3StorageService()
         self._drive = drive_service or GoogleDriveStorageService()
@@ -907,6 +910,11 @@ class HttpSupabaseGateway:
             raise SupabaseGatewayError("Falha ao enviar arquivo para o Storage privado.", 502)
         return storage_key
 
+    def _invalidate_vistoria_cache(self, vistoria_id: str) -> None:
+        with self._cache_lock:
+            self._vistoria_cache.pop(vistoria_id, None)
+            self._fotos_cache.pop(vistoria_id, None)
+
     def upsert_vistoria_transito(self, record: Dict[str, Any]) -> Dict[str, Any]:
         self._require_configured()
         res = self._client.post(
@@ -918,7 +926,9 @@ class HttpSupabaseGateway:
         if res.status_code not in (200, 201):
             raise SupabaseGatewayError("Falha ao sincronizar vistoria em trânsito.", 400)
         rows = res.json()
-        return rows[0] if rows else record
+        saved = rows[0] if rows else record
+        self._invalidate_vistoria_cache(str(record.get("id") or ""))
+        return saved
 
     def upsert_fotos_temp(self, fotos: List[Dict[str, Any]]) -> None:
         self._require_configured()
@@ -932,6 +942,8 @@ class HttpSupabaseGateway:
         )
         if res.status_code not in (200, 201, 204):
             raise SupabaseGatewayError("Falha ao registrar metadados das fotos temporárias.", 400)
+        with self._cache_lock:
+            self._fotos_cache.clear()
 
     def get_vistorias_transito_versao(
         self, autor_id_filter: Optional[str] = None
@@ -1072,6 +1084,7 @@ class HttpSupabaseGateway:
         )
         if res.status_code not in (200, 204):
             raise SupabaseGatewayError("Falha ao redirecionar autoria da vistoria.", 502)
+        self._invalidate_vistoria_cache(vistoria_id)
 
     def delete_storage_objects(self, storage_keys: List[str]) -> None:
         gdrive_keys = [k for k in storage_keys if is_gdrive_storage_key(k)]
@@ -1213,6 +1226,7 @@ class HttpSupabaseGateway:
         )
         if res.status_code not in (200, 204):
             raise SupabaseGatewayError("Falha ao remover vistoria da nuvem.", 502)
+        self._invalidate_vistoria_cache(vistoria_id)
 
     def claim_and_delete_vistoria_transito(self, vistoria_id: str) -> Optional[Dict[str, Any]]:
         """Remove a vistoria atomicamente no PostgreSQL (RETURNING *) para evitar race condition."""
@@ -1229,6 +1243,7 @@ class HttpSupabaseGateway:
         )
         if res.status_code not in (200, 204):
             raise SupabaseGatewayError("Falha ao remover vistoria da nuvem.", 502)
+        self._invalidate_vistoria_cache(vistoria_id)
         if res.status_code == 204 or not res.content:
             return None
         rows = res.json()
@@ -1236,6 +1251,11 @@ class HttpSupabaseGateway:
 
     def get_vistoria_transito(self, vistoria_id: str) -> Optional[Dict[str, Any]]:
         self._require_configured()
+        now = time.time()
+        with self._cache_lock:
+            cached = self._vistoria_cache.get(vistoria_id)
+            if cached and cached[1] > now:
+                return cached[0]
         res = self._client.get(
             f"{self.base_url}/rest/v1/vistorias_transito",
             headers=self._admin_headers(),
@@ -1249,10 +1269,18 @@ class HttpSupabaseGateway:
         if res.status_code != 200:
             return None
         rows = res.json()
-        return rows[0] if rows else None
+        item = rows[0] if rows else None
+        with self._cache_lock:
+            self._vistoria_cache[vistoria_id] = (item, time.time() + self._media_cache_ttl_sec)
+        return item
 
     def list_fotos_temp_by_vistoria(self, vistoria_id: str) -> List[Dict[str, Any]]:
         self._require_configured()
+        now = time.time()
+        with self._cache_lock:
+            cached = self._fotos_cache.get(vistoria_id)
+            if cached and cached[1] > now:
+                return cached[0]
         res = self._client.get(
             f"{self.base_url}/rest/v1/vistorias_fotos_temp",
             headers=self._admin_headers(),
@@ -1265,7 +1293,10 @@ class HttpSupabaseGateway:
         )
         if res.status_code != 200:
             raise SupabaseGatewayError("Erro ao consultar fotos da vistoria.", 502)
-        return res.json()
+        rows = res.json()
+        with self._cache_lock:
+            self._fotos_cache[vistoria_id] = (rows, time.time() + self._media_cache_ttl_sec)
+        return rows
 
     def update_vistoria_status(
         self,
@@ -1289,6 +1320,7 @@ class HttpSupabaseGateway:
         )
         if res.status_code not in (200, 204):
             raise SupabaseGatewayError("Falha ao atualizar status da vistoria.", 502)
+        self._invalidate_vistoria_cache(vistoria_id)
 
     def update_vistoria_nome(
         self,
@@ -1316,6 +1348,7 @@ class HttpSupabaseGateway:
         )
         if res.status_code not in (200, 204):
             raise SupabaseGatewayError("Falha ao renomear vistoria na nuvem.", 502)
+        self._invalidate_vistoria_cache(vistoria_id)
 
     def delete_fotos_temp_by_vistoria(self, vistoria_id: str) -> None:
         self._require_configured()
@@ -1327,6 +1360,7 @@ class HttpSupabaseGateway:
         )
         if res.status_code not in (200, 204):
             raise SupabaseGatewayError("Falha ao remover metadados de fotos temporárias.", 502)
+        self._invalidate_vistoria_cache(vistoria_id)
 
     def delete_fotos_temp_by_ids(self, foto_ids: List[str]) -> None:
         self._require_configured()

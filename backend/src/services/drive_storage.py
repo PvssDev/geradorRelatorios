@@ -96,6 +96,7 @@ class GoogleDriveStorageService:
         self._token_expires_at: float = 0.0
         self._folder_cache: Dict[str, Any] = {}
         self._folder_cache_ttl: float = 45.0
+        self._restore_checked_cache: Dict[str, float] = {}
 
         self._client = http_client or httpx.Client(
             limits=httpx.Limits(max_connections=32, max_keepalive_connections=16),
@@ -846,6 +847,11 @@ class GoogleDriveStorageService:
     ) -> bool:
         """Se a vistoria existir em backup/<categoria>/<nome>, move de volta para a raiz."""
         nome_alvo = (nome_vistoria or "").strip() or vistoria_id
+        cache_key = f"{categoria}:{nome_alvo}"
+        now = time.time()
+        if self._restore_checked_cache.get(cache_key, 0.0) > now:
+            return False
+        self._restore_checked_cache[cache_key] = now + 30.0
         candidates = [
             ["backup", categoria, nome_alvo],
             ["backup", categoria, vistoria_id],

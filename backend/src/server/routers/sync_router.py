@@ -334,6 +334,7 @@ def concluir_e_expurgar_vistoria(
 @router.delete("/vistorias/{vistoria_id}")
 def remover_vistoria_sincronizada(
     vistoria_id: str,
+    background_tasks: BackgroundTasks,
     request: Request,
     caller: Dict[str, Any] = Depends(get_authenticated_perfil),
     gateway: HttpSupabaseGateway = Depends(get_supabase_gateway),
@@ -363,18 +364,19 @@ def remover_vistoria_sincronizada(
                 detail="Vistoria já foi puxada ou removida da nuvem por outro usuário.",
             )
 
-        lixeira_key = arquivar_vistoria_para_backup(
+        background_tasks.add_task(
+            arquivar_vistoria_para_backup,
             gateway,
-            categoria="abertas",
-            nome_vistoria=nome_vistoria,
-            vistoria_id=vistoria_id,
-            vistoria=vistoria,
-            fotos=fotos,
-            autor_usuario=autor_vistoria,
-            mover_da_raiz=True,
+            "abertas",
+            nome_vistoria,
+            vistoria_id,
+            vistoria,
+            fotos,
+            autor_vistoria,
+            True,
         )
         if not getattr(gateway, "is_gdrive_active", lambda: False)() and storage_keys:
-            gateway.delete_storage_objects(storage_keys)
+            background_tasks.add_task(gateway.delete_storage_objects, storage_keys)
 
         gateway.insert_audit_log(
             ator_id=str(caller["id"]),
@@ -383,7 +385,6 @@ def remover_vistoria_sincronizada(
             ip=client_ip(request),
             detalhes={
                 "fotos_removidas": len(storage_keys),
-                "lixeira_snapshot": lixeira_key,
             },
         )
         return {"ok": True, "removida": True, "fotos_removidas": len(storage_keys)}
@@ -449,15 +450,16 @@ def puxar_vistoria_da_nuvem(
             )
 
         if getattr(gateway, "is_gdrive_active", lambda: False)():
-            arquivar_vistoria_para_backup(
+            background_tasks.add_task(
+                arquivar_vistoria_para_backup,
                 gateway,
-                categoria="abertas",
-                nome_vistoria=str(vistoria.get("id_fiscalizacao") or vistoria_id),
-                vistoria_id=vistoria_id,
-                vistoria=vistoria,
-                fotos=fotos,
-                autor_usuario=str(vistoria.get("autor_usuario") or caller.get("usuario") or "usuario"),
-                mover_da_raiz=True,
+                "abertas",
+                str(vistoria.get("id_fiscalizacao") or vistoria_id),
+                vistoria_id,
+                vistoria,
+                fotos,
+                str(vistoria.get("autor_usuario") or caller.get("usuario") or "usuario"),
+                True,
             )
         elif storage_keys:
             background_tasks.add_task(gateway.delete_storage_objects, storage_keys)
