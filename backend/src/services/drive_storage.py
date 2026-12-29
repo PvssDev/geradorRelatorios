@@ -94,12 +94,48 @@ class GoogleDriveStorageService:
         self._folder_lock = threading.Lock()
         self._access_token: Optional[str] = None
         self._token_expires_at: float = 0.0
-        self._folder_cache: Dict[str, str] = {}
+        self._folder_cache: Dict[str, Any] = {}
+        self._folder_cache_ttl: float = 45.0
 
         self._client = http_client or httpx.Client(
             limits=httpx.Limits(max_connections=32, max_keepalive_connections=16),
             timeout=25.0,
         )
+
+    def _get_cached_folder(self, key: str) -> Optional[str]:
+        entry = self._folder_cache.get(key)
+        if not entry:
+            return None
+        if isinstance(entry, tuple):
+            fid, exp = entry
+            if time.time() < exp:
+                return fid
+            self._folder_cache.pop(key, None)
+            return None
+        return str(entry)
+
+    def _set_cached_folder(self, key: str, fid: str) -> None:
+        self._folder_cache[key] = (fid, time.time() + self._folder_cache_ttl)
+
+    def invalidate_folder_cache(self, prefix: Optional[str] = None) -> None:
+        with self._folder_lock:
+            if not prefix:
+                self._folder_cache.clear()
+            else:
+                for k in [k for k in self._folder_cache if k == prefix or k.startswith(f"{prefix}/")]:
+                    self._folder_cache.pop(k, None)
+
+    def ensure_base_structure(self) -> None:
+        """Garante que abertas, fechadas, backup, backup/abertas e backup/fechadas existam."""
+        if not self.is_configured():
+            return
+        for path_parts in (
+            ["abertas"],
+            ["fechadas"],
+            ["backup", "abertas"],
+            ["backup", "fechadas"],
+        ):
+            self._get_or_create_folder_path(path_parts)
 
     def is_configured(self) -> bool:
         return bool(
@@ -256,7 +292,7 @@ class GoogleDriveStorageService:
             return self.root_folder_id
         cache_key = "/".join(clean_parts)
         with self._folder_lock:
-            cached = self._folder_cache.get(cache_key)
+            cached = self._get_cached_folder(cache_key)
             if cached:
                 return cached
         parent_id = self.root_folder_id
@@ -265,7 +301,7 @@ class GoogleDriveStorageService:
             acc.append(seg)
             sub_key = "/".join(acc)
             with self._folder_lock:
-                sub_cached = self._folder_cache.get(sub_key)
+                sub_cached = self._get_cached_folder(sub_key)
             if sub_cached:
                 parent_id = sub_cached
                 continue
@@ -273,7 +309,7 @@ class GoogleDriveStorageService:
             if not fid:
                 return None
             with self._folder_lock:
-                self._folder_cache[sub_key] = fid
+                self._set_cached_folder(sub_key, fid)
             parent_id = fid
         return parent_id
 
@@ -284,7 +320,7 @@ class GoogleDriveStorageService:
             return self.root_folder_id
         cache_key = "/".join(clean_parts)
         with self._folder_lock:
-            cached = self._folder_cache.get(cache_key)
+            cached = self._get_cached_folder(cache_key)
             if cached:
                 return cached
 
@@ -293,7 +329,7 @@ class GoogleDriveStorageService:
             for seg in clean_parts:
                 acc.append(seg)
                 sub_key = "/".join(acc)
-                sub_cached = self._folder_cache.get(sub_key)
+                sub_cached = self._get_cached_folder(sub_key)
                 if sub_cached:
                     parent_id = sub_cached
                     continue
@@ -316,14 +352,49 @@ class GoogleDriveStorageService:
                             timeout=12.0,
                         )
                     )
+                    if create_res.status_code == 404 and parent_id != self.root_folder_id:
+                        self._folder_cache.clear()
+                        return self._get_or_create_folder_path_uncached(clean_parts)
                     if create_res.status_code not in (200, 201):
                         _, msg = self._parse_drive_error(create_res)
                         raise DriveStorageError(f"Falha ao criar pasta no Google Drive: {msg}", 502)
                     fid = str(create_res.json()["id"])
 
-                self._folder_cache[sub_key] = fid
+                self._set_cached_folder(sub_key, fid)
                 parent_id = fid
             return parent_id
+
+    def _get_or_create_folder_path_uncached(self, clean_parts: List[str]) -> str:
+        parent_id = self.root_folder_id
+        acc: List[str] = []
+        for seg in clean_parts:
+            acc.append(seg)
+            sub_key = "/".join(acc)
+            fid = self._find_child_folder(parent_id, seg)
+            if not fid:
+                create_res = self._request_with_queue(
+                    lambda tok, p_id=parent_id, s=seg: self._client.post(
+                        DRIVE_API_BASE,
+                        headers={
+                            "Authorization": f"Bearer {tok}",
+                            "Content-Type": "application/json",
+                        },
+                        json={
+                            "name": s,
+                            "mimeType": FOLDER_MIME,
+                            "parents": [p_id],
+                        },
+                        params={"fields": "id"},
+                        timeout=12.0,
+                    )
+                )
+                if create_res.status_code not in (200, 201):
+                    _, msg = self._parse_drive_error(create_res)
+                    raise DriveStorageError(f"Falha ao criar pasta no Google Drive: {msg}", 502)
+                fid = str(create_res.json()["id"])
+            self._set_cached_folder(sub_key, fid)
+            parent_id = fid
+        return parent_id
 
     def _get_or_create_folder(self, folder_name: str) -> str:
         return self._get_or_create_folder_path([folder_name])
@@ -353,56 +424,61 @@ class GoogleDriveStorageService:
         parts = self._normalize_path_parts(storage_key)
         folder_parts = parts[:-1]
         file_name = self._sanitize_segment(parts[-1], fallback=f"foto_{int(time.time() * 1000)}.jpg", max_len=140)
-        folder_id = self._get_or_create_folder_path(folder_parts)
+        for attempt in range(2):
+            folder_id = self._get_or_create_folder_path(folder_parts)
 
-        # Para arquivos JSON determinísticos (dados/vistoria.json, _estado_24h.json), atualiza o existente
-        existing_id: Optional[str] = None
-        if file_name.endswith(".json") and (
-            "dados" in folder_parts
-            or (parts[0] == "backup" and (file_name == "_estado_24h.json" or "fechadas" in folder_parts))
-        ):
-            existing_id = self._find_file_in_folder(folder_id, file_name)
+            # Para arquivos JSON determinísticos (dados/vistoria.json, _estado_24h.json), atualiza o existente
+            existing_id: Optional[str] = None
+            if file_name.endswith(".json") and (
+                "dados" in folder_parts
+                or (parts[0] == "backup" and (file_name == "_estado_24h.json" or "fechadas" in folder_parts))
+            ):
+                existing_id = self._find_file_in_folder(folder_id, file_name)
 
-        metadata = {"name": file_name}
-        if not existing_id:
-            metadata["parents"] = [folder_id]
-        metadata_json = json.dumps(metadata).encode("utf-8")
+            metadata = {"name": file_name}
+            if not existing_id:
+                metadata["parents"] = [folder_id]
+            metadata_json = json.dumps(metadata).encode("utf-8")
 
-        boundary = f"arpe_drive_{int(time.time() * 1000)}_{random.randint(1000, 9999)}"
-        body = (
-            f"--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n".encode("utf-8")
-            + metadata_json
-            + f"\r\n--{boundary}\r\nContent-Type: {content_type}\r\n\r\n".encode("utf-8")
-            + data
-            + f"\r\n--{boundary}--\r\n".encode("utf-8")
-        )
-
-        if existing_id:
-            res = self._request_with_queue(
-                lambda tok, fid=existing_id: self._client.patch(
-                    f"{DRIVE_UPLOAD_BASE}/{fid}",
-                    headers={
-                        "Authorization": f"Bearer {tok}",
-                        "Content-Type": f"multipart/related; boundary={boundary}",
-                    },
-                    params={"uploadType": "multipart", "fields": "id"},
-                    content=body,
-                    timeout=30.0,
-                )
+            boundary = f"arpe_drive_{int(time.time() * 1000)}_{random.randint(1000, 9999)}"
+            body = (
+                f"--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n".encode("utf-8")
+                + metadata_json
+                + f"\r\n--{boundary}\r\nContent-Type: {content_type}\r\n\r\n".encode("utf-8")
+                + data
+                + f"\r\n--{boundary}--\r\n".encode("utf-8")
             )
-        else:
-            res = self._request_with_queue(
-                lambda tok: self._client.post(
-                    DRIVE_UPLOAD_BASE,
-                    headers={
-                        "Authorization": f"Bearer {tok}",
-                        "Content-Type": f"multipart/related; boundary={boundary}",
-                    },
-                    params={"uploadType": "multipart", "fields": "id"},
-                    content=body,
-                    timeout=30.0,
+
+            if existing_id:
+                res = self._request_with_queue(
+                    lambda tok, fid=existing_id: self._client.patch(
+                        f"{DRIVE_UPLOAD_BASE}/{fid}",
+                        headers={
+                            "Authorization": f"Bearer {tok}",
+                            "Content-Type": f"multipart/related; boundary={boundary}",
+                        },
+                        params={"uploadType": "multipart", "fields": "id"},
+                        content=body,
+                        timeout=30.0,
+                    )
                 )
-            )
+            else:
+                res = self._request_with_queue(
+                    lambda tok: self._client.post(
+                        DRIVE_UPLOAD_BASE,
+                        headers={
+                            "Authorization": f"Bearer {tok}",
+                            "Content-Type": f"multipart/related; boundary={boundary}",
+                        },
+                        params={"uploadType": "multipart", "fields": "id"},
+                        content=body,
+                        timeout=30.0,
+                    )
+                )
+            if res.status_code == 404 and attempt == 0:
+                self.invalidate_folder_cache()
+                continue
+            break
         if res.status_code not in (200, 201):
             _, msg = self._parse_drive_error(res)
             raise DriveStorageError(f"Falha ao enviar arquivo para o Google Drive: {msg}", 502)
@@ -705,10 +781,13 @@ class GoogleDriveStorageService:
 
         with self._folder_lock:
             self._folder_cache = {
-                k: v for k, v in self._folder_cache.items() if v != folder_id
+                k: v for k, v in self._folder_cache.items()
+                if (v[0] if isinstance(v, tuple) else v) != folder_id
             }
             if res.status_code in (200, 201):
-                self._folder_cache["/".join([*target_parent_parts, safe_target])] = folder_id
+                self._set_cached_folder("/".join([*target_parent_parts, safe_target]), folder_id)
+        if res.status_code == 404:
+            self.invalidate_folder_cache()
         return res.status_code in (200, 201)
 
     def copy_fotos_to_backup_folder(

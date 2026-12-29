@@ -159,6 +159,11 @@ def limpar_backups_daily_expirados(gateway: HttpSupabaseGateway) -> int:
     """Remove automaticamente pastas em backup/abertas e backup/fechadas (>= 24h sem modificação)."""
     if not gateway.is_configured():
         return 0
+    if hasattr(gateway, "is_gdrive_active") and gateway.is_gdrive_active():
+        try:
+            gateway._drive.ensure_base_structure()
+        except Exception:
+            pass
     agora = datetime.now(timezone.utc).timestamp()
     removidos = _limpar_fotos_backup_expiradas(gateway, BACKUP_ABERTAS_PREFIX, agora)
     removidos += _limpar_fotos_backup_expiradas(gateway, BACKUP_FECHADAS_PREFIX, agora)
