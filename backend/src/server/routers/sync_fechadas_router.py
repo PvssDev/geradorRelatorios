@@ -4,7 +4,7 @@
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, UploadFile
 
 from core.rules.auth_sync_rules import (
     aplicar_nome_em_payload_json,
@@ -20,6 +20,7 @@ from server.auth_sync_schemas import (
     ModalidadeLiteral,
 )
 from server.dependencies.auth_deps import get_authenticated_perfil
+from services.backup_service import executar_backup_fechadas_24h_silencioso
 from services.monitoramento_service import extrair_vistoria_fechada_de_docx
 from services.supabase_gateway import HttpSupabaseGateway, SupabaseGatewayError, get_supabase_gateway
 from services.sync_vistorias_service import (
@@ -42,7 +43,7 @@ def listar_vistorias_fechadas(
     gateway: HttpSupabaseGateway = Depends(get_supabase_gateway),
 ):
     try:
-        rows = gateway.list_vistorias_transito(autor_id_filter=None)
+        rows = gateway.list_vistorias_transito(autor_id_filter=None, include_emitida=True)
         fechadas = [r for r in rows if eh_vistoria_fechada(r)]
         if concessao:
             fechadas = [r for r in fechadas if r.get("concessao") == concessao]
@@ -66,7 +67,7 @@ def preview_fechamento_vistoria(
             raise HTTPException(status_code=404, detail="Vistoria não encontrada.")
         garantir_nao_fechada(vistoria)
 
-        todas = gateway.list_vistorias_transito(autor_id_filter=None)
+        todas = gateway.list_vistorias_transito(autor_id_filter=None, include_emitida=True)
         fechadas = [r for r in todas if eh_vistoria_fechada(r)]
         sugestao = sugerir_proximo_fechamento(vistoria, fechadas, fiscalizacao_origem)
 
@@ -109,6 +110,7 @@ def preview_fechamento_vistoria(
 def fechar_vistoria_nuvem(
     vistoria_id: str,
     payload: FecharVistoriaRequestSchema,
+    background_tasks: BackgroundTasks,
     request: Request,
     caller: Dict[str, Any] = Depends(get_authenticated_perfil),
     gateway: HttpSupabaseGateway = Depends(get_supabase_gateway),
@@ -120,6 +122,11 @@ def fechar_vistoria_nuvem(
         garantir_nao_fechada(vistoria)
 
         is_adm = caller["role"] == "adm"
+        if str(vistoria.get("autor_id")) != str(caller["id"]) and not is_adm:
+            raise HTTPException(
+                status_code=403,
+                detail="Apenas o proprietário ou o ADM pode fechar esta vistoria.",
+            )
         now_iso = datetime.now(timezone.utc).isoformat()
         caller_nome = str(caller.get("nome_completo") or caller.get("usuario") or "")
 
@@ -172,7 +179,7 @@ def fechar_vistoria_nuvem(
                 "alvo_id": str(alvo["id"]),
             }
 
-        todas = gateway.list_vistorias_transito(autor_id_filter=None)
+        todas = gateway.list_vistorias_transito(autor_id_filter=None, include_emitida=True)
         fechadas = [r for r in todas if eh_vistoria_fechada(r)]
         sug = sugerir_proximo_fechamento(vistoria, fechadas, payload.fiscalizacao_origem)
         nome_fechado = str(sug["nome_fechado"])
@@ -206,6 +213,7 @@ def fechar_vistoria_nuvem(
             ip=client_ip(request),
             detalhes={"id_fiscalizacao": nome_fechado},
         )
+        background_tasks.add_task(executar_backup_fechadas_24h_silencioso, gateway, True)
         return {
             "ok": True,
             "fechada": True,

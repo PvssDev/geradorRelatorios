@@ -107,6 +107,7 @@ def emitir_presigned_upload_lote(
         ):
             raise HTTPException(status_code=403, detail="Sem permissão para anexar fotos nesta vistoria.")
 
+        gateway.restore_vistoria_media_from_backup(payload.vistoria_id)
         chaves = [gerar_storage_key_segura(payload.vistoria_id) for _ in payload.arquivos]
         total_bytes = sum(int(arq.tamanho_kb) for arq in payload.arquivos) * 1024
         batch_fn = getattr(gateway, "create_presigned_upload_urls_batch", None)
@@ -157,6 +158,7 @@ async def upload_fotos_lote_proxy(
         ):
             raise HTTPException(status_code=403, detail="Sem permissão para anexar fotos nesta vistoria.")
 
+        gateway.restore_vistoria_media_from_backup(vistoria_id)
         itens_leitura: List[tuple[str, str, int, bytes, str]] = []
         for upload in files:
             nome_arq = str(upload.filename or "foto.jpg")

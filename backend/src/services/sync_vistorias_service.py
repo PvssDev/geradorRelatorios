@@ -225,7 +225,7 @@ def importar_vistoria_fechada_docx(
 ) -> Dict[str, Any]:
     """Cria uma vistoria fechada na nuvem a partir de um .docx extraído."""
     vistoria_id = f"v-imp-{uuid4().hex[:12]}"
-    todas = gateway.list_vistorias_transito(autor_id_filter=None)
+    todas = gateway.list_vistorias_transito(autor_id_filter=None, include_emitida=True)
     fechadas = [r for r in todas if eh_vistoria_fechada(r)]
 
     sug = sugerir_proximo_fechamento(

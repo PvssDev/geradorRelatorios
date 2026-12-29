@@ -20,6 +20,7 @@ _ultima_execucao_fechadas_ts: float = 0.0
 
 BACKUP_DADOS_PREFIX = "backup/dados"
 BACKUP_FOTOS_PREFIX = "backup/fotos"
+BACKUP_VISTORIAS_PREFIX = "backup/vistorias"
 
 
 def _sanitizar_segmento(raw: str, fallback: str = "item") -> str:
@@ -153,11 +154,12 @@ def _limpar_fotos_backup_expiradas(gateway: HttpSupabaseGateway, prefixo_fotos: 
 
 
 def limpar_backups_daily_expirados(gateway: HttpSupabaseGateway) -> int:
-    """Remove automaticamente backups e pastas de fotos (>= 24h sem atualização)."""
+    """Remove automaticamente backups, vistorias em backup (>=24h) e pastas expiradas."""
     if not gateway.is_configured():
         return 0
     agora = datetime.now(timezone.utc).timestamp()
     removidos = _limpar_prefixo_expirado(gateway, f"{BACKUP_DADOS_PREFIX}/snapshots_adm", agora)
+    removidos += _limpar_fotos_backup_expiradas(gateway, BACKUP_VISTORIAS_PREFIX, agora)
     removidos += _limpar_fotos_backup_expiradas(gateway, BACKUP_FOTOS_PREFIX, agora)
     for usuario in _listar_usuarios_com_backup(gateway):
         removidos += _limpar_prefixo_expirado(gateway, f"{BACKUP_DADOS_PREFIX}/{usuario}/daily_nuvem", agora)
@@ -506,9 +508,12 @@ def _strip_b64_payload(payload: Any) -> Any:
     return copia
 
 
-def executar_backup_fechadas_24h_silencioso(gateway: HttpSupabaseGateway) -> int:
+def executar_backup_fechadas_24h_silencioso(
+    gateway: HttpSupabaseGateway,
+    force: bool = False,
+) -> int:
     """
-    Backup silencioso das vistorias fechadas a cada 24h.
+    Backup silencioso das vistorias fechadas a cada 24h (ou imediato com force=True).
     Salva apenas as vistorias fechadas cujo 'atualizado_em' mudou desde a última execução,
     mantendo chave única por vistoria (evita duplicação entre usuários).
     """
@@ -516,11 +521,11 @@ def executar_backup_fechadas_24h_silencioso(gateway: HttpSupabaseGateway) -> int
     if not gateway.is_configured():
         return 0
     agora = datetime.now(timezone.utc).timestamp()
-    if (agora - _ultima_execucao_fechadas_ts) < FECHADAS_BACKUP_INTERVAL_SEGUNDOS:
+    if not force and (agora - _ultima_execucao_fechadas_ts) < FECHADAS_BACKUP_INTERVAL_SEGUNDOS:
         return 0
 
     with _backup_lock:
-        if (agora - _ultima_execucao_fechadas_ts) < FECHADAS_BACKUP_INTERVAL_SEGUNDOS:
+        if not force and (agora - _ultima_execucao_fechadas_ts) < FECHADAS_BACKUP_INTERVAL_SEGUNDOS:
             return 0
         _ultima_execucao_fechadas_ts = agora
 
@@ -536,13 +541,13 @@ def executar_backup_fechadas_24h_silencioso(gateway: HttpSupabaseGateway) -> int
         except Exception:
             pass
 
-        if (agora - float(estado["ultima_execucao_ts"])) < FECHADAS_BACKUP_INTERVAL_SEGUNDOS:
+        if not force and (agora - float(estado["ultima_execucao_ts"])) < FECHADAS_BACKUP_INTERVAL_SEGUNDOS:
             _ultima_execucao_fechadas_ts = float(estado["ultima_execucao_ts"])
             return 0
 
         try:
             from core.rules.auth_sync_rules import eh_vistoria_fechada
-            rows = gateway.list_vistorias_transito(autor_id_filter=None)
+            rows = gateway.list_vistorias_transito(autor_id_filter=None, include_emitida=True)
             fechadas = [r for r in rows if eh_vistoria_fechada(r)]
         except Exception:
             return 0

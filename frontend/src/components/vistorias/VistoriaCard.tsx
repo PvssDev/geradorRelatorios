@@ -101,6 +101,7 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
     !isOwner;
   const podePuxarNuvem = item.origemTipo === "nuvem" && (isOwner || isAdm);
   const podeRemoverNuvem = item.origemTipo === "nuvem" && (isOwner || isAdm);
+  const podeFecharNuvem = item.origemTipo === "nuvem" && (isOwner || isAdm);
 
   const [editandoNome, setEditandoNome] = useState(false);
   const [rascunhoNome, setRascunhoNome] = useState(item.idFiscalizacao);
@@ -358,7 +359,7 @@ export const VistoriaCard: React.FC<VistoriaCardProps> = ({
                   </span>
                 )}
 
-                {!fechadaMode && item.origemTipo === "nuvem" && onFecharVistoria && (
+                {!fechadaMode && podeFecharNuvem && onFecharVistoria && (
                   <button
                     type="button"
                     disabled={isBusy || emEdicaoPorOutro}

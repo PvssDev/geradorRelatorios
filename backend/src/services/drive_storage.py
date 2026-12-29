@@ -218,16 +218,14 @@ class GoogleDriveStorageService:
     def _normalize_path_parts(storage_key: str) -> List[str]:
         parts = [p.strip() for p in str(storage_key or "").strip().split("/") if p.strip()]
         if not parts:
-            return ["vistorias_ativas", "geral", f"foto_{int(time.time() * 1000)}.jpg"]
+            return ["geral", f"foto_{int(time.time() * 1000)}.jpg"]
         if parts[0] in ("backup", "_backups"):
             if parts[0] == "_backups":
                 parts = ["backup", *parts[1:]]
             return parts
-        if parts[0] == "vistorias_ativas":
-            return parts
         if len(parts) == 1:
-            return ["vistorias_ativas", "geral", parts[0]]
-        return ["vistorias_ativas", *parts]
+            return ["geral", parts[0]]
+        return parts
 
     def _find_child_folder(self, parent_id: str, folder_name: str) -> Optional[str]:
         safe_name = self._sanitize_segment(folder_name)
@@ -595,20 +593,120 @@ class GoogleDriveStorageService:
             if res.status_code not in (200, 204, 404):
                 logger.warning("Falha ao remover arquivo %s no Google Drive (status=%s).", file_id, res.status_code)
 
+    def move_vistoria_to_backup(self, vistoria_id: str) -> bool:
+        """
+        Move a pasta da vistoria da raiz para backup/vistorias/<vistoria_id>
+        reiniciando o TTL de 24h (zero duplicação de espaço e remove da raiz).
+        """
+        if not self.is_configured():
+            return False
+        safe_name = self._sanitize_segment(vistoria_id, fallback="")
+        if not safe_name:
+            return False
+
+        parent_id = self.root_folder_id
+        folder_id = self._find_child_folder(self.root_folder_id, safe_name)
+        if not folder_id:
+            vativas_id = self._find_child_folder(self.root_folder_id, "vistorias_ativas")
+            if vativas_id:
+                folder_id = self._find_child_folder(vativas_id, safe_name)
+                if folder_id:
+                    parent_id = vativas_id
+        if not folder_id:
+            return False
+
+        backup_vistorias_id = self._get_or_create_folder_path(["backup", "vistorias"])
+        existing_backup = self._find_child_folder(backup_vistorias_id, safe_name)
+        if existing_backup and existing_backup != folder_id:
+            self.delete_folder_by_id(existing_backup, cache_prefix=f"backup/vistorias/{safe_name}")
+
+        now_epoch = str(int(time.time()))
+        res = self._request_with_queue(
+            lambda tok: self._client.patch(
+                f"{DRIVE_API_BASE}/{folder_id}",
+                headers={
+                    "Authorization": f"Bearer {tok}",
+                    "Content-Type": "application/json",
+                },
+                params={
+                    "addParents": backup_vistorias_id,
+                    "removeParents": parent_id,
+                    "fields": "id",
+                },
+                json={"appProperties": {"backup_updated_at": now_epoch}},
+                timeout=15.0,
+            )
+        )
+        with self._folder_lock:
+            self._folder_cache.pop(safe_name, None)
+            self._folder_cache.pop(f"vistorias_ativas/{safe_name}", None)
+            if res.status_code in (200, 201):
+                self._folder_cache[f"backup/vistorias/{safe_name}"] = folder_id
+        if res.status_code not in (200, 201):
+            logger.warning("Falha ao mover vistoria %s para backup/vistorias (status=%s).", safe_name, res.status_code)
+            return False
+        return True
+
+    def restore_vistoria_from_backup(self, vistoria_id: str) -> bool:
+        """
+        Se a vistoria existir em backup/vistorias/<id> e for reenviada,
+        move de volta para a raiz e remove de backup/vistorias.
+        """
+        if not self.is_configured():
+            return False
+        safe_name = self._sanitize_segment(vistoria_id, fallback="")
+        if not safe_name:
+            return False
+
+        backup_vistorias_id = self._find_folder_path(["backup", "vistorias"])
+        if not backup_vistorias_id:
+            return False
+        backup_folder_id = self._find_child_folder(backup_vistorias_id, safe_name)
+        if not backup_folder_id:
+            return False
+
+        root_existing = self._find_child_folder(self.root_folder_id, safe_name)
+        if root_existing and root_existing != backup_folder_id:
+            self.delete_folder_by_id(backup_folder_id, cache_prefix=f"backup/vistorias/{safe_name}")
+            return False
+
+        res = self._request_with_queue(
+            lambda tok: self._client.patch(
+                f"{DRIVE_API_BASE}/{backup_folder_id}",
+                headers={
+                    "Authorization": f"Bearer {tok}",
+                    "Content-Type": "application/json",
+                },
+                params={
+                    "addParents": self.root_folder_id,
+                    "removeParents": backup_vistorias_id,
+                    "fields": "id",
+                },
+                json={},
+                timeout=15.0,
+            )
+        )
+        with self._folder_lock:
+            self._folder_cache.pop(f"backup/vistorias/{safe_name}", None)
+            if res.status_code in (200, 201):
+                self._folder_cache[safe_name] = backup_folder_id
+        if res.status_code not in (200, 201):
+            logger.warning("Falha ao restaurar vistoria %s de backup para raiz (status=%s).", safe_name, res.status_code)
+            return False
+        return True
+
     def delete_vistoria_folder(self, vistoria_id: str) -> None:
-        """Remove a pasta ativa da vistoria (vistorias_ativas/<id>) sem tocar em backup/fotos."""
+        """Remove a pasta ativa da vistoria da raiz (ou vistorias_ativas) no Google Drive."""
         if not self.is_configured():
             return
         safe_name = self._sanitize_segment(vistoria_id, fallback="")
         if not safe_name:
             return
 
-        # 1. Pasta organizada em vistorias_ativas/<vistoria_id>
-        folder_id = self._find_folder_path(["vistorias_ativas", safe_name])
-        if folder_id:
-            self.delete_folder_by_id(folder_id, cache_prefix=f"vistorias_ativas/{safe_name}")
+        root_id = self._find_child_folder(self.root_folder_id, safe_name)
+        if root_id:
+            self.delete_folder_by_id(root_id, cache_prefix=safe_name)
 
-        # 2. Fallback legado caso exista pasta diretamente na raiz
-        legacy_id = self._find_child_folder(self.root_folder_id, safe_name)
-        if legacy_id:
-            self.delete_folder_by_id(legacy_id, cache_prefix=safe_name)
+        vativas_id = self._find_folder_path(["vistorias_ativas", safe_name])
+        if vativas_id:
+            self.delete_folder_by_id(vativas_id, cache_prefix=f"vistorias_ativas/{safe_name}")

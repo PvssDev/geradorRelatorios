@@ -39,7 +39,6 @@ from services.backup_service import (
     preparar_presign_fotos_backup_local,
     salvar_backup_vistoria_entrada,
     salvar_snapshot_lixeira,
-    sincronizar_fotos_backup_vistoria,
 )
 from services.supabase_gateway import HttpSupabaseGateway, SupabaseGatewayError, get_supabase_gateway
 from services.sync_vistorias_service import (
@@ -154,12 +153,7 @@ def sincronizar_vistoria_finalizada(
             )
             autor_user = str((autor_perfil or caller).get("usuario") or "usuario")
             fotos_dicts = [f.model_dump() for f in payload.fotos]
-            sincronizar_fotos_backup_vistoria(
-                gateway,
-                vistoria_id=payload.id,
-                id_fiscalizacao=id_fiscalizacao_final,
-                fotos=fotos_dicts,
-            )
+            gateway.restore_vistoria_media_from_backup(payload.id)
             salvar_backup_vistoria_entrada(
                 gateway,
                 saved,
@@ -445,7 +439,7 @@ def puxar_vistoria_da_nuvem(
             )
 
         if getattr(gateway, "is_gdrive_active", lambda: False)():
-            background_tasks.add_task(gateway.delete_vistoria_media_folder, vistoria_id)
+            background_tasks.add_task(gateway.move_vistoria_media_to_backup, vistoria_id)
         elif storage_keys:
             background_tasks.add_task(gateway.delete_storage_objects, storage_keys)
 
