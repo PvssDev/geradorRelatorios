@@ -240,14 +240,17 @@ def arquivar_vistoria_para_backup(
     }
 
     if hasattr(gateway, "is_gdrive_active") and gateway.is_gdrive_active():
+        moved = False
         if mover_da_raiz:
-            gateway.move_vistoria_media_to_backup(
-                vistoria_id,
-                storage_keys=storage_keys,
-                categoria=categoria,
-                nome_vistoria=nome_pasta,
+            moved = bool(
+                gateway.move_vistoria_media_to_backup(
+                    vistoria_id,
+                    storage_keys=storage_keys,
+                    categoria=categoria,
+                    nome_vistoria=nome_pasta,
+                )
             )
-        else:
+        if (not moved) and storage_keys:
             gateway.copy_vistoria_media_to_backup(
                 backup_categoria=categoria,
                 nome_vistoria=nome_pasta,
@@ -644,7 +647,7 @@ def executar_backup_fechadas_24h_silencioso(
             return 0
         _ultima_execucao_fechadas_ts = agora
 
-        estado_key = f"{BACKUP_DADOS_PREFIX}/fechadas/_estado_24h.json"
+        estado_key = f"{BACKUP_FECHADAS_PREFIX}/_estado_24h.json"
         estado: Dict[str, Any] = {"ultima_execucao_ts": 0.0, "versoes": {}}
         try:
             raw_bytes, _ = gateway.download_storage_object(estado_key)

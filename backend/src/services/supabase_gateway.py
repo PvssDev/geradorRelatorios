@@ -1172,12 +1172,12 @@ class HttpSupabaseGateway:
         storage_keys: Optional[List[str]] = None,
         categoria: str = "abertas",
         nome_vistoria: Optional[str] = None,
-    ) -> None:
+    ) -> bool:
         """Move a pasta da vistoria da raiz para backup/<categoria>/<nome> (TTL 24h)."""
         if not self.is_gdrive_active():
-            return
+            return False
         try:
-            self._drive.move_vistoria_to_backup(
+            return self._drive.move_vistoria_to_backup(
                 vistoria_id,
                 storage_keys=storage_keys,
                 categoria=categoria,
@@ -1185,6 +1185,7 @@ class HttpSupabaseGateway:
             )
         except Exception as exc:
             logger.warning("Falha ao mover pasta da vistoria %s para backup no Google Drive: %s", vistoria_id, exc)
+            return False
 
     def restore_vistoria_media_from_backup(
         self,
