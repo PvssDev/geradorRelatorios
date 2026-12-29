@@ -16,7 +16,7 @@ import {
 import { InspectionSessionSnapshot } from "../store/useReportStore";
 import { UserRole } from "../types/auth.types";
 
-export const NUVEM_EM_MANUTENCAO = false;
+export const NUVEM_EM_MANUTENCAO = true;
 export const NUVEM_MANUTENCAO_MSG =
   "Vistorias na nuvem em manutenção. Toda interação com a nuvem está temporariamente bloqueada.";
 
