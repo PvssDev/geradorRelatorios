@@ -425,25 +425,6 @@ export const UploadPanel: React.FC<UploadPanelProps> = () => {
         </div>
       )}
 
-      {isMonitoring && (
-        <div className="mb-3 flex items-center justify-end">
-          <button
-            type="button"
-            onClick={() => setEditOldMediaMode((prev) => !prev)}
-            aria-pressed={editOldMediaMode}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all duration-200 ${
-              editOldMediaMode
-                ? "border-amber-500 bg-amber-500 text-white shadow-sm hover:bg-amber-600"
-                : "border-border bg-card text-foreground hover:border-primary hover:text-primary"
-            }`}
-            title="Alternar entre Fotos Recentes e Antigas e Recentes"
-          >
-            <Pencil className="h-3.5 w-3.5" />
-            {editOldMediaMode ? "Antigas e Recentes" : "Fotos Recentes"}
-          </button>
-        </div>
-      )}
-
       {isMonitoring && editOldMediaMode ? (
         <div
           key="monitoring-edit-media"
@@ -533,22 +514,41 @@ export const UploadPanel: React.FC<UploadPanelProps> = () => {
         </label>
       )}
 
-      <label className="mt-4 flex items-center gap-3 text-sm cursor-pointer">
-        <button
-          type="button"
-          role="switch"
-          aria-checked={compressImages}
-          onClick={() => setCompressImages(!compressImages)}
-          className={`relative h-6 w-11 shrink-0 rounded-full transition ${compressImages ? "bg-accent" : "bg-border"
-            }`}
-        >
-          <span
-            className={`absolute top-0.5 h-5 w-5 rounded-full bg-card shadow transition-all ${compressImages ? "left-5" : "left-0.5"
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+        <label className="flex items-center gap-3 text-sm cursor-pointer">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={compressImages}
+            onClick={() => setCompressImages(!compressImages)}
+            className={`relative h-6 w-11 shrink-0 rounded-full transition ${compressImages ? "bg-accent" : "bg-border"
               }`}
-          />
-        </button>
-        Otimizar e comprimir imagens automaticamente para o Word (limite de 500 KB)
-      </label>
+          >
+            <span
+              className={`absolute top-0.5 h-5 w-5 rounded-full bg-card shadow transition-all ${compressImages ? "left-5" : "left-0.5"
+                }`}
+            />
+          </button>
+          Otimizar e comprimir imagens automaticamente
+        </label>
+
+        {isMonitoring && (
+          <button
+            type="button"
+            onClick={() => setEditOldMediaMode((prev) => !prev)}
+            aria-pressed={editOldMediaMode}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all duration-200 ${
+              editOldMediaMode
+                ? "border-amber-500 bg-amber-500 text-white shadow-sm hover:bg-amber-600"
+                : "border-border bg-card text-foreground hover:border-primary hover:text-primary"
+            }`}
+            title="Alternar entre Fotos Recentes e Antigas e Recentes"
+          >
+            <Pencil className="h-3.5 w-3.5" />
+            {editOldMediaMode ? "Antigas e Recentes" : "Fotos Recentes"}
+          </button>
+        )}
+      </div>
 
       {ws.photos.length === 0 && (!isMonitoring || ws.oldPhotosToMatch.length === 0) && (
         <div className="mt-4 flex items-center justify-center gap-2 rounded-xl border border-dashed border-primary/30 bg-primary/5 p-3.5 text-xs text-foreground font-medium">

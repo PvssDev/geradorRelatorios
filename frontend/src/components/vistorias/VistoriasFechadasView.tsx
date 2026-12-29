@@ -114,6 +114,7 @@ export const VistoriasFechadasView: React.FC<VistoriasFechadasViewProps> = ({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [gruposFechados, setGruposFechados] = useState<Record<string, boolean>>({});
   const [showImportModal, setShowImportModal] = useState(false);
+  const [showAcervoInfo, setShowAcervoInfo] = useState(false);
   const ultimaAssinaturaRef = useRef<string | null>(null);
 
   const carregar = useCallback(async (silencioso = false) => {
@@ -500,13 +501,53 @@ export const VistoriasFechadasView: React.FC<VistoriasFechadasViewProps> = ({
               <p className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-slate-blue">
                 ACERVO REGULATÓRIO IMUTÁVEL
               </p>
-              <div className="flex items-center gap-2.5">
+              <div className="relative inline-flex items-start gap-1">
                 <h1 className="text-xl font-extrabold tracking-tight text-navy sm:text-2xl">
                   Vistorias Fechadas
                 </h1>
-                <span className="rounded-full bg-navy px-2.5 py-0.5 text-xs font-extrabold text-white">
-                  {itens.length}
-                </span>
+                <AppTooltip
+                  content="Cada vistoria permanece liberada para gerar relatórios, baixar fotos, copiar ou quebrar enquanto não houver 2 monitoramentos posteriores vinculados à mesma fiscalização. Após o 2º monitoramento posterior, passa para consulta e histórico, podendo apenas ser substituída."
+                  speed="normal"
+                >
+                  <button
+                    type="button"
+                    aria-label="Informações sobre o acervo de vistorias fechadas"
+                    onClick={() => setShowAcervoInfo((prev) => !prev)}
+                    className="-mt-0.5 ml-0.5 inline-flex h-4 w-4 items-center justify-center rounded-full text-slate-blue/80 hover:bg-sky-100 hover:text-navy transition-colors"
+                  >
+                    <Info className="h-3.5 w-3.5" />
+                  </button>
+                </AppTooltip>
+
+                {showAcervoInfo && (
+                  <div
+                    role="dialog"
+                    className="absolute left-0 top-full z-50 mt-2 w-80 sm:w-96 rounded-2xl border border-sky-200 bg-white p-3.5 text-xs text-slate-700 shadow-xl animate-in fade-in slide-in-from-top-1 duration-150"
+                  >
+                    <div className="mb-1 flex items-center justify-between gap-2">
+                      <span className="font-extrabold text-navy">
+                        Como funciona o acervo fechado
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowAcervoInfo(false)}
+                        aria-label="Fechar informação"
+                        className="rounded-full p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <p className="leading-relaxed">
+                      Cada vistoria permanece liberada para gerar relatórios,
+                      baixar fotos, copiar ou quebrar enquanto não houver{" "}
+                      <strong>2 monitoramentos posteriores</strong> vinculados à
+                      mesma fiscalização. Após a entrada do 2º monitoramento
+                      posterior, a vistoria anterior passa a ficar apenas para
+                      consulta e indicadores do painel, podendo somente ser
+                      substituída.
+                    </p>
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -582,19 +623,6 @@ export const VistoriasFechadasView: React.FC<VistoriasFechadasViewProps> = ({
                 {erro}
               </div>
             )}
-
-            <div className="mb-5 flex items-start gap-2.5 rounded-2xl border border-sky-200/80 bg-sky-50/70 px-4 py-3 text-xs text-sky-950">
-              <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-600" />
-              <p className="leading-relaxed">
-                <strong>Como funciona o acervo fechado:</strong> cada vistoria
-                permanece liberada para gerar relatórios, baixar fotos, copiar ou
-                quebrar enquanto não houver{" "}
-                <strong>2 monitoramentos posteriores</strong> vinculados à mesma
-                fiscalização. Após a entrada do 2º monitoramento posterior, a
-                vistoria anterior passa a ficar apenas para consulta e
-                indicadores do painel, podendo somente ser substituída.
-              </p>
-            </div>
 
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
           {CONCESSOES.map((conc) => {
