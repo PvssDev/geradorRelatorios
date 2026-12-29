@@ -163,8 +163,23 @@ export function sortPhotosList(
     copy.sort((a, b) => compararNomesNatural(a.name, b.name));
   } else if (sortOption === "Nome (Z-A / 9-0)") {
     copy.sort((a, b) => compararNomesNatural(b.name, a.name));
-  } else {
+  } else if (sortOption === "Ordem de Upload") {
     copy.sort((a, b) => a.uploadOrder - b.uploadOrder);
+  }
+  return copy;
+}
+
+export function sortOldPhotosList(
+  items: MonitoramentoAnteriorItem[],
+  sortOption: SortOption
+): MonitoramentoAnteriorItem[] {
+  const copy = [...items];
+  const labelOf = (it: MonitoramentoAnteriorItem) =>
+    (it.display_label || it.id_nc || it.old_photo_path || "").trim();
+  if (sortOption === "Nome (A-Z / 0-9)") {
+    copy.sort((a, b) => compararNomesNatural(labelOf(a), labelOf(b)));
+  } else if (sortOption === "Nome (Z-A / 9-0)") {
+    copy.sort((a, b) => compararNomesNatural(labelOf(b), labelOf(a)));
   }
   return copy;
 }

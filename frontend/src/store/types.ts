@@ -19,6 +19,7 @@ export interface InspectionSessionSnapshot {
   registrosNc: RegistroNcItem[];
   photos: UploadedPhotoItem[];
   sortOption: SortOption;
+  oldSortOption?: SortOption;
   carouselIndex: number;
   monitoringNewPhotoName: string;
   pistaPersistida: string;
@@ -41,6 +42,7 @@ export interface ModalityWorkspaceState {
   photosByFiscalizacao: Record<string, UploadedPhotoItem[]>;
   sessionsById: Record<string, InspectionSessionSnapshot>;
   sortOption: SortOption;
+  oldSortOption?: SortOption;
   carouselIndex: number;
   pistaPersistida: string;
   trechoPersistido: string;
@@ -111,7 +113,13 @@ export interface SessionMediaSlice {
   addUploadedPhotos: (files: FileList | File[]) => void;
   removePhoto: (id: string) => void;
   setSortOption: (option: SortOption) => void;
+  reorderPhotos: (fromIndex: number, toIndex: number) => void;
   clearPhotos: () => void;
+  addUploadedOldPhotos: (files: FileList | File[]) => Promise<void>;
+  removeOldPhoto: (idNc: string) => void;
+  setOldSortOption: (option: SortOption) => void;
+  reorderOldPhotos: (fromIndex: number, toIndex: number) => void;
+  clearOldPhotos: () => void;
   getAllPhotosForBatch: () => UploadedPhotoItem[];
   setCarouselIndex: (idx: number) => void;
   setMonitoramentoAnteriorData: (

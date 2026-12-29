@@ -3,6 +3,7 @@ import { UploadedPhotoItem } from "../../types/report.types";
 import {
   deduplicarItensExtraidosMonitoramento,
   getStateKey,
+  sortOldPhotosList,
   sortPhotosList,
 } from "../domain/reportCodingRules";
 import type {
@@ -17,6 +18,15 @@ import {
   extractActiveSessionSnapshot,
   syncCurrentSessionIntoMap,
 } from "./sessionHelpers";
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error(`Falha ao ler ${file.name}`));
+    reader.readAsDataURL(file);
+  });
+}
 
 export const createSessionMediaSlice: StateCreator<
   ReportStore,
@@ -123,6 +133,87 @@ export const createSessionMediaSlice: StateCreator<
       };
     }),
 
+  reorderPhotos: (fromIndex, toIndex) =>
+    set((state) => {
+      const key = getStateKey(state.tipoRelatorio, state.categoriaRelatorio);
+      const ws = state.workspaces[key];
+      if (
+        fromIndex === toIndex ||
+        fromIndex < 0 ||
+        toIndex < 0 ||
+        fromIndex >= ws.photos.length ||
+        toIndex >= ws.photos.length
+      ) {
+        return state;
+      }
+      const activePhotoName = ws.photos[ws.carouselIndex]?.name || null;
+      const next = [...ws.photos];
+      const [moved] = next.splice(fromIndex, 1);
+      next.splice(toIndex, 0, moved);
+
+      let newIdx = ws.carouselIndex;
+      if (activePhotoName) {
+        const foundIdx = next.findIndex((p) => p.name === activePhotoName);
+        if (foundIdx >= 0) newIdx = foundIdx;
+      }
+      const activeFisc = ws.fiscalizacoes[ws.activeFiscalizacaoIndex];
+      const activeFiscId = activeFisc?.["ID da Fiscalização"]?.trim() || "";
+      const updatedCache = { ...(ws.photosByFiscalizacao || {}) };
+      if (activeFiscId) {
+        updatedCache[activeFiscId] = next;
+      }
+
+      return {
+        workspaces: {
+          ...state.workspaces,
+          [key]: {
+            ...ws,
+            sortOption: "Personalizada",
+            photos: next,
+            photosByFiscalizacao: updatedCache,
+            carouselIndex: newIdx,
+          },
+        },
+      };
+    }),
+
+  reorderOldPhotos: (fromIndex, toIndex) =>
+    set((state) => {
+      const key = getStateKey(state.tipoRelatorio, state.categoriaRelatorio);
+      const ws = state.workspaces[key];
+      if (
+        fromIndex === toIndex ||
+        fromIndex < 0 ||
+        toIndex < 0 ||
+        fromIndex >= ws.oldPhotosToMatch.length ||
+        toIndex >= ws.oldPhotosToMatch.length
+      ) {
+        return state;
+      }
+      const activeId = ws.oldPhotosToMatch[ws.carouselIndex]?.id_nc || null;
+      const next = [...ws.oldPhotosToMatch];
+      const [moved] = next.splice(fromIndex, 1);
+      next.splice(toIndex, 0, moved);
+
+      let newIdx = ws.carouselIndex;
+      if (activeId) {
+        const foundIdx = next.findIndex((it) => it.id_nc === activeId);
+        if (foundIdx >= 0) newIdx = foundIdx;
+      }
+
+      return {
+        workspaces: {
+          ...state.workspaces,
+          [key]: {
+            ...ws,
+            oldSortOption: "Personalizada",
+            oldPhotosToMatch: next,
+            carouselIndex: newIdx,
+          },
+        },
+      };
+    }),
+
   removePhoto: (id) =>
     set((state) => {
       const key = getStateKey(state.tipoRelatorio, state.categoriaRelatorio);
@@ -177,6 +268,115 @@ export const createSessionMediaSlice: StateCreator<
             ...ws,
             photos: [],
             photosByFiscalizacao: updatedCache,
+            carouselIndex: 0,
+          },
+        },
+      };
+    }),
+
+  addUploadedOldPhotos: async (fileList) => {
+    const files = Array.from(fileList || []);
+    if (files.length === 0) return;
+
+    const loaded = await Promise.all(
+      files.map(async (file) => {
+        const b64 = await readFileAsDataUrl(file);
+        const baseName = file.name.replace(/\.[^.]+$/, "").trim() || file.name;
+        return {
+          id_nc: baseName,
+          constatacao: "",
+          pista: "",
+          trecho: "",
+          old_legend: baseName,
+          old_photo_path: file.name,
+          old_photo_b64: b64,
+          display_label: baseName,
+        };
+      })
+    );
+
+    set((state) => {
+      const key = getStateKey(state.tipoRelatorio, state.categoriaRelatorio);
+      const ws = state.workspaces[key];
+      const existingNames = new Set(
+        ws.oldPhotosToMatch.map((it) => (it.old_photo_path || it.id_nc).trim().toLowerCase())
+      );
+      const novos = loaded.filter(
+        (it) => !existingNames.has((it.old_photo_path || it.id_nc).trim().toLowerCase())
+      );
+      if (novos.length === 0) return state;
+
+      const combined = deduplicarItensExtraidosMonitoramento([
+        ...ws.oldPhotosToMatch,
+        ...novos,
+      ]);
+      const sorted = sortOldPhotosList(combined, ws.oldSortOption || "Ordem de Upload");
+      const safeIdx = Math.max(0, Math.min(ws.carouselIndex, Math.max(0, sorted.length - 1)));
+      return {
+        workspaces: {
+          ...state.workspaces,
+          [key]: {
+            ...ws,
+            oldPhotosToMatch: sorted,
+            carouselIndex: safeIdx,
+          },
+        },
+      };
+    });
+  },
+
+  removeOldPhoto: (idNc) =>
+    set((state) => {
+      const key = getStateKey(state.tipoRelatorio, state.categoriaRelatorio);
+      const ws = state.workspaces[key];
+      const next = ws.oldPhotosToMatch.filter((it) => it.id_nc !== idNc);
+      const safeIdx = Math.max(0, Math.min(ws.carouselIndex, Math.max(0, next.length - 1)));
+      return {
+        workspaces: {
+          ...state.workspaces,
+          [key]: {
+            ...ws,
+            oldPhotosToMatch: next,
+            carouselIndex: safeIdx,
+          },
+        },
+      };
+    }),
+
+  setOldSortOption: (option) =>
+    set((state) => {
+      const key = getStateKey(state.tipoRelatorio, state.categoriaRelatorio);
+      const ws = state.workspaces[key];
+      const activeId = ws.oldPhotosToMatch[ws.carouselIndex]?.id_nc || null;
+      const sorted = sortOldPhotosList(ws.oldPhotosToMatch, option);
+      let newIdx = ws.carouselIndex;
+      if (activeId) {
+        const foundIdx = sorted.findIndex((it) => it.id_nc === activeId);
+        if (foundIdx >= 0) newIdx = foundIdx;
+      }
+      return {
+        workspaces: {
+          ...state.workspaces,
+          [key]: {
+            ...ws,
+            oldSortOption: option,
+            oldPhotosToMatch: sorted,
+            carouselIndex: Math.max(0, Math.min(newIdx, Math.max(0, sorted.length - 1))),
+          },
+        },
+      };
+    }),
+
+  clearOldPhotos: () =>
+    set((state) => {
+      const key = getStateKey(state.tipoRelatorio, state.categoriaRelatorio);
+      const ws = state.workspaces[key];
+      return {
+        workspaces: {
+          ...state.workspaces,
+          [key]: {
+            ...ws,
+            oldPhotosToMatch: [],
             carouselIndex: 0,
           },
         },

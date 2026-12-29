@@ -1,7 +1,7 @@
 import React from "react";
 import { CheckCircle2, FastForward } from "lucide-react";
 import { MonitoramentoAnteriorItem, UploadedPhotoItem } from "../../types/report.types";
-import { FotoStatusAchado } from "../../utils/ocorrenciaContagem";
+import { FotoStatusAchado, getSituacaoBadgeInfo } from "../../utils/ocorrenciaContagem";
 import { DarkGalleryModal } from "../modals/DarkGalleryModal";
 import { VerticalMonitorCarousel } from "../VerticalMonitorCarousel";
 import { PhotoZoomLightbox } from "./PhotoZoomLightbox";
@@ -20,6 +20,7 @@ interface MonitoringDualCarouselProps {
   newDirection: "next" | "prev";
   newAnimKey: number;
   fotosStatusMap: Map<string, FotoStatusAchado>;
+  fotosSituacaoMap: Map<string, string>;
   onNewPrev: () => void;
   onNewNext: () => void;
   onOpenGalleryModal?: () => void;
@@ -55,6 +56,7 @@ export const MonitoringDualCarousel: React.FC<MonitoringDualCarouselProps> = ({
   newDirection,
   newAnimKey,
   fotosStatusMap,
+  fotosSituacaoMap,
   onNewPrev,
   onNewNext,
   onOpenGalleryModal,
@@ -84,9 +86,21 @@ export const MonitoringDualCarousel: React.FC<MonitoringDualCarouselProps> = ({
   const prevNewPhoto = prevNewIdx !== null ? fotos[prevNewIdx] : null;
   const nextNewPhoto = nextNewIdx !== null ? fotos[nextNewIdx] : null;
 
-  const isCurrentNewInNc = currentNewPhoto
-    ? fotosStatusMap.has(currentNewPhoto.name.trim().toLowerCase())
-    : false;
+  const currentNewSituacao = currentNewPhoto
+    ? fotosSituacaoMap.get(currentNewPhoto.name.trim().toLowerCase())
+    : undefined;
+  const oldStatusBadge = auditedStatus
+    ? {
+        ...getSituacaoBadgeInfo(auditedStatus),
+        title: `Ocorrência anterior (${auditedStatus})`,
+      }
+    : null;
+  const newStatusBadge = currentNewSituacao
+    ? {
+        ...getSituacaoBadgeInfo(currentNewSituacao),
+        title: `Foto vinculada (${currentNewSituacao})`,
+      }
+    : null;
 
   const oldSrc = getOldImgSrc(oldItem);
   const prevOldSrc = getOldImgSrc(prevOldItem);
@@ -204,11 +218,7 @@ export const MonitoringDualCarousel: React.FC<MonitoringDualCarouselProps> = ({
             nextBtnAriaLabel="Próxima ocorrência (desce)"
             nextBtnTitle="Próxima foto (para baixo)"
             zoomTitle="Ampliar foto anterior"
-            blockedReason={
-              auditedStatus
-                ? `Ocorrência anterior já registrada (${auditedStatus})`
-                : null
-            }
+            statusBadge={oldStatusBadge}
           />
 
           {oldItem && (
@@ -280,11 +290,7 @@ export const MonitoringDualCarousel: React.FC<MonitoringDualCarouselProps> = ({
             nextBtnTitle="Próxima foto (para baixo)"
             zoomTitle="Ampliar foto nova"
             accentLabel
-            blockedReason={
-              isCurrentNewInNc
-                ? "Foto atual já vinculada a um registro"
-                : null
-            }
+            statusBadge={newStatusBadge}
           />
 
           {oldItem && (
@@ -325,29 +331,7 @@ export const MonitoringDualCarousel: React.FC<MonitoringDualCarouselProps> = ({
               ? `registrada ${status}`
               : "aguardando registro nao auditada";
 
-            let topRightBadge = {
-              label: "Aguardando registro",
-              className: "bg-slate-900/85 text-slate-300 border border-white/15",
-            };
-            if (status) {
-              const norm = status.toLowerCase();
-              if (norm.includes("parcial")) {
-                topRightBadge = {
-                  label: `Registrada · ${status}`,
-                  className: "bg-sky-600 text-white",
-                };
-              } else if (norm.includes("pendente")) {
-                topRightBadge = {
-                  label: "Registrada · Pendente",
-                  className: "bg-amber-500 text-slate-950",
-                };
-              } else {
-                topRightBadge = {
-                  label: `✓ ${status}`,
-                  className: "bg-ok text-white",
-                };
-              }
-            }
+            const topRightBadge = getSituacaoBadgeInfo(status, "Aguardando registro");
 
             return {
               key: `${it.id_nc}_${idx}`,

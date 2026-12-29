@@ -1,4 +1,5 @@
 import { RegistroNcItem } from "../types/report.types";
+import { isPerformanceModeActive } from "./concessionTheme";
 
 const CONECTOR_CONTINUACAO_RE =
   /^(com|sem|para|por|em|no|na|nos|nas|de|do|da|dos|das|e|ou|que|onde|quando|mas|pois)\b/;
@@ -88,4 +89,76 @@ export function mapearStatusFotosAchados(
     else result.set(k, "NC");
   });
   return result;
+}
+
+/**
+ * Mapeia cada foto nova (nome normalizado em minúsculas) para sua Situação no Monitoramento
+ * ("Saneada", "Parcialmente Saneada" ou "Pendente").
+ */
+export function mapearSituacaoFotosMonitoramento(
+  registros: readonly RegistroNcItem[]
+): Map<string, string> {
+  const result = new Map<string, string>();
+  for (const nc of registros) {
+    if (!nc.Foto) continue;
+    const key = nc.Foto.trim().toLowerCase();
+    result.set(key, (nc.Situação || "Pendente").trim() || "Pendente");
+  }
+  return result;
+}
+
+export interface SituacaoBadgeInfo {
+  label: string;
+  className: string;
+  stripClassName: string;
+}
+
+/**
+ * Padroniza rótulo e cores suaves das situações no Monitoramento:
+ * - No modo desempenho: todas em verde suave único.
+ * - Saneada: Verde suave (emerald)
+ * - Parcialmente Saneada: Laranja suave (amber)
+ * - Pendente: Vermelha suave (rose)
+ */
+export function getSituacaoBadgeInfo(
+  situacao?: string,
+  emptyLabel = "Disponível"
+): SituacaoBadgeInfo {
+  if (!situacao) {
+    return {
+      label: emptyLabel,
+      className: "bg-slate-900/85 text-slate-300 border border-white/15",
+      stripClassName: "border border-slate-300 bg-slate-100/95 text-slate-700",
+    };
+  }
+  const greenCls = "border border-emerald-200 bg-emerald-100/95 text-emerald-800";
+  if (isPerformanceModeActive()) {
+    return {
+      label: situacao,
+      className: greenCls,
+      stripClassName: greenCls,
+    };
+  }
+  const norm = situacao.toLowerCase();
+  if (norm.includes("parcial")) {
+    const amberCls = "border border-amber-200 bg-amber-100/95 text-amber-800";
+    return {
+      label: situacao,
+      className: amberCls,
+      stripClassName: amberCls,
+    };
+  }
+  if (norm.includes("pendente")) {
+    const roseCls = "border border-rose-200 bg-rose-100/95 text-rose-800";
+    return {
+      label: "Pendente",
+      className: roseCls,
+      stripClassName: roseCls,
+    };
+  }
+  return {
+    label: `✓ ${situacao}`,
+    className: greenCls,
+    stripClassName: greenCls,
+  };
 }

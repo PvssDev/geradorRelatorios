@@ -4,7 +4,10 @@ import { getConcessionTheme, isPerformanceModeActive } from "../utils/concession
 import { useLockBodyScroll } from "../hooks/useLockBodyScroll";
 import { MonitoringDualCarousel } from "./carousel/MonitoringDualCarousel";
 import { FiscalizacaoHorizontalCarousel } from "./carousel/FiscalizacaoHorizontalCarousel";
-import { mapearStatusFotosAchados } from "../utils/ocorrenciaContagem";
+import {
+  mapearSituacaoFotosMonitoramento,
+  mapearStatusFotosAchados,
+} from "../utils/ocorrenciaContagem";
 
 interface PhotoCarouselPanelProps {
   selectedNewPhotoName?: string;
@@ -47,6 +50,11 @@ export const PhotoCarouselPanel: React.FC<PhotoCarouselPanelProps> = ({
 
   const fotosStatusMap = useMemo(
     () => mapearStatusFotosAchados(ws.registrosNc),
+    [ws.registrosNc]
+  );
+
+  const fotosSituacaoMap = useMemo(
+    () => mapearSituacaoFotosMonitoramento(ws.registrosNc),
     [ws.registrosNc]
   );
 
@@ -235,6 +243,7 @@ export const PhotoCarouselPanel: React.FC<PhotoCarouselPanelProps> = ({
         newDirection={newDirection}
         newAnimKey={newAnimKey}
         fotosStatusMap={fotosStatusMap}
+        fotosSituacaoMap={fotosSituacaoMap}
         onNewPrev={handleNewPrev}
         onNewNext={handleNewNext}
         onOpenGalleryModal={onOpenGalleryModal}

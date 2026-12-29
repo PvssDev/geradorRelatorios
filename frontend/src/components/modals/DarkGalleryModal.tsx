@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import { Images, X, Search, Info, Image as ImageIcon } from "lucide-react";
 import { useLockBodyScroll } from "../../hooks/useLockBodyScroll";
@@ -21,6 +21,7 @@ export interface DarkGalleryItem {
   };
   isSelected: boolean;
   onSelect: () => void;
+  onDelete?: () => void;
 }
 
 interface DarkGalleryModalProps {
@@ -30,6 +31,7 @@ interface DarkGalleryModalProps {
   searchPlaceholder: string;
   infoBanner: React.ReactNode;
   emptyLabel?: string;
+  onReorder?: (fromIndex: number, toIndex: number) => void;
   onClose: () => void;
 }
 
@@ -44,13 +46,18 @@ export const DarkGalleryModal: React.FC<DarkGalleryModalProps> = ({
   searchPlaceholder,
   infoBanner,
   emptyLabel = "Nenhuma foto encontrada",
+  onReorder,
   onClose,
 }) => {
   useLockBodyScroll(true);
   const theme = useConcessionTheme();
   const [search, setSearch] = useState("");
+  const [draggedKey, setDraggedKey] = useState<string | null>(null);
+  const draggedIdxRef = useRef<number | null>(null);
+  const lastSwapTsRef = useRef<number>(0);
 
   const q = search.trim().toLowerCase();
+  const canDragReorder = Boolean(onReorder) && q === "";
   const filtered = useMemo(() => {
     if (!q) return items;
     return items.filter((item) => item.searchText.toLowerCase().includes(q));
@@ -139,16 +146,68 @@ export const DarkGalleryModal: React.FC<DarkGalleryModalProps> = ({
           </div>
         ) : (
           <div className="flex-1 min-h-0 overflow-y-auto pr-1">
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 auto-rows-max content-start">
-              {filtered.map((item) => (
-                <button
+            <div
+              className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 auto-rows-max content-start"
+              onDragOver={(e) => {
+                if (canDragReorder && draggedIdxRef.current !== null) {
+                  e.preventDefault();
+                }
+              }}
+            >
+              {filtered.map((item, idx) => {
+                const isDragging = draggedKey === item.key;
+                return (
+                <div
                   key={item.key}
-                  type="button"
+                  role="button"
+                  tabIndex={0}
+                  draggable={canDragReorder}
+                  onDragStart={(e) => {
+                    if (!canDragReorder) return;
+                    draggedIdxRef.current = idx;
+                    setDraggedKey(item.key);
+                    e.dataTransfer.effectAllowed = "move";
+                    e.dataTransfer.setData("text/plain", item.key);
+                  }}
+                  onDragOver={(e) => {
+                    if (!canDragReorder || !onReorder || draggedIdxRef.current === null) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = "move";
+                    const from = draggedIdxRef.current;
+                    if (from !== idx) {
+                      const now = performance.now();
+                      if (now - lastSwapTsRef.current > 110) {
+                        lastSwapTsRef.current = now;
+                        onReorder(from, idx);
+                        draggedIdxRef.current = idx;
+                      }
+                    }
+                  }}
+                  onDrop={(e) => {
+                    if (!canDragReorder) return;
+                    e.preventDefault();
+                    draggedIdxRef.current = null;
+                    setDraggedKey(null);
+                  }}
+                  onDragEnd={() => {
+                    draggedIdxRef.current = null;
+                    setDraggedKey(null);
+                  }}
                   onClick={item.onSelect}
-                  className={`group relative flex cursor-pointer flex-col overflow-hidden rounded-2xl border-2 bg-slate-800 text-left transition-all hover:scale-[1.02] ${
-                    item.isSelected
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      item.onSelect();
+                    }
+                  }}
+                  className={`group relative flex select-none flex-col overflow-hidden rounded-2xl border-2 bg-slate-800 text-left transition-all duration-200 ease-out ${
+                    canDragReorder ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"
+                  } ${
+                    isDragging
+                      ? "scale-95 opacity-45 border-white/60 ring-2 ring-white/40"
+                      : item.isSelected
                       ? "shadow-lg"
-                      : "border-white/10 hover:border-white/30"
+                      : "border-white/10 hover:border-white/30 hover:scale-[1.02]"
                   }`}
                   style={
                     item.isSelected
@@ -164,7 +223,8 @@ export const DarkGalleryModal: React.FC<DarkGalleryModalProps> = ({
                       <img
                         src={item.imageUrl}
                         alt={item.imageAlt}
-                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                        draggable={false}
+                        className="h-full w-full object-cover pointer-events-none transition-transform duration-300 group-hover:scale-105"
                       />
                     ) : (
                       <div className="flex h-full w-full items-center justify-center">
@@ -183,10 +243,26 @@ export const DarkGalleryModal: React.FC<DarkGalleryModalProps> = ({
                     )}
                     {item.topRightBadge && (
                       <span
-                        className={`absolute top-2 right-2 rounded-full px-2 py-0.5 text-[9px] font-bold shadow ${item.topRightBadge.className}`}
+                        className={`absolute top-2 ${
+                          item.onDelete ? "right-9" : "right-2"
+                        } rounded-full px-2 py-0.5 text-[9px] font-bold shadow ${item.topRightBadge.className}`}
                       >
                         {item.topRightBadge.label}
                       </span>
+                    )}
+                    {item.onDelete && (
+                      <button
+                        type="button"
+                        aria-label={`Excluir ${item.title}`}
+                        title="Excluir foto"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          item.onDelete?.();
+                        }}
+                        className="absolute right-2 top-2 rounded-full bg-slate-950/85 p-1 text-slate-200 border border-white/20 shadow hover:bg-red-600 hover:text-white hover:border-red-500 transition"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
                     )}
                   </div>
                   <div className="w-full shrink-0 p-2 text-xs">
@@ -205,8 +281,9 @@ export const DarkGalleryModal: React.FC<DarkGalleryModalProps> = ({
                       </div>
                     )}
                   </div>
-                </button>
-              ))}
+                </div>
+                );
+              })}
             </div>
           </div>
         )}

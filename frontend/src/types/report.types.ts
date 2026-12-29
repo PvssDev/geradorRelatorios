@@ -1,7 +1,11 @@
 export type TipoRelatorio = "CRA" | "CRC" | "SOCICAM";
 export type CategoriaRelatorio = "Fiscalização" | "Monitoramento";
 export type SituacaoNC = "Pendente" | "Parcialmente Sanada" | "Sanada";
-export type SortOption = "Nome (A-Z / 0-9)" | "Nome (Z-A / 9-0)" | "Ordem de Upload";
+export type SortOption =
+  | "Nome (A-Z / 0-9)"
+  | "Nome (Z-A / 9-0)"
+  | "Ordem de Upload"
+  | "Personalizada";
 
 export type StateKey =
   | "CRA_Fiscalização"

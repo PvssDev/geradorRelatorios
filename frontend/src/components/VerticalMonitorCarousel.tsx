@@ -5,7 +5,7 @@ import {
   ChevronUp,
   ChevronDown,
   ZoomIn,
-  Lock,
+  CheckCircle2,
 } from "lucide-react";
 
 export interface VerticalCarouselCardData {
@@ -41,7 +41,11 @@ interface VerticalMonitorCarouselProps {
   nextBtnTitle: string;
   zoomTitle: string;
   accentLabel?: boolean;
-  blockedReason?: string | null;
+  statusBadge?: {
+    label: string;
+    className: string;
+    title?: string;
+  } | null;
 }
 
 /**
@@ -72,7 +76,7 @@ export const VerticalMonitorCarousel: React.FC<VerticalMonitorCarouselProps> = (
   nextBtnTitle,
   zoomTitle,
   accentLabel = false,
-  blockedReason,
+  statusBadge,
 }) => {
   return (
     <div className="flex flex-col">
@@ -175,13 +179,13 @@ export const VerticalMonitorCarousel: React.FC<VerticalMonitorCarouselProps> = (
             </div>
           )}
 
-          {blockedReason && (
+          {statusBadge && (
             <span
-              className="absolute left-3 top-3 z-40 inline-flex items-center gap-1 rounded-full bg-amber-500/95 px-2.5 py-1 text-[10px] font-bold text-slate-950 shadow-md"
-              title={blockedReason}
+              className={`absolute left-3 top-3 z-40 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold shadow-md ${statusBadge.className}`}
+              title={statusBadge.title || statusBadge.label}
             >
-              <Lock className="h-3 w-3" />
-              Já registrada
+              <CheckCircle2 className="h-3 w-3" />
+              {statusBadge.label}
             </span>
           )}
 

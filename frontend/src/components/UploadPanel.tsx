@@ -1,12 +1,10 @@
 import React, { useMemo, useRef, useState } from "react";
 import {
   CloudUpload,
-  Trash2,
   FileCheck2,
   FileSpreadsheet,
   Loader2,
-  Images,
-  CheckCircle2,
+  Pencil,
   X,
   Sparkles,
   ExternalLink,
@@ -14,34 +12,37 @@ import {
 import { toast } from "sonner";
 import { Card } from "./Card";
 import { ConfirmDeleteModal } from "./Modals";
+import { PhotoGalleryModal } from "./modals/PhotoGalleryModal";
+import { PhotoStripSection, PhotoStripItem } from "./upload/PhotoStripSection";
 import { useReportStore } from "../store/useReportStore";
-import { SortOption } from "../types/report.types";
 import { parseMonitoramentoAnteriorApi } from "../services/api";
-import { mapearStatusFotosAchados } from "../utils/ocorrenciaContagem";
-
-const SORT_OPTIONS: SortOption[] = [
-  "Nome (A-Z / 0-9)",
-  "Nome (Z-A / 9-0)",
-  "Ordem de Upload",
-];
+import {
+  getSituacaoBadgeInfo,
+  mapearSituacaoFotosMonitoramento,
+  mapearStatusFotosAchados,
+} from "../utils/ocorrenciaContagem";
 
 interface UploadPanelProps {
-  onOpenGalleryModal: () => void;
+  onOpenGalleryModal?: () => void;
 }
 
-export const UploadPanel: React.FC<UploadPanelProps> = ({
-  onOpenGalleryModal,
-}) => {
+export const UploadPanel: React.FC<UploadPanelProps> = () => {
   const {
     categoriaRelatorio,
     compressImages,
     setCompressImages,
     getActiveWorkspace,
     addUploadedPhotos,
-    removePhoto,
     clearPhotos,
     setSortOption,
+    reorderPhotos,
+    addUploadedOldPhotos,
+    clearOldPhotos,
+    setOldSortOption,
+    reorderOldPhotos,
     setCarouselIndex,
+    monitoringNewPhotoName,
+    setMonitoringNewPhotoName,
     tipoRelatorio,
     setMonitoramentoAnteriorData,
     setPlanilhaElegibilidadeFile,
@@ -52,6 +53,8 @@ export const UploadPanel: React.FC<UploadPanelProps> = ({
 
   const [parsingDoc, setParsingDoc] = useState(false);
   const [confirmReplaceDocOpen, setConfirmReplaceDocOpen] = useState(false);
+  const [editOldMediaMode, setEditOldMediaMode] = useState(false);
+  const [localGalleryMode, setLocalGalleryMode] = useState<"old" | "new" | null>(null);
   const docInputRef = useRef<HTMLInputElement | null>(null);
   const elegInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -60,10 +63,29 @@ export const UploadPanel: React.FC<UploadPanelProps> = ({
     [ws.registrosNc]
   );
 
+  const fotosSituacaoMap = useMemo(
+    () => mapearSituacaoFotosMonitoramento(ws.registrosNc),
+    [ws.registrosNc]
+  );
+
+  const auditedOldIds = useMemo(() => {
+    const map = new Map<string, string>();
+    ws.registrosNc.forEach((nc) => {
+      if (!nc.is_relacionado && nc.Identificação) {
+        map.set(nc.Identificação.trim(), nc.Situação || "Pendente");
+      }
+    });
+    return map;
+  }, [ws.registrosNc]);
+
   const vinculadasCount = useMemo(() => {
     return ws.photos.filter((f) => fotosStatusMap.has(f.name.trim().toLowerCase()))
       .length;
   }, [ws.photos, fotosStatusMap]);
+
+  const auditadasAntigasCount = useMemo(() => {
+    return ws.oldPhotosToMatch.filter((it) => auditedOldIds.has(it.id_nc)).length;
+  }, [ws.oldPhotosToMatch, auditedOldIds]);
 
   const abrirArquivoLocal = (file: File) => {
     const url = URL.createObjectURL(file);
@@ -79,8 +101,89 @@ export const UploadPanel: React.FC<UploadPanelProps> = ({
   const onFiles = (files: FileList | null) => {
     if (!files || files.length === 0) return;
     addUploadedPhotos(files);
-    toast.success(`${files.length} foto(s) adicionada(s)!`);
+    toast.success(`${files.length} foto(s) nova(s) adicionada(s)!`);
   };
+
+  const onOldFiles = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    await addUploadedOldPhotos(files);
+    toast.success(`${files.length} foto(s) antiga(s) adicionada(s)!`);
+  };
+
+  const oldStripItems: PhotoStripItem[] = useMemo(
+    () =>
+      ws.oldPhotosToMatch.map((it, i) => {
+        const src = it.old_photo_b64
+          ? it.old_photo_b64.startsWith("data:")
+            ? it.old_photo_b64
+            : `data:image/jpeg;base64,${it.old_photo_b64}`
+          : null;
+        const status = auditedOldIds.get(it.id_nc);
+        const badgeInfo = status ? getSituacaoBadgeInfo(status) : null;
+        return {
+          key: `${it.id_nc}_${i}`,
+          src,
+          name: it.display_label || it.id_nc || it.old_photo_path || `Foto ${i + 1}`,
+          badge: badgeInfo
+            ? { label: status!, className: badgeInfo.stripClassName }
+            : undefined,
+          isSelected: i === ws.carouselIndex,
+          onSelect: () => setCarouselIndex(i),
+        };
+      }),
+    [ws.oldPhotosToMatch, ws.carouselIndex, auditedOldIds, setCarouselIndex]
+  );
+
+  const newStripItems: PhotoStripItem[] = useMemo(
+    () =>
+      ws.photos.map((f, i) => {
+        const key = f.name.trim().toLowerCase();
+        const situacaoFoto = isMonitoring ? fotosSituacaoMap.get(key) : undefined;
+        const statusFoto = !isMonitoring ? fotosStatusMap.get(key) : undefined;
+        const isSelected = isMonitoring
+          ? f.name === (monitoringNewPhotoName || ws.photos[0]?.name)
+          : i === ws.carouselIndex;
+
+        let badge: PhotoStripItem["badge"];
+        if (isMonitoring && situacaoFoto) {
+          const badgeInfo = getSituacaoBadgeInfo(situacaoFoto);
+          badge = {
+            label: situacaoFoto,
+            className: badgeInfo.stripClassName,
+          };
+        } else if (statusFoto) {
+          badge = {
+            label: statusFoto,
+            className: statusFoto === "PA" ? "bg-amber-600 text-white" : "bg-ok text-white",
+          };
+        }
+
+        return {
+          key: f.id,
+          src: f.previewUrl,
+          name: f.name,
+          badge,
+          isSelected,
+          onSelect: () => {
+            if (isMonitoring) {
+              setMonitoringNewPhotoName(f.name);
+            } else {
+              setCarouselIndex(i);
+            }
+          },
+        };
+      }),
+    [
+      ws.photos,
+      ws.carouselIndex,
+      isMonitoring,
+      monitoringNewPhotoName,
+      fotosStatusMap,
+      fotosSituacaoMap,
+      setMonitoringNewPhotoName,
+      setCarouselIndex,
+    ]
+  );
 
   const handleDocAnteriorChange = async (
     e: React.ChangeEvent<HTMLInputElement>
@@ -229,9 +332,9 @@ export const UploadPanel: React.FC<UploadPanelProps> = ({
                       meta?.total_registros_encontrados ?? 0;
                     const totalPend =
                       meta?.total_pendencias_extraidas ?? ws.oldPhotosToMatch.length;
-                    const totalFotosAnt =
-                      meta?.total_fotos_extraidas ??
-                      ws.oldPhotosToMatch.filter((it) => Boolean(it.old_photo_b64)).length;
+                    const totalFotosAnt = ws.oldPhotosToMatch.filter((it) =>
+                      Boolean(it.old_photo_b64)
+                    ).length;
 
                     const tipoCls =
                       tipoDoc === "Fiscalização"
@@ -304,6 +407,19 @@ export const UploadPanel: React.FC<UploadPanelProps> = ({
                 ? "Substituir .docx"
                 : "Enviar Relatório Anterior"}
             </button>
+            <button
+              type="button"
+              onClick={() => setEditOldMediaMode((prev) => !prev)}
+              aria-pressed={editOldMediaMode}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition-all duration-200 ${editOldMediaMode
+                ? "border-amber-500 bg-amber-500 text-white shadow-sm hover:bg-amber-600"
+                : "border-border bg-card text-foreground hover:border-primary hover:text-primary"
+                }`}
+              title="Ativar/desativar edição de fotos antigas"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              Editar Mídia
+            </button>
             {(ws.documentoAnteriorFile || ws.oldPhotosToMatch.length > 0) && (
               <button
                 type="button"
@@ -322,32 +438,94 @@ export const UploadPanel: React.FC<UploadPanelProps> = ({
         </div>
       )}
 
-      <label
-        className="flex cursor-pointer flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-[#c5daf0] bg-[#f0f6fc]/70 p-8 text-center hover:border-primary hover:shadow-md hover:bg-white transition-all duration-300"
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={(e) => {
-          e.preventDefault();
-          onFiles(e.dataTransfer.files);
-        }}
-      >
-        <CloudUpload className="h-8 w-8 text-slate-blue" />
-        <span className="text-sm font-medium">
-          Arraste as fotos ou clique para selecionar
-        </span>
-        <span className="text-xs text-muted-foreground">
-          JPG, JPEG, PNG · múltiplos arquivos
-        </span>
-        <input
-          type="file"
-          multiple
-          accept=".jpg,.jpeg,.png"
-          className="hidden"
-          onChange={(e) => {
-            onFiles(e.target.files);
-            e.target.value = "";
+      {isMonitoring && editOldMediaMode ? (
+        <div
+          key="monitoring-edit-media"
+          className="grid grid-cols-1 gap-4 md:grid-cols-2 animate-in fade-in slide-in-from-top-2 duration-200"
+        >
+          <label
+            className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[#c5daf0] bg-[#f0f6fc]/70 p-6 text-center hover:border-primary hover:shadow-md hover:bg-white transition-all duration-300"
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              void onOldFiles(e.dataTransfer.files);
+            }}
+          >
+            <CloudUpload className="h-7 w-7 text-slate-blue" />
+            <span className="text-sm font-semibold text-foreground">
+              Fotos Antigas (caso necessário)
+            </span>
+            <span className="text-xs text-muted-foreground">
+              Arraste ou clique · JPG, JPEG, PNG
+            </span>
+            <input
+              type="file"
+              multiple
+              accept=".jpg,.jpeg,.png"
+              className="hidden"
+              onChange={(e) => {
+                void onOldFiles(e.target.files);
+                e.target.value = "";
+              }}
+            />
+          </label>
+
+          <label
+            className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[#c5daf0] bg-[#f0f6fc]/70 p-6 text-center hover:border-primary hover:shadow-md hover:bg-white transition-all duration-300"
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              onFiles(e.dataTransfer.files);
+            }}
+          >
+            <CloudUpload className="h-7 w-7 text-slate-blue" />
+            <span className="text-sm font-semibold text-foreground">
+              Fotos Novas (Vistoria em Campo)
+            </span>
+            <span className="text-xs text-muted-foreground">
+              Arraste ou clique · JPG, JPEG, PNG
+            </span>
+            <input
+              type="file"
+              multiple
+              accept=".jpg,.jpeg,.png"
+              className="hidden"
+              onChange={(e) => {
+                onFiles(e.target.files);
+                e.target.value = "";
+              }}
+            />
+          </label>
+        </div>
+      ) : (
+        <label
+          key="standard-upload-dropzone"
+          className="flex cursor-pointer flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-[#c5daf0] bg-[#f0f6fc]/70 p-8 text-center hover:border-primary hover:shadow-md hover:bg-white transition-all duration-300 animate-in fade-in duration-200"
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            e.preventDefault();
+            onFiles(e.dataTransfer.files);
           }}
-        />
-      </label>
+        >
+          <CloudUpload className="h-8 w-8 text-slate-blue" />
+          <span className="text-sm font-medium">
+            Arraste as fotos ou clique para selecionar
+          </span>
+          <span className="text-xs text-muted-foreground">
+            JPG, JPEG, PNG · múltiplos arquivos
+          </span>
+          <input
+            type="file"
+            multiple
+            accept=".jpg,.jpeg,.png"
+            className="hidden"
+            onChange={(e) => {
+              onFiles(e.target.files);
+              e.target.value = "";
+            }}
+          />
+        </label>
+      )}
 
       <label className="mt-4 flex items-center gap-3 text-sm cursor-pointer">
         <button
@@ -366,117 +544,84 @@ export const UploadPanel: React.FC<UploadPanelProps> = ({
         Otimizar e comprimir imagens automaticamente para o Word (limite de 500 KB)
       </label>
 
-      {ws.photos.length === 0 && (
+      {ws.photos.length === 0 && (!isMonitoring || ws.oldPhotosToMatch.length === 0) && (
         <div className="mt-4 flex items-center justify-center gap-2 rounded-xl border border-dashed border-primary/30 bg-primary/5 p-3.5 text-xs text-foreground font-medium">
           <Sparkles className="h-4 w-4 text-primary shrink-0" />
           <span>Envie as fotos desta vistoria acima para liberar o registro de ocorrências.</span>
         </div>
       )}
 
-      {ws.photos.length > 0 && (
-        <>
-          <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
-            <div className="text-xs font-semibold text-muted-foreground">
-              {ws.photos.length}{" "}
-              {ws.photos.length === 1 ? "foto carregada" : "fotos carregadas"}
-              {vinculadasCount > 0 && (
-                <span className="ml-2 rounded-full bg-ok-soft px-2 py-0.5 text-[11px] font-semibold text-ok">
-                  {vinculadasCount} em NC/PA
-                </span>
-              )}
-            </div>
+      {isMonitoring && editOldMediaMode ? (
+        <div
+          key="monitoring-strips-edit"
+          className="animate-in fade-in slide-in-from-top-2 duration-200"
+        >
+          <PhotoStripSection
+            label="Antigas"
+            countText={`${ws.oldPhotosToMatch.length} ${ws.oldPhotosToMatch.length === 1 ? "foto carregada" : "fotos carregadas"
+              }`}
+            extraBadgeText={
+              auditadasAntigasCount > 0 ? `${auditadasAntigasCount} auditada(s)` : undefined
+            }
+            sortOption={ws.oldSortOption || "Ordem de Upload"}
+            onSortChange={setOldSortOption}
+            onOpenGallery={() => setLocalGalleryMode("old")}
+            onClear={() => {
+              clearOldPhotos();
+              toast.info("Fotos antigas removidas deste workspace.");
+            }}
+            onReorder={reorderOldPhotos}
+            items={oldStripItems}
+          />
 
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={onOpenGalleryModal}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-semibold text-foreground hover:border-accent hover:text-accent transition"
-              >
-                <Images className="h-3.5 w-3.5" />
-                Ver Galeria
-              </button>
+          <PhotoStripSection
+            label="Novas"
+            countText={`${ws.photos.length} ${ws.photos.length === 1 ? "foto carregada" : "fotos carregadas"
+              }`}
+            extraBadgeText={vinculadasCount > 0 ? `${vinculadasCount} auditada(s)` : undefined}
+            sortOption={ws.sortOption}
+            onSortChange={setSortOption}
+            onOpenGallery={() => setLocalGalleryMode("new")}
+            onClear={() => {
+              clearPhotos();
+              toast.info("Fotos novas removidas deste workspace.");
+            }}
+            onReorder={reorderPhotos}
+            items={newStripItems}
+          />
+        </div>
+      ) : (
+        <div key="standard-strip" className="animate-in fade-in duration-200">
+          <PhotoStripSection
+            label={isMonitoring ? "Novas" : undefined}
+            countText={`${ws.photos.length} ${ws.photos.length === 1 ? "foto carregada" : "fotos carregadas"
+              }`}
+            extraBadgeText={
+              vinculadasCount > 0
+                ? isMonitoring
+                  ? `${vinculadasCount} auditada(s)`
+                  : `${vinculadasCount} em NC/PA`
+                : undefined
+            }
+            sortOption={ws.sortOption}
+            onSortChange={setSortOption}
+            onOpenGallery={() => setLocalGalleryMode("new")}
+            onClear={() => {
+              clearPhotos();
+              toast.info("Fotos removidas deste workspace.");
+            }}
+            onReorder={reorderPhotos}
+            items={newStripItems}
+          />
+        </div>
+      )}
 
-              <select
-                aria-label="Ordenação das fotos"
-                value={ws.sortOption}
-                onChange={(e) => setSortOption(e.target.value as SortOption)}
-                className="rounded-lg border border-input bg-secondary/60 px-2.5 py-1 text-xs font-medium text-foreground outline-none focus:border-ring"
-              >
-                {SORT_OPTIONS.map((opt) => (
-                  <option key={opt} value={opt}>
-                    Ordem: {opt}
-                  </option>
-                ))}
-              </select>
-
-              <button
-                type="button"
-                onClick={() => {
-                  clearPhotos();
-                  toast.info("Fotos removidas deste workspace.");
-                }}
-                className="inline-flex items-center gap-1 rounded-lg border border-nc/30 bg-nc-soft px-2.5 py-1 text-xs font-medium text-nc hover:bg-nc hover:text-destructive-foreground transition"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                Limpar Fotos
-              </button>
-            </div>
-          </div>
-
-          <div className="mt-2 flex gap-3 overflow-x-auto pb-2">
-            {ws.photos.map((f, i) => {
-              const isSelected = i === ws.carouselIndex;
-              const statusFoto = fotosStatusMap.get(f.name.trim().toLowerCase());
-              return (
-                <div
-                  key={f.id}
-                  onClick={() => setCarouselIndex(i)}
-                  className={`group relative w-36 shrink-0 cursor-pointer overflow-hidden rounded-xl border bg-card transition ${isSelected
-                    ? "border-accent ring-2 ring-accent/25"
-                    : "border-border hover:border-accent/50"
-                    }`}
-                >
-                  <img
-                    src={f.previewUrl}
-                    alt={f.name}
-                    className="h-24 w-full object-cover"
-                  />
-                  {statusFoto && (
-                    <span
-                      className={`absolute left-1.5 top-1.5 inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[10px] font-bold text-white shadow ${
-                        statusFoto === "PA" ? "bg-amber-600" : "bg-ok"
-                      }`}
-                    >
-                      <CheckCircle2 className="h-3 w-3" /> {statusFoto}
-                    </span>
-                  )}
-                  <div className="p-2 text-[11px]">
-                    <div className="flex items-center justify-between font-semibold">
-                      <span>Foto {String(i + 1).padStart(2, "0")}</span>
-                    </div>
-                    <div
-                      className="truncate text-muted-foreground"
-                      title={f.name}
-                    >
-                      {f.name}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    aria-label="Excluir foto"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      removePhoto(f.id);
-                    }}
-                    className="absolute right-1.5 top-1.5 rounded-md bg-card/90 p-1 text-nc opacity-0 group-hover:opacity-100 transition"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        </>
+      {localGalleryMode && (
+        <PhotoGalleryModal
+          mode={localGalleryMode}
+          allowDelete={true}
+          onClose={() => setLocalGalleryMode(null)}
+        />
       )}
 
       {confirmReplaceDocOpen && (

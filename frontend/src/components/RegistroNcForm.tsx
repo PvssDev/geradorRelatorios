@@ -82,6 +82,8 @@ export const RegistroNcForm: React.FC<RegistroNcFormProps> = ({
         ]
       : null;
 
+  const skipNewToOldSyncRef = React.useRef(false);
+
   // Hidrata os campos de auditoria apenas ao entrar em Monitoramento ou trocar a ocorrência anterior
   useEffect(() => {
     if (!isMonitoring || !currentOldItem) return;
@@ -93,11 +95,33 @@ export const RegistroNcForm: React.FC<RegistroNcFormProps> = ({
     setAnaliseArpeMon(saved?.["Análise ARPE"] || "");
     setLegendaFotoMon(saved?.["Legenda da Foto"] || "");
     setSituacaoMon(saved?.Situação || "Pendente");
-    if (saved?.Foto) {
+    if (saved?.Foto && saved.Foto !== selectedNewPhotoMon) {
+      skipNewToOldSyncRef.current = true;
       setSelectedNewPhotoMon(saved.Foto);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isMonitoring, tipoRelatorio, currentOldItem?.id_nc]);
+
+  // Ao selecionar/navegar uma foto nova já registrada, seleciona automaticamente a foto antiga correspondente à esquerda
+  useEffect(() => {
+    if (!isMonitoring || !selectedNewPhotoMon) return;
+    if (skipNewToOldSyncRef.current) {
+      skipNewToOldSyncRef.current = false;
+      return;
+    }
+    const targetName = selectedNewPhotoMon.trim().toLowerCase();
+    const linked = ws.registrosNc.find(
+      (r) => !r.is_relacionado && r.Foto?.trim().toLowerCase() === targetName && r.Identificação
+    );
+    if (!linked?.Identificação) return;
+    const matchedOldIdx = ws.oldPhotosToMatch.findIndex(
+      (it) => it.id_nc === linked.Identificação
+    );
+    if (matchedOldIdx >= 0 && matchedOldIdx !== ws.carouselIndex) {
+      useReportStore.getState().setCarouselIndex(matchedOldIdx);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isMonitoring, selectedNewPhotoMon]);
 
   // Garante que a foto recente selecionada exista na lista atual sem travar a navegação
   useEffect(() => {
