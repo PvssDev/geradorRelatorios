@@ -11,6 +11,7 @@ from core.rules.auth_sync_rules import (
     eh_vistoria_fechada,
     resumir_vistorias_para_listagem,
     sugerir_proximo_fechamento,
+    vistoria_esta_arquivada_historico,
 )
 from server.auth_sync_schemas import (
     ConcessaoLiteral,
@@ -29,6 +30,7 @@ from services.backup_service import (
 from services.monitoramento_service import extrair_vistoria_fechada_de_docx
 from services.supabase_gateway import HttpSupabaseGateway, SupabaseGatewayError, get_supabase_gateway
 from services.sync_vistorias_service import (
+    arquivar_midia_fechadas_superadas,
     client_ip,
     executar_quebra_vistoria,
     expurgar_fotos_sobrando_ao_fechar,
@@ -256,6 +258,7 @@ def fechar_vistoria_nuvem(
                 autor_usuario=autor_user,
                 mover_da_raiz=False,
             )
+            arquivar_midia_fechadas_superadas(gateway, vist_fechada)
 
         gateway.insert_audit_log(
             ator_id=str(caller["id"]),
@@ -286,6 +289,13 @@ def solicitar_quebra_vistoria_fechada(
         vistoria = gateway.get_vistoria_transito(vistoria_id)
         if not vistoria or not eh_vistoria_fechada(vistoria):
             raise HTTPException(status_code=404, detail="Vistoria fechada não encontrada.")
+        todas = gateway.list_vistorias_transito(autor_id_filter=None, include_emitida=True)
+        fechadas = [r for r in todas if eh_vistoria_fechada(r)]
+        if vistoria_esta_arquivada_historico(vistoria, fechadas):
+            raise HTTPException(
+                status_code=409,
+                detail="Esta vistoria já está em modo histórico (após 2 monitoramentos posteriores) e não pode ser quebrada, apenas substituída.",
+            )
 
         if caller["role"] == "adm":
             nome_restaurado = executar_quebra_vistoria(gateway, vistoria)
@@ -327,6 +337,13 @@ def decidir_quebra_vistoria_fechada(
         vistoria = gateway.get_vistoria_transito(vistoria_id)
         if not vistoria or not eh_vistoria_fechada(vistoria):
             raise HTTPException(status_code=404, detail="Vistoria fechada não encontrada.")
+        todas = gateway.list_vistorias_transito(autor_id_filter=None, include_emitida=True)
+        fechadas = [r for r in todas if eh_vistoria_fechada(r)]
+        if vistoria_esta_arquivada_historico(vistoria, fechadas):
+            raise HTTPException(
+                status_code=409,
+                detail="Esta vistoria já está em modo histórico (após 2 monitoramentos posteriores) e não pode ser quebrada, apenas substituída.",
+            )
         payload_json = dict(vistoria.get("payload_json") or {})
         fech = dict(payload_json.get("fechamento") or {})
         pend = fech.get("pending_break")

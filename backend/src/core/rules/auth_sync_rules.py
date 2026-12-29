@@ -587,6 +587,91 @@ def eh_vistoria_fechada(row: Dict[str, Any]) -> bool:
     return isinstance(fech, dict) and fech.get("fechada") is True
 
 
+def extrair_cadeia_e_ciclo_fechada(row: Dict[str, Any]) -> Optional[Tuple[str, str, int]]:
+    """Retorna (concessao, fiscalizacao_origem, ciclo) onde Fiscalização = ciclo 0 e Monitoramento = 1,2,..."""
+    if not eh_vistoria_fechada(row):
+        return None
+    concessao = str(row.get("concessao") or "").upper()
+    modalidade = str(row.get("modalidade") or "")
+    payload = row.get("payload_json") if isinstance(row.get("payload_json"), dict) else {}
+    fech = payload.get("fechamento") if isinstance(payload.get("fechamento"), dict) else {}
+    if modalidade == "Fiscalização":
+        ano = str(fech.get("ano") or "").strip()
+        seq = str(fech.get("numero_seq") or "").strip()
+        origem = str(fech.get("fiscalizacao_origem") or (f"{ano}-{seq}" if ano and seq else "")).strip()
+        if not concessao or not origem:
+            return None
+        return concessao, origem, 0
+    if modalidade == "Monitoramento":
+        origem = str(fech.get("fiscalizacao_origem") or "").strip()
+        try:
+            ciclo = int(fech.get("ciclo") or 0)
+        except (TypeError, ValueError):
+            ciclo = 0
+        if not concessao or not origem or ciclo < 1:
+            return None
+        return concessao, origem, ciclo
+    return None
+
+
+def identificar_fechadas_para_arquivar_midia(
+    fechadas: List[Dict[str, Any]],
+    nova_fechada: Dict[str, Any],
+) -> List[Dict[str, Any]]:
+    """
+    Regra dos 2 monitoramentos posteriores:
+    Quando entra um Monitoramento fechado de ciclo C >= 2 para (concessao, fiscalizacao_origem),
+    toda vistoria fechada anterior da mesma cadeia com ciclo <= C - 2 deve ter suas fotos expurgadas.
+    """
+    cadeia_nova = extrair_cadeia_e_ciclo_fechada(nova_fechada)
+    if not cadeia_nova:
+        return []
+    conc_nova, origem_nova, ciclo_novo = cadeia_nova
+    if ciclo_novo < 2:
+        return []
+
+    nova_id = str(nova_fechada.get("id") or "")
+    alvo_max_ciclo = ciclo_novo - 2
+    superadas: List[Dict[str, Any]] = []
+    for item in fechadas:
+        if str(item.get("id") or "") == nova_id:
+            continue
+        cadeia = extrair_cadeia_e_ciclo_fechada(item)
+        if not cadeia:
+            continue
+        conc_i, origem_i, ciclo_i = cadeia
+        if conc_i == conc_nova and origem_i == origem_nova and ciclo_i <= alvo_max_ciclo:
+            payload_i = item.get("payload_json") if isinstance(item.get("payload_json"), dict) else {}
+            fech_i = payload_i.get("fechamento") if isinstance(payload_i.get("fechamento"), dict) else {}
+            if not fech_i.get("midia_arquivada"):
+                superadas.append(item)
+    return superadas
+
+
+def vistoria_esta_arquivada_historico(
+    row: Dict[str, Any],
+    todas_fechadas: Optional[List[Dict[str, Any]]] = None,
+) -> bool:
+    """Indica se a vistoria já entrou em modo histórico (somente consulta/substituição)."""
+    payload = row.get("payload_json") if isinstance(row.get("payload_json"), dict) else {}
+    fech = payload.get("fechamento") if isinstance(payload.get("fechamento"), dict) else {}
+    if fech.get("midia_arquivada") is True:
+        return True
+    if not todas_fechadas:
+        return False
+    cadeia = extrair_cadeia_e_ciclo_fechada(row)
+    if not cadeia:
+        return False
+    conc, origem, ciclo = cadeia
+    for item in todas_fechadas:
+        c_item = extrair_cadeia_e_ciclo_fechada(item)
+        if not c_item:
+            continue
+        if c_item[0] == conc and c_item[1] == origem and c_item[2] >= ciclo + 2:
+            return True
+    return False
+
+
 def esta_aguardando_substituicao(row: Dict[str, Any]) -> bool:
     payload = row.get("payload_json")
     if not isinstance(payload, dict):

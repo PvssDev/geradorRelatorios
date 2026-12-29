@@ -407,19 +407,6 @@ export const UploadPanel: React.FC<UploadPanelProps> = () => {
                 ? "Substituir .docx"
                 : "Enviar Relatório Anterior"}
             </button>
-            <button
-              type="button"
-              onClick={() => setEditOldMediaMode((prev) => !prev)}
-              aria-pressed={editOldMediaMode}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition-all duration-200 ${editOldMediaMode
-                ? "border-amber-500 bg-amber-500 text-white shadow-sm hover:bg-amber-600"
-                : "border-border bg-card text-foreground hover:border-primary hover:text-primary"
-                }`}
-              title="Ativar/desativar edição de fotos antigas"
-            >
-              <Pencil className="h-3.5 w-3.5" />
-              Editar Mídia
-            </button>
             {(ws.documentoAnteriorFile || ws.oldPhotosToMatch.length > 0) && (
               <button
                 type="button"
@@ -435,6 +422,25 @@ export const UploadPanel: React.FC<UploadPanelProps> = () => {
               </button>
             )}
           </div>
+        </div>
+      )}
+
+      {isMonitoring && (
+        <div className="mb-3 flex items-center justify-end">
+          <button
+            type="button"
+            onClick={() => setEditOldMediaMode((prev) => !prev)}
+            aria-pressed={editOldMediaMode}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all duration-200 ${
+              editOldMediaMode
+                ? "border-amber-500 bg-amber-500 text-white shadow-sm hover:bg-amber-600"
+                : "border-border bg-card text-foreground hover:border-primary hover:text-primary"
+            }`}
+            title="Alternar entre Fotos Recentes e Antigas e Recentes"
+          >
+            <Pencil className="h-3.5 w-3.5" />
+            {editOldMediaMode ? "Antigas e Recentes" : "Fotos Recentes"}
+          </button>
         </div>
       )}
 

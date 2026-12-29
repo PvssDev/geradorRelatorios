@@ -11,6 +11,7 @@ from fastapi import HTTPException, Request
 from core.rules.auth_sync_rules import (
     aplicar_nome_em_payload_json,
     eh_vistoria_fechada,
+    identificar_fechadas_para_arquivar_midia,
     resolver_nome_unico_vistoria,
     sugerir_proximo_fechamento,
 )
@@ -142,6 +143,76 @@ def expurgar_fotos_sobrando_ao_fechar(
     return max(0, len(fotos) - len(sobrando))
 
 
+def arquivar_midia_fechadas_superadas(
+    gateway: HttpSupabaseGateway,
+    nova_fechada: Dict[str, Any],
+    fechadas_existentes: Optional[List[Dict[str, Any]]] = None,
+) -> int:
+    """
+    Expurga as fotos de vistorias fechadas que já possuem >= 2 monitoramentos posteriores,
+    mantendo todos os dados/achados intactos para consulta e dashboard.
+    """
+    from services.backup_service import normalizar_nome_pasta_vistoria, salvar_dados_vistoria_raiz
+
+    if fechadas_existentes is None:
+        todas = gateway.list_vistorias_transito(autor_id_filter=None, include_emitida=True)
+        fechadas_existentes = [r for r in todas if eh_vistoria_fechada(r)]
+
+    superadas = identificar_fechadas_para_arquivar_midia(fechadas_existentes, nova_fechada)
+    arquivadas = 0
+    for item in superadas:
+        vid = str(item.get("id") or "")
+        if not vid:
+            continue
+        id_fisc = str(item.get("id_fiscalizacao") or vid)
+        fotos = gateway.list_fotos_temp_by_vistoria(vid)
+        storage_keys = [str(f.get("storage_key") or "") for f in fotos if f.get("storage_key")]
+        if storage_keys:
+            gateway.delete_storage_objects(storage_keys)
+        if getattr(gateway, "is_gdrive_active", lambda: False)():
+            nome_pasta = normalizar_nome_pasta_vistoria(id_fisc, vid)
+            try:
+                fotos_fid = gateway._drive._find_folder_path(["fechadas", nome_pasta, "fotos"])
+                if fotos_fid:
+                    gateway._drive.delete_folder_by_id(
+                        fotos_fid, cache_prefix=f"fechadas/{nome_pasta}/fotos"
+                    )
+            except Exception:
+                pass
+        gateway.delete_fotos_temp_by_vistoria(vid)
+
+        payload_novo = dict(item.get("payload_json") or {})
+        fech = dict(payload_novo.get("fechamento") or {})
+        fech["midia_arquivada"] = True
+        fech["midia_arquivada_em"] = datetime.now(timezone.utc).isoformat()
+        payload_novo["fechamento"] = fech
+        old_list = payload_novo.get("old_photos_to_match")
+        if isinstance(old_list, list):
+            payload_novo["old_photos_to_match"] = [
+                {**it, "old_photo_b64": ""} if isinstance(it, dict) else it
+                for it in old_list
+            ]
+
+        gateway.update_vistoria_nome(
+            vid,
+            id_fisc,
+            payload_novo,
+            status_handoff="emitida",
+            total_fotos=0,
+        )
+        salvar_dados_vistoria_raiz(
+            gateway,
+            categoria="fechadas",
+            nome_vistoria=id_fisc,
+            vistoria_id=vid,
+            vistoria={**item, "payload_json": payload_novo, "total_fotos": 0},
+            fotos=[],
+            autor_usuario=str(item.get("autor_usuario") or "usuario"),
+        )
+        arquivadas += 1
+    return arquivadas
+
+
 def executar_quebra_vistoria(
     gateway: HttpSupabaseGateway,
     vistoria: Dict[str, Any],
@@ -229,6 +300,7 @@ def promover_substituicao(
         "fechada_por_id": str(caller["id"]),
         "fechada_por_nome": str(caller.get("nome_completo") or caller.get("usuario") or ""),
         "fechada_em": datetime.now(timezone.utc).isoformat(),
+        "midia_arquivada": False,
         "pending_break": None,
         "pending_replace": None,
     }
@@ -394,6 +466,8 @@ def importar_vistoria_fechada_docx(
 
     if fotos_temp:
         gateway.upsert_fotos_temp(fotos_temp)
+
+    arquivar_midia_fechadas_superadas(gateway, saved, fechadas)
 
     gateway.insert_audit_log(
         ator_id=str(caller["id"]),

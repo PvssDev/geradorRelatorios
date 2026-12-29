@@ -8,6 +8,7 @@ import {
   ClipboardCheck,
   FolderCheck,
   FolderOpen,
+  Info,
   Plus,
   ShieldAlert,
   Unlock,
@@ -66,6 +67,33 @@ function extrairCicloMon(v: VistoriaNuvemItem): number {
 
 function extrairSeqFisc(v: VistoriaNuvemItem): string {
   return String(v.payload_json?.fechamento?.numero_seq || "001");
+}
+
+function extrairOrigemCadeia(v: VistoriaNuvemItem): string {
+  const fech = v.payload_json?.fechamento;
+  if (fech?.fiscalizacao_origem) return String(fech.fiscalizacao_origem);
+  if (v.modalidade === "Fiscalização" && fech?.ano && fech?.numero_seq) {
+    return `${fech.ano}-${fech.numero_seq}`;
+  }
+  return "";
+}
+
+function ehHistoricoSomenteConsulta(
+  v: VistoriaNuvemItem,
+  todas: readonly VistoriaNuvemItem[]
+): boolean {
+  const fech = v.payload_json?.fechamento;
+  if (fech?.midia_arquivada) return true;
+  const origem = extrairOrigemCadeia(v);
+  if (!origem) return false;
+  const cicloAtual = v.modalidade === "Fiscalização" ? 0 : extrairCicloMon(v);
+  return todas.some((other) => {
+    if (other.id === v.id) return false;
+    if (other.concessao !== v.concessao || other.modalidade !== "Monitoramento") {
+      return false;
+    }
+    return extrairOrigemCadeia(other) === origem && extrairCicloMon(other) >= cicloAtual + 2;
+  });
 }
 
 export const VistoriasFechadasView: React.FC<VistoriasFechadasViewProps> = ({
@@ -318,6 +346,7 @@ export const VistoriasFechadasView: React.FC<VistoriasFechadasViewProps> = ({
     const pendBreak = fech?.pending_break;
     const pendReplace = fech?.pending_replace;
     const temAtencao = Boolean(pendBreak || pendReplace);
+    const ehHistorico = ehHistoricoSomenteConsulta(v, itens);
     const isBusy = busyId === v.id;
     const podeDecidirBreak =
       Boolean(pendBreak) && (isAdm || pendBreak?.solicitante_id !== perfil?.id);
@@ -412,7 +441,15 @@ export const VistoriasFechadasView: React.FC<VistoriasFechadasViewProps> = ({
       </>
     ) : undefined;
 
-    const extraActionSlot = !temAtencao ? (
+    const extraActionSlot = ehHistorico ? (
+      <span
+        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600"
+        title="Após 2 monitoramentos posteriores, esta vistoria permanece visível apenas para consulta e dashboard, podendo somente ser substituída."
+      >
+        <Info className="h-3 w-3 shrink-0 text-slate-500" />
+        Histórico (somente consulta)
+      </span>
+    ) : !temAtencao ? (
       <button
         type="button"
         disabled={isBusy}
@@ -439,9 +476,9 @@ export const VistoriasFechadasView: React.FC<VistoriasFechadasViewProps> = ({
         compactAttention={temAtencao}
         extraAlertSlot={extraAlertSlot}
         extraActionSlot={extraActionSlot}
-        onGerarRelatorio={() => void handleGerarRelatorio(v)}
-        onBaixarFotosZip={() => void handleBaixarFotosZip(v)}
-        onCopiarParaLocal={() => void handleCopiarParaLocal(v)}
+        onGerarRelatorio={ehHistorico ? undefined : () => void handleGerarRelatorio(v)}
+        onBaixarFotosZip={ehHistorico ? undefined : () => void handleBaixarFotosZip(v)}
+        onCopiarParaLocal={ehHistorico ? undefined : () => void handleCopiarParaLocal(v)}
         onSalvarNovoNome={
           isAdm ? (_, novoNome) => handleSalvarNovoNome(v, novoNome) : undefined
         }
@@ -545,6 +582,19 @@ export const VistoriasFechadasView: React.FC<VistoriasFechadasViewProps> = ({
                 {erro}
               </div>
             )}
+
+            <div className="mb-5 flex items-start gap-2.5 rounded-2xl border border-sky-200/80 bg-sky-50/70 px-4 py-3 text-xs text-sky-950">
+              <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-600" />
+              <p className="leading-relaxed">
+                <strong>Como funciona o acervo fechado:</strong> cada vistoria
+                permanece liberada para gerar relatórios, baixar fotos, copiar ou
+                quebrar enquanto não houver{" "}
+                <strong>2 monitoramentos posteriores</strong> vinculados à mesma
+                fiscalização. Após a entrada do 2º monitoramento posterior, a
+                vistoria anterior passa a ficar apenas para consulta e
+                indicadores do painel, podendo somente ser substituída.
+              </p>
+            </div>
 
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
           {CONCESSOES.map((conc) => {

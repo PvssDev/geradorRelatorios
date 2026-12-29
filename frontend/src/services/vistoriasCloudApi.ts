@@ -36,6 +36,7 @@ export interface FechamentoMeta {
   readonly fiscalizacao_origem: string;
   readonly nome_fechado: string;
   readonly nome_original?: string;
+  readonly midia_arquivada?: boolean;
   readonly fechada_por_id?: string;
   readonly fechada_por_nome?: string;
   readonly fechada_em?: string;
