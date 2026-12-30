@@ -747,15 +747,21 @@ export async function obterVistoriaNuvemSomenteLeituraApi(
     ),
   ]);
 
+  const fotosRemotas = fotosData.fotos || [];
   const cacheKey = `${vistoriaId}:${data.vistoria.atualizado_em || ""}`;
   const cached = _hidratacaoCache.get(cacheKey);
-  if (cached) {
+  if (
+    cached &&
+    cached.snapshot.photos.length >= fotosRemotas.length &&
+    cached.snapshot.photos.length >= (data.vistoria.total_fotos || 0)
+  ) {
     return cached;
   }
 
-  const hidratado = await hidratarVistoriaNuvem(data.vistoria, fotosData.fotos || []);
+  const hidratado = await hidratarVistoriaNuvem(data.vistoria, fotosRemotas);
   const faltamFotosEsperadas =
-    (data.vistoria.total_fotos || 0) > 0 && hidratado.snapshot.photos.length === 0;
+    fotosRemotas.length > hidratado.snapshot.photos.length ||
+    (data.vistoria.total_fotos || 0) > hidratado.snapshot.photos.length;
   if (!faltamFotosEsperadas) {
     if (_hidratacaoCache.size >= 8) {
       const oldestKey = _hidratacaoCache.keys().next().value;

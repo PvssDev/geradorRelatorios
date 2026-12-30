@@ -3,6 +3,7 @@
 
 import base64
 from datetime import datetime, timezone
+import re
 from typing import Any, Dict, List, Optional, Tuple
 from uuid import uuid4
 
@@ -16,6 +17,7 @@ from core.rules.auth_sync_rules import (
     sugerir_proximo_fechamento,
 )
 from server.auth_sync_schemas import ImportarVistoriaFechadaDocxSchema
+from services.backup_service import normalizar_nome_pasta_vistoria
 from services.supabase_gateway import HttpSupabaseGateway
 
 
@@ -46,19 +48,41 @@ def recuperar_fotos_storage_se_vazio(
     if fotos:
         return fotos
 
-    candidatos_prefix = [vistoria_id]
+    candidatos_prefix: List[str] = []
     id_fisc = str(vistoria.get("id_fiscalizacao") or "").strip()
+    if getattr(gateway, "is_gdrive_active", lambda: False)():
+        nome_pasta = normalizar_nome_pasta_vistoria(id_fisc, vistoria_id)
+        candidatos_prefix.extend(
+            [
+                f"abertas/{nome_pasta}/fotos",
+                f"fechadas/{nome_pasta}/fotos",
+                f"backup/{nome_pasta}/fotos",
+            ]
+        )
+        if id_fisc and id_fisc != nome_pasta:
+            nome_fisc_safe = normalizar_nome_pasta_vistoria(id_fisc, id_fisc)
+            candidatos_prefix.extend(
+                [
+                    f"abertas/{nome_fisc_safe}/fotos",
+                    f"fechadas/{nome_fisc_safe}/fotos",
+                ]
+            )
+    candidatos_prefix.append(vistoria_id)
     if id_fisc and id_fisc != vistoria_id:
         candidatos_prefix.append(id_fisc)
 
     objetos: List[Dict[str, Any]] = []
     prefixo_usado = vistoria_id
     for pref in candidatos_prefix:
-        encontrados = gateway.list_storage_objects(pref)
+        encontrados = [
+            o
+            for o in gateway.list_storage_objects(pref)
+            if str(o.get("mimeType") or "") != "application/vnd.google-apps.folder"
+        ]
         if encontrados:
             objetos = sorted(
                 encontrados,
-                key=lambda o: str(o.get("created_at") or o.get("name") or ""),
+                key=lambda o: str(o.get("created_at") or o.get("createdTime") or o.get("name") or ""),
             )
             prefixo_usado = pref
             break
@@ -97,42 +121,66 @@ def recuperar_fotos_storage_se_vazio(
     return recuperadas
 
 
+def _coletar_nomes_fotos_referenciadas(payload_json: Dict[str, Any]) -> set[str]:
+    """Extrai nomes de arquivos de fotos referenciados em registros_nc, ocorrencias e old_photos_to_match."""
+    referenciadas: set[str] = set()
+
+    def _adicionar_valor(raw: Any) -> None:
+        texto = str(raw or "").strip()
+        if not texto:
+            return
+        for parte in re.split(r"[,;\n]+", texto):
+            limpo = parte.strip().lower()
+            if not limpo:
+                continue
+            referenciadas.add(limpo)
+            base = limpo.replace("\\", "/").rsplit("/", 1)[-1].strip()
+            if base:
+                referenciadas.add(base)
+
+    for reg in payload_json.get("registros_nc") or []:
+        if not isinstance(reg, dict):
+            continue
+        for chave in ("Foto", "foto", "Foto Nova", "foto_nova", "Foto Anterior", "foto_anterior"):
+            _adicionar_valor(reg.get(chave))
+    for oc in payload_json.get("ocorrencias") or []:
+        if not isinstance(oc, dict):
+            continue
+        for chave in ("foto_nome", "foto", "foto_nova"):
+            _adicionar_valor(oc.get(chave))
+    for old_it in payload_json.get("old_photos_to_match") or []:
+        if isinstance(old_it, dict):
+            _adicionar_valor(old_it.get("old_photo_path"))
+    return referenciadas
+
+
 def expurgar_fotos_sobrando_ao_fechar(
     gateway: HttpSupabaseGateway,
     vistoria_id: str,
     payload_json: Dict[str, Any],
 ) -> int:
     """Remove do Storage e de vistorias_fotos_temp fotos não vinculadas a NCs/PAs."""
-    referenciadas: set[str] = set()
-    for reg in payload_json.get("registros_nc") or []:
-        if not isinstance(reg, dict):
-            continue
-        for chave in ("Foto", "foto", "Foto Anterior", "foto_anterior"):
-            val = str(reg.get(chave) or "").strip().lower()
-            if val:
-                referenciadas.add(val)
-    for oc in payload_json.get("ocorrencias") or []:
-        if not isinstance(oc, dict):
-            continue
-        for chave in ("foto_nome", "foto"):
-            val = str(oc.get(chave) or "").strip().lower()
-            if val:
-                referenciadas.add(val)
-    for old_it in payload_json.get("old_photos_to_match") or []:
-        if isinstance(old_it, dict):
-            val = str(old_it.get("old_photo_path") or "").strip().lower()
-            if val:
-                referenciadas.add(val)
-
+    referenciadas = _coletar_nomes_fotos_referenciadas(payload_json)
     fotos = gateway.list_fotos_temp_by_vistoria(vistoria_id)
     if not fotos:
         return 0
+
+    # Segurança: se não houver nenhuma foto vinculada em registros_nc/ocorrencias
+    # (ex.: monitoramento fechado antes de vincular ocorrências ou apenas com fotos),
+    # não expurga todas as fotos para evitar zerar a vistoria fechada.
+    if not referenciadas:
+        return len(fotos)
 
     sobrando = [
         f
         for f in fotos
         if str(f.get("nome_arquivo") or "").strip().lower() not in referenciadas
     ]
+    # Se nenhuma foto da lista bater com referenciadas (ex.: apenas old_photo_path listado),
+    # preserva as fotos novas enviadas em vez de apagar tudo para 0.
+    if len(sobrando) == len(fotos):
+        return len(fotos)
+
     if sobrando:
         storage_keys = [str(f["storage_key"]) for f in sobrando if f.get("storage_key")]
         foto_ids = [str(f["id"]) for f in sobrando if f.get("id")]
