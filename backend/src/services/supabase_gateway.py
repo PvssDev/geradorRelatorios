@@ -753,8 +753,14 @@ class HttpSupabaseGateway:
             return {}
         ttl = min(expires_in, PRESIGN_EXPIRES_SECONDS)
 
-        gdrive_map = {k: "" for k in keys if is_gdrive_storage_key(k)}
-        keys = [k for k in keys if not is_gdrive_storage_key(k)]
+        drive_prefixes = ("backup/", "_backups/", "abertas/", "fechadas/")
+        gdrive_map = {
+            k: ""
+            for k in keys
+            if is_gdrive_storage_key(k)
+            or (self.is_gdrive_active() and str(k).strip().startswith(drive_prefixes))
+        }
+        keys = [k for k in keys if k not in gdrive_map]
         if not keys:
             return gdrive_map
 
@@ -839,7 +845,9 @@ class HttpSupabaseGateway:
                 return self._drive.download_storage_object(storage_key)
             except DriveStorageError as exc:
                 raise SupabaseGatewayError(str(exc), exc.status_code) from exc
-        if self.is_gdrive_active() and str(storage_key or "").strip().startswith(("backup/", "_backups/")):
+        if self.is_gdrive_active() and str(storage_key or "").strip().startswith(
+            ("backup/", "_backups/", "abertas/", "fechadas/")
+        ):
             try:
                 return self._drive.download_by_path(storage_key)
             except DriveStorageError as exc:
@@ -978,18 +986,26 @@ class HttpSupabaseGateway:
         )
         return {"total": len(rows), "assinatura": assinatura}
 
-    def list_vistorias_transito_nomes(self) -> List[Dict[str, Any]]:
-        """Lista apenas id e id_fiscalizacao das vistorias abertas para checagem rápida de unicidade."""
+    def list_vistorias_transito_nomes(self, include_emitida: bool = False) -> List[Dict[str, Any]]:
+        """Lista apenas id e id_fiscalizacao das vistorias para checagem rápida de unicidade."""
         self._require_configured()
-        res = self._client.get(
-            f"{self.base_url}/rest/v1/vistorias_transito",
-            headers=self._admin_headers(),
-            params={
-                "status_handoff": "in.(aguardando_web,em_revisao)",
-                "select": "id,id_fiscalizacao",
-            },
-            timeout=8.0,
+        status_expr = (
+            "in.(aguardando_web,em_revisao,emitida)"
+            if include_emitida
+            else "in.(aguardando_web,em_revisao)"
         )
+        try:
+            res = self._client.get(
+                f"{self.base_url}/rest/v1/vistorias_transito",
+                headers=self._admin_headers(),
+                params={
+                    "status_handoff": status_expr,
+                    "select": "id,id_fiscalizacao",
+                },
+                timeout=10.0,
+            )
+        except httpx.HTTPError as exc:
+            raise SupabaseGatewayError(f"Erro de conexão ao verificar nomes: {exc}", 502) from exc
         if res.status_code != 200:
             raise SupabaseGatewayError("Erro ao verificar nomes de vistorias sincronizadas.", 502)
         return res.json()
@@ -1315,13 +1331,16 @@ class HttpSupabaseGateway:
         }
         if total_fotos is not None:
             body["total_fotos"] = int(total_fotos)
-        res = self._client.patch(
-            f"{self.base_url}/rest/v1/vistorias_transito",
-            headers=self._admin_headers(),
-            params={"id": f"eq.{vistoria_id}"},
-            json=body,
-            timeout=8.0,
-        )
+        try:
+            res = self._client.patch(
+                f"{self.base_url}/rest/v1/vistorias_transito",
+                headers=self._admin_headers(),
+                params={"id": f"eq.{vistoria_id}"},
+                json=body,
+                timeout=15.0,
+            )
+        except httpx.HTTPError as exc:
+            raise SupabaseGatewayError(f"Erro de conexão ao renomear vistoria: {exc}", 502) from exc
         if res.status_code not in (200, 204):
             raise SupabaseGatewayError("Falha ao atualizar status da vistoria.", 502)
         self._invalidate_vistoria_cache(vistoria_id)
@@ -1343,13 +1362,16 @@ class HttpSupabaseGateway:
         }
         if total_fotos is not None:
             body["total_fotos"] = int(total_fotos)
-        res = self._client.patch(
-            f"{self.base_url}/rest/v1/vistorias_transito",
-            headers=self._admin_headers(),
-            params={"id": f"eq.{vistoria_id}"},
-            json=body,
-            timeout=8.0,
-        )
+        try:
+            res = self._client.patch(
+                f"{self.base_url}/rest/v1/vistorias_transito",
+                headers=self._admin_headers(),
+                params={"id": f"eq.{vistoria_id}"},
+                json=body,
+                timeout=15.0,
+            )
+        except httpx.HTTPError as exc:
+            raise SupabaseGatewayError(f"Erro de conexão ao renomear vistoria: {exc}", 502) from exc
         if res.status_code not in (200, 204):
             raise SupabaseGatewayError("Falha ao renomear vistoria na nuvem.", 502)
         self._invalidate_vistoria_cache(vistoria_id)

@@ -50,13 +50,15 @@ def recuperar_fotos_storage_se_vazio(
 
     candidatos_prefix: List[str] = []
     id_fisc = str(vistoria.get("id_fiscalizacao") or "").strip()
-    if getattr(gateway, "is_gdrive_active", lambda: False)():
+    is_gdrive = bool(getattr(gateway, "is_gdrive_active", lambda: False)())
+    if is_gdrive:
         nome_pasta = normalizar_nome_pasta_vistoria(id_fisc, vistoria_id)
         candidatos_prefix.extend(
             [
                 f"abertas/{nome_pasta}/fotos",
                 f"fechadas/{nome_pasta}/fotos",
-                f"backup/{nome_pasta}/fotos",
+                f"backup/abertas/{nome_pasta}/fotos",
+                f"backup/fechadas/{nome_pasta}/fotos",
             ]
         )
         if id_fisc and id_fisc != nome_pasta:
@@ -65,6 +67,8 @@ def recuperar_fotos_storage_se_vazio(
                 [
                     f"abertas/{nome_fisc_safe}/fotos",
                     f"fechadas/{nome_fisc_safe}/fotos",
+                    f"backup/abertas/{nome_fisc_safe}/fotos",
+                    f"backup/fechadas/{nome_fisc_safe}/fotos",
                 ]
             )
     candidatos_prefix.append(vistoria_id)
@@ -97,17 +101,19 @@ def recuperar_fotos_storage_se_vazio(
         for r in regs
     )
 
+    usou_gdrive_path = is_gdrive and prefixo_usado.startswith(("abertas/", "fechadas/", "backup/"))
     recuperadas: List[Dict[str, Any]] = []
     for idx, obj in enumerate(objetos, start=1):
         nome_obj = str(obj["name"])
         ext = nome_obj.rsplit(".", 1)[-1] if "." in nome_obj else "jpg"
         nome_arquivo = f"FOTO_{idx:03d}.{ext}" if usa_padrao_foto_seq else nome_obj
         tamanho_bytes = (obj.get("metadata") or {}).get("size") or 0
+        storage_key = f"gdrive:{obj['id']}" if usou_gdrive_path else f"{prefixo_usado}/{nome_obj}"
         recuperadas.append(
             {
                 "id": str(obj["id"]),
                 "vistoria_id": vistoria_id,
-                "storage_key": f"{prefixo_usado}/{nome_obj}",
+                "storage_key": storage_key,
                 "nome_arquivo": nome_arquivo,
                 "tamanho_kb": max(1, int(tamanho_bytes // 1024)) if tamanho_bytes else 0,
                 "ocorrencia_numero": None,

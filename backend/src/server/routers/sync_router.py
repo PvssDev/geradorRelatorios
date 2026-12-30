@@ -613,7 +613,9 @@ def renomear_vistoria_nuvem(
         if str(vistoria.get("autor_id")) != str(caller["id"]) and caller["role"] != "adm":
             raise HTTPException(status_code=403, detail="Apenas o dono da vistoria pode renomeá-la.")
 
-        todas_nuvem = gateway.list_vistorias_transito()
+        from core.rules.auth_sync_rules import atualizar_metadados_fechamento_por_nome
+
+        todas_nuvem = gateway.list_vistorias_transito_nomes(include_emitida=eh_fechada)
         nomes_outros = [
             str(item.get("id_fiscalizacao", ""))
             for item in todas_nuvem
@@ -621,15 +623,22 @@ def renomear_vistoria_nuvem(
         ]
         nome_final = resolver_nome_unico_vistoria(payload.novo_id_fiscalizacao, nomes_outros)
         payload_json = aplicar_nome_em_payload_json(dict(vistoria.get("payload_json") or {}), nome_final)
-        if eh_fechada and isinstance(payload_json.get("fechamento"), dict):
-            payload_json["fechamento"] = {
-                **payload_json["fechamento"],
-                "nome_fechado": nome_final,
-            }
+        if eh_fechada:
+            fech_atual = payload_json.get("fechamento") if isinstance(payload_json.get("fechamento"), dict) else {}
+            payload_json["fechamento"] = atualizar_metadados_fechamento_por_nome(
+                fech_atual,
+                str(vistoria.get("modalidade") or ""),
+                nome_final,
+            )
 
         status_destino = str(vistoria.get("status_handoff") or "emitida") if eh_fechada else "aguardando_web"
         gateway.update_vistoria_nome(vistoria_id, nome_final, payload_json, status_handoff=status_destino)
-        return {"ok": True, "id_fiscalizacao": nome_final, "status_handoff": status_destino}
+        return {
+            "ok": True,
+            "id_fiscalizacao": nome_final,
+            "status_handoff": status_destino,
+            "fechamento": payload_json.get("fechamento") if eh_fechada else None,
+        }
     except SupabaseGatewayError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc))
 

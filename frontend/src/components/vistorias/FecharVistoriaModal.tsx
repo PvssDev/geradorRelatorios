@@ -52,7 +52,15 @@ export const FecharVistoriaModal: React.FC<FecharVistoriaModalProps> = ({
   };
 
   useEffect(() => {
-    void carregarPreview();
+    const origemMeta = String(
+      item.rawNuvem?.payload_json?.documento_anterior_meta?.fiscalizacao_origem || ""
+    ).trim();
+    if (item.modalidade === "Monitoramento" && origemMeta) {
+      setFiscOrigem(origemMeta);
+      void carregarPreview(origemMeta);
+    } else {
+      void carregarPreview();
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [item.id]);
 

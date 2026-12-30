@@ -727,9 +727,11 @@ def sugerir_proximo_fechamento(
     ano, num_seq = _extrair_ano_e_numero(id_fisc, {**payload, "data": fisc_obj.get("Data") or payload.get("data")}, atualizado_em)
 
     if modalidade == "Monitoramento":
+        doc_meta = payload.get("documento_anterior_meta") if isinstance(payload.get("documento_anterior_meta"), dict) else {}
         fisc_origem = str(
             fiscalizacao_origem_override
             or payload.get("fiscalizacao_origem")
+            or doc_meta.get("fiscalizacao_origem")
             or f"{ano}-{num_seq}"
         ).strip()
         if not re.match(r"^20\d{2}-\d{3}$", fisc_origem):
