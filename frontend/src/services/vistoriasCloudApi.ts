@@ -645,6 +645,40 @@ async function hidratarVistoriaNuvem(
     );
   }
 
+  let oldPhotosToMatch = payload.old_photos_to_match || [];
+  let documentoAnteriorMeta = payload.documento_anterior_meta || null;
+
+  if (v.modalidade === "Monitoramento") {
+    const temFotoAntiga = oldPhotosToMatch.some((it) => Boolean(it?.old_photo_b64));
+    const payloadAny = payload as Record<string, unknown>;
+    const fechadaOrigemId = String(
+      payloadAny.vistoria_fechada_origem_id ||
+        documentoAnteriorMeta?.vistoria_fechada_origem_id ||
+        ""
+    ).trim();
+    if (!temFotoAntiga && fechadaOrigemId && fechadaOrigemId !== v.id) {
+      try {
+        const { converterVistoriaFechadaParaMonitoramento } = await import(
+          "../utils/vistoriaFechadaMonitoramento"
+        );
+        const fechadaDados = await obterVistoriaNuvemSomenteLeituraApi(
+          fechadaOrigemId,
+          true
+        );
+        const convertido = await converterVistoriaFechadaParaMonitoramento(
+          fechadaDados
+        );
+        oldPhotosToMatch = convertido.items;
+        documentoAnteriorMeta = {
+          ...(documentoAnteriorMeta || {}),
+          ...convertido.meta,
+        };
+      } catch (err) {
+        console.warn("Não foi possível hidratar vistoria fechada de origem:", err);
+      }
+    }
+  }
+
   const snapshot: InspectionSessionSnapshot = {
     registrosNc,
     photos,
@@ -654,9 +688,9 @@ async function hidratarVistoriaNuvem(
     pistaPersistida: payload.pista_persistida || "",
     trechoPersistido: payload.trecho_persistido || "",
     documentoAnteriorFile: null,
-    documentoAnteriorMeta: payload.documento_anterior_meta || null,
+    documentoAnteriorMeta,
     planilhaElegibilidadeFile: null,
-    oldPhotosToMatch: payload.old_photos_to_match || [],
+    oldPhotosToMatch,
     relatoriosGerados: [],
   };
 

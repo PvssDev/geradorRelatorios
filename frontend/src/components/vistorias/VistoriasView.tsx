@@ -22,6 +22,7 @@ import {
   verificarStatusConexaoPasta,
 } from "../../services/localDirectoryStorage";
 import {
+  LOCAL_VISTORIAS_UPDATED_EVENT,
   carregarVistoriaLocalCompleta,
   listarVistoriasLocaisUsuario,
   removerVistoriaLocalUsuario,
@@ -77,6 +78,7 @@ import {
 } from "./vistoriaTypes";
 
 interface VistoriasViewProps {
+  isActive?: boolean;
   sidebarExpanded?: boolean;
   onToggleDesktopMenu?: () => void;
   onToggleMobileMenu: () => void;
@@ -84,6 +86,7 @@ interface VistoriasViewProps {
 }
 
 export const VistoriasView: React.FC<VistoriasViewProps> = ({
+  isActive = true,
   sidebarExpanded = false,
   onToggleDesktopMenu,
   onToggleMobileMenu,
@@ -224,6 +227,22 @@ export const VistoriasView: React.FC<VistoriasViewProps> = ({
   useEffect(() => {
     void carregarTudo();
   }, [carregarTudo]);
+
+  useEffect(() => {
+    if (isActive) {
+      void carregarLocais(true);
+    }
+  }, [isActive, carregarLocais]);
+
+  useEffect(() => {
+    const onLocalUpdated = () => {
+      void carregarLocais(true);
+    };
+    window.addEventListener(LOCAL_VISTORIAS_UPDATED_EVENT, onLocalUpdated);
+    return () => {
+      window.removeEventListener(LOCAL_VISTORIAS_UPDATED_EVENT, onLocalUpdated);
+    };
+  }, [carregarLocais]);
 
   const handleVincularPasta = async (forcarSeletor = false) => {
     try {

@@ -90,11 +90,15 @@ class HttpSupabaseGateway:
 
     def is_gdrive_active(self) -> bool:
         """Indica se o backend de mídia ativo é o Google Drive."""
-        if self._media_backend == "gdrive":
-            return True
         if self._media_backend == "s3":
             return False
+        if self._media_backend == "gdrive":
+            return True
         return self._drive.is_configured()
+
+    def _s3_ativo(self) -> bool:
+        """S3/R2 legado desativado por padrão; só ativa se MEDIA_STORAGE_BACKEND=s3."""
+        return self._media_backend == "s3" and self._s3.is_configured()
 
     def _guard_s3(self, delta_class_a: int = 0, delta_class_b: int = 0, delta_bytes: int = 0) -> None:
         try:
@@ -651,7 +655,7 @@ class HttpSupabaseGateway:
     def create_presigned_upload_url(self, storage_key: str, tamanho_kb: int = 0) -> str:
         if self.is_gdrive_active():
             return ""
-        if self._s3.is_configured():
+        if self._s3_ativo():
             self._guard_s3(delta_class_a=1, delta_bytes=max(0, int(tamanho_kb)) * 1024)
             return self._s3.create_presigned_upload_url(storage_key, expires_in=PRESIGN_EXPIRES_SECONDS)
         self._require_configured()
@@ -675,7 +679,7 @@ class HttpSupabaseGateway:
         """Emite múltiplas URLs assinadas de upload em memória (S3/B2) ou vazio no modo Drive proxy."""
         if self.is_gdrive_active():
             return {k: "" for k in storage_keys}
-        if self._s3.is_configured():
+        if self._s3_ativo():
             if not storage_keys:
                 return {}
             self._guard_s3(delta_class_a=len(storage_keys), delta_bytes=max(0, int(total_bytes)))
@@ -726,7 +730,7 @@ class HttpSupabaseGateway:
         if is_gdrive_storage_key(storage_key):
             return ""
         ttl = min(expires_in, PRESIGN_EXPIRES_SECONDS)
-        if self._s3.is_configured():
+        if self._s3_ativo():
             self._guard_s3(delta_class_a=1, delta_class_b=1)
             try:
                 if self._s3.object_exists(storage_key):
@@ -754,7 +758,7 @@ class HttpSupabaseGateway:
         if not keys:
             return gdrive_map
 
-        if self._s3.is_configured():
+        if self._s3_ativo():
             prefixos_qtd = len({f"{k.rsplit('/', 1)[0]}/" if "/" in k else "" for k in keys})
             self._guard_s3(delta_class_a=prefixos_qtd, delta_class_b=len(keys))
             resultado: Dict[str, str] = dict(gdrive_map)
@@ -840,7 +844,7 @@ class HttpSupabaseGateway:
                 return self._drive.download_by_path(storage_key)
             except DriveStorageError as exc:
                 raise SupabaseGatewayError(str(exc), exc.status_code) from exc
-        if self._s3.is_configured():
+        if self._s3_ativo():
             self._guard_s3(delta_class_b=1)
             try:
                 return self._s3.download_storage_object(storage_key)
@@ -857,7 +861,7 @@ class HttpSupabaseGateway:
             except DriveStorageError as exc:
                 logger.warning("Falha ao listar %s no Google Drive: %s", prefix, exc)
                 return []
-        if self._s3.is_configured():
+        if self._s3_ativo():
             self._guard_s3(delta_class_a=1)
             try:
                 s3_objs = self._s3.list_storage_objects(prefix)
@@ -888,7 +892,7 @@ class HttpSupabaseGateway:
                 return self._drive.upload_storage_object(storage_key, data, content_type=content_type)
             except DriveStorageError as exc:
                 raise SupabaseGatewayError(str(exc), exc.status_code) from exc
-        if self._s3.is_configured():
+        if self._s3_ativo():
             self._guard_s3(delta_class_a=1, delta_bytes=len(data))
             try:
                 self._s3.upload_storage_object(storage_key, data, content_type=content_type)
@@ -1106,7 +1110,7 @@ class HttpSupabaseGateway:
                 self._drive.delete_by_paths(gdrive_paths)
             except DriveStorageError as exc:
                 logger.warning("Falha parcial ao remover arquivos no Google Drive: %s", exc)
-        if self._s3.is_configured() and other_keys:
+        if self._s3_ativo() and other_keys:
             self._guard_s3(delta_class_a=max(1, (len(other_keys) + 999) // 1000))
             try:
                 self._s3.delete_storage_objects(other_keys)

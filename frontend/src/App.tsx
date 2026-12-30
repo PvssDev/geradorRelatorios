@@ -327,6 +327,7 @@ const AppContent: React.FC = () => {
         {visitedTabs.has("vistorias") && (
           <div className={activeTab === "vistorias" ? "block" : "hidden"}>
             <VistoriasView
+              isActive={activeTab === "vistorias"}
               sidebarExpanded={sidebarExpanded}
               onToggleDesktopMenu={() => setSidebarExpanded((prev) => !prev)}
               onToggleMobileMenu={() => setMobileMenuOpen((prev) => !prev)}

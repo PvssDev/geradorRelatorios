@@ -184,7 +184,16 @@ export async function salvarVistoriaLocalUsuario(params: {
   await wr.close();
 
   await salvarHandleIndexedDB(params.dirHandle);
+  notificarVistoriasLocaisAtualizadas();
   return meta;
+}
+
+export const LOCAL_VISTORIAS_UPDATED_EVENT = "arpe:local-vistorias-updated";
+
+export function notificarVistoriasLocaisAtualizadas(): void {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(LOCAL_VISTORIAS_UPDATED_EVENT));
+  }
 }
 
 /**
@@ -490,15 +499,18 @@ export async function removerVistoriaLocalUsuario(params: {
       { create: false }
     );
     await (modDir as any).removeEntry(params.pastaId, { recursive: true });
+    notificarVistoriasLocaisAtualizadas();
     return;
   } catch {
     const pastaModNome = obterPastaModalidade(params.tipo, params.categoria);
     if (params.pastaId === pastaModNome) {
       await (params.dirHandle as any).removeEntry(pastaModNome, { recursive: true });
+      notificarVistoriasLocaisAtualizadas();
       return;
     }
     const modDir = await params.dirHandle.getDirectoryHandle(pastaModNome, { create: false });
     await (modDir as any).removeEntry(params.pastaId, { recursive: true });
+    notificarVistoriasLocaisAtualizadas();
   }
 }
 

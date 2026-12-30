@@ -77,6 +77,9 @@ export interface MonitoramentoAnteriorMeta {
   is_fiscalizacao?: boolean;
   N_prev?: number | string;
   N_curr?: number | string;
+  vistoria_fechada_origem_id?: string;
+  vistoria_fechada_nome?: string;
+  fiscalizacao_origem?: string;
   total_registros_encontrados?: number;
   total_pendencias_extraidas?: number;
   total_fotos_extraidas?: number;
@@ -92,6 +95,9 @@ export interface MonitoramentoAnteriorItem {
   old_photo_path: string;
   old_photo_b64: string;
   display_label: string;
+  nao_conformidade?: string;
+  ponto_atencao?: string;
+  siglas?: string[];
 }
 
 export interface RelatorioGeradoItem {

@@ -1,10 +1,64 @@
-import React from "react";
+import React, { useMemo } from "react";
 import { CheckCircle2, FastForward } from "lucide-react";
 import { MonitoramentoAnteriorItem, UploadedPhotoItem } from "../../types/report.types";
+import { useReportStore } from "../../store/useReportStore";
 import { FotoStatusAchado, getSituacaoBadgeInfo } from "../../utils/ocorrenciaContagem";
+import { AppTooltip } from "../ui/AppTooltip";
 import { DarkGalleryModal } from "../modals/DarkGalleryModal";
 import { VerticalMonitorCarousel } from "../VerticalMonitorCarousel";
 import { PhotoZoomLightbox } from "./PhotoZoomLightbox";
+
+function extrairBadgesSiglasAntigas(
+  item: MonitoramentoAnteriorItem | undefined,
+  mapSiglas: Record<string, string>
+): Array<{ sigla: string; tipo: "NC" | "PA"; tooltip: string; isPa: boolean }> {
+  if (!item) return [];
+  const resultados: Array<{ sigla: string; tipo: "NC" | "PA"; tooltip: string; isPa: boolean }> = [];
+  const vistos = new Set<string>();
+
+  const extrairTokens = (texto?: string) =>
+    (texto || "")
+      .split(/[\s,;()\-/]+/)
+      .map((t) => t.trim().toUpperCase())
+      .filter((t) => /^[A-Z]{1,4}\d{0,2}$/.test(t));
+
+  const add = (sigla: string, isPa: boolean) => {
+    const key = `${isPa ? "PA" : "NC"}:${sigla}`;
+    if (vistos.has(key)) return;
+    vistos.add(key);
+    const tipo = isPa ? "PA" : "NC";
+    const desc = mapSiglas[sigla] || mapSiglas[sigla.toUpperCase()] || "";
+    resultados.push({
+      sigla,
+      tipo,
+      isPa,
+      tooltip: desc ? `${tipo}: ${sigla} (${desc})` : `${tipo}: ${sigla}`,
+    });
+  };
+
+  for (const s of extrairTokens(item.nao_conformidade)) {
+    add(s, false);
+  }
+  for (const s of extrairTokens(item.ponto_atencao)) {
+    add(s, true);
+  }
+  if (resultados.length === 0 && Array.isArray(item.siglas)) {
+    for (const s of item.siglas) {
+      const code = String(s || "").trim().toUpperCase();
+      if (code) add(code, false);
+    }
+  }
+  if (resultados.length === 0) {
+    const fallbackTokens = [
+      ...extrairTokens(item.display_label),
+      ...extrairTokens(item.id_nc),
+    ];
+    for (const s of fallbackTokens) {
+      if (mapSiglas[s]) add(s, false);
+    }
+  }
+  return resultados;
+}
 
 interface MonitoringDualCarouselProps {
   oldItems: MonitoramentoAnteriorItem[];
@@ -73,6 +127,11 @@ export const MonitoringDualCarousel: React.FC<MonitoringDualCarouselProps> = ({
   const totalOld = oldItems.length;
   const totalFotos = fotos.length;
   const oldItem = oldItems[oldIdx];
+  const mapSiglas = useReportStore((s) => s.mapSiglas);
+  const oldSiglaBadges = useMemo(
+    () => extrairBadgesSiglasAntigas(oldItem, mapSiglas),
+    [oldItem, mapSiglas]
+  );
   const auditedStatus = oldItem ? auditedOldIds.get(oldItem.id_nc) : undefined;
 
   const prevOldIdx = totalOld > 1 ? (oldIdx - 1 + totalOld) % totalOld : null;
@@ -295,12 +354,31 @@ export const MonitoringDualCarousel: React.FC<MonitoringDualCarouselProps> = ({
 
           {oldItem && (
             <div className="mt-4 flex flex-1 flex-col gap-1.5 rounded-2xl border border-white/10 bg-white/5 p-4 text-xs text-slate-300 shadow-sm">
-              <span
-                className="block text-[10px] font-bold uppercase tracking-wider text-slate-400"
-                style={{ color: isPerf ? "#93c5fd" : themePrimary }}
-              >
-                Constatação Antiga
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className="text-[10px] font-bold uppercase tracking-wider text-slate-400"
+                  style={{ color: isPerf ? "#93c5fd" : themePrimary }}
+                >
+                  Constatação Antiga
+                </span>
+                {oldSiglaBadges.map((b) => (
+                  <AppTooltip
+                    key={`${b.tipo}:${b.sigla}`}
+                    content={b.tooltip}
+                    speed="fast"
+                  >
+                    <span
+                      className={`inline-flex cursor-help items-center rounded-md px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                        b.isPa
+                          ? "bg-amber-500/20 text-amber-200 border border-amber-400/40"
+                          : "bg-rose-500/20 text-rose-200 border border-rose-400/40"
+                      }`}
+                    >
+                      {b.sigla}
+                    </span>
+                  </AppTooltip>
+                ))}
+              </div>
               <p className="mt-0.5 text-xs leading-relaxed text-slate-200">
                 {oldItem.constatacao || "—"}
               </p>

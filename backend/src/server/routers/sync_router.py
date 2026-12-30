@@ -240,6 +240,47 @@ def verificar_versao_vistorias_sincronizadas(
         raise HTTPException(status_code=exc.status_code, detail=str(exc))
 
 
+def _anexar_referencia_fechada_se_preciso(
+    gateway: HttpSupabaseGateway,
+    vistoria: Dict[str, Any],
+) -> Dict[str, Any]:
+    """Se um Monitoramento vier do App com fiscalizacao_origem mas sem vistoria_fechada_origem_id, resolve automaticamente."""
+    if str(vistoria.get("modalidade") or "") != "Monitoramento":
+        return vistoria
+    payload = vistoria.get("payload_json")
+    if not isinstance(payload, dict):
+        return vistoria
+    meta = payload.get("documento_anterior_meta") if isinstance(payload.get("documento_anterior_meta"), dict) else {}
+    if payload.get("vistoria_fechada_origem_id") or meta.get("vistoria_fechada_origem_id"):
+        return vistoria
+    origem = str(payload.get("fiscalizacao_origem") or meta.get("fiscalizacao_origem") or "").strip()
+    if not origem:
+        return vistoria
+    concessao = str(vistoria.get("concessao") or "").upper()
+    try:
+        todas = gateway.list_vistorias_transito(autor_id_filter=None, include_emitida=True)
+        candidatas = []
+        for r in todas:
+            if not eh_vistoria_fechada(r) or str(r.get("concessao") or "").upper() != concessao:
+                continue
+            p_r = r.get("payload_json") if isinstance(r.get("payload_json"), dict) else {}
+            fech = p_r.get("fechamento") if isinstance(p_r.get("fechamento"), dict) else {}
+            if fech.get("midia_arquivada"):
+                continue
+            r_origem = str(fech.get("fiscalizacao_origem") or (f"{fech.get('ano')}-{fech.get('numero_seq')}" if fech.get("ano") and fech.get("numero_seq") else ""))
+            if r_origem == origem:
+                ciclo = 0 if str(r.get("modalidade")) == "Fiscalização" else int(fech.get("ciclo") or 0)
+                candidatas.append((ciclo, str(r.get("id") or "")))
+        if candidatas:
+            candidatas.sort(key=lambda x: x[0], reverse=True)
+            vistoria_copia = dict(vistoria)
+            vistoria_copia["payload_json"] = {**payload, "vistoria_fechada_origem_id": candidatas[0][1]}
+            return vistoria_copia
+    except Exception:
+        pass
+    return vistoria
+
+
 @router.get("/vistorias/{vistoria_id}")
 def obter_vistoria_para_editor(
     vistoria_id: str,
@@ -267,7 +308,7 @@ def obter_vistoria_para_editor(
         if marcar_revisao and vistoria.get("status_handoff") == "aguardando_web":
             gateway.update_vistoria_status(vistoria_id, "em_revisao")
             vistoria["status_handoff"] = "em_revisao"
-        return {"vistoria": vistoria}
+        return {"vistoria": _anexar_referencia_fechada_se_preciso(gateway, vistoria)}
     except SupabaseGatewayError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc))
 
@@ -472,7 +513,7 @@ def puxar_vistoria_da_nuvem(
             ip=client_ip(request),
             detalhes={"autor_anterior_role": autor_role, "removida_da_nuvem": True},
         )
-        return {"vistoria": vistoria, "fotos": fotos_urls}
+        return {"vistoria": _anexar_referencia_fechada_se_preciso(gateway, vistoria), "fotos": fotos_urls}
     except SupabaseGatewayError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc))
 
