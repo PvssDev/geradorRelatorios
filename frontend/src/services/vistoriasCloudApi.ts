@@ -545,18 +545,30 @@ async function hidratarVistoriaNuvem(
 }> {
   const payload = v.payload_json || {};
 
+  const payloadAny = payload as Record<string, unknown>;
+  const fiscMobile = (payloadAny.fiscalizacao || {}) as Record<string, unknown>;
   const cabecalho: FiscalizacaoItem =
     payload.cabecalho ||
     payload.fiscalizacoes?.[0] || {
-      "ID da Fiscalização": v.id_fiscalizacao || v.id,
-      Cidade: "",
-      Local: "",
-      "Data da Fiscalização": v.atualizado_em.slice(0, 10),
-      "Hora da Fiscalização": "",
-      "Responsável Técnico": v.autor_nome || v.autor_usuario,
-      Coordenador: "",
-      Contrato: "",
-      "Tipo de Fiscalização": v.modalidade,
+      "ID da Fiscalização":
+        String(fiscMobile["ID da Fiscalização"] || "") ||
+        v.id_fiscalizacao ||
+        v.id,
+      Cidade: String(fiscMobile.Cidade || ""),
+      Local: String(fiscMobile.Local || ""),
+      Data: String(fiscMobile.Data || "") || v.atualizado_em.slice(0, 10),
+      Hora: String(fiscMobile.Hora || ""),
+      "Pessoal Responsável":
+        String(fiscMobile["Pessoal Responsável"] || "") ||
+        v.autor_nome ||
+        v.autor_usuario,
+      Coordenador: String(fiscMobile.Coordenador || ""),
+      Contrato: String(fiscMobile.Contrato || ""),
+      Período: String(fiscMobile.Período || ""),
+      "Recomendações à SOCICAM": String(
+        fiscMobile["Recomendações à SOCICAM"] || ""
+      ),
+      "Relatório Gerado": Boolean(fiscMobile["Relatório Gerado"]),
     };
 
   const registrosNc: RegistroNcItem[] = Array.isArray(payload.registros_nc)
