@@ -861,8 +861,6 @@ def montar_acervo_monitoramento_nuvem(
                 continue
 
             situacao = str(occ.get("Situação") or occ.get("situacao") or "Pendente")
-            if situacao.strip().lower() in ("sanada", "saneada", "resolvida", "concluida", "concluída"):
-                continue
 
             numero_raw = occ.get("Nº") if occ.get("Nº") is not None else occ.get("numero")
             numero = numero_raw if isinstance(numero_raw, int) else idx
@@ -1040,6 +1038,55 @@ def resumir_vistoria_para_listagem(row: Dict[str, Any]) -> Dict[str, Any]:
 def resumir_vistorias_para_listagem(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Aplica resumir_vistoria_para_listagem em lote para respostas de listagem."""
     return [resumir_vistoria_para_listagem(r) for r in (rows or [])]
+
+
+def atualizar_metadados_fechamento_por_nome(
+    fechamento: Dict[str, Any],
+    modalidade: str,
+    novo_nome: str,
+) -> Dict[str, Any]:
+    """Atualiza ano, numero_seq, fiscalizacao_origem e ciclo a partir do novo nome fechado."""
+    fech = dict(fechamento or {})
+    nome = (novo_nome or "").strip()
+    fech["nome_fechado"] = nome
+
+    ano_atual = str(fech.get("ano") or "").strip()
+    seq_atual = str(fech.get("numero_seq") or "").strip()
+
+    m_ano_seq = re.search(r"\b(20\d{2})\s*[-/_]\s*(\d{1,4})\b", nome)
+    if m_ano_seq:
+        ano_novo = m_ano_seq.group(1)
+        seq_raw = m_ano_seq.group(2)
+        seq_novo = seq_raw.zfill(3) if len(seq_raw) <= 3 else seq_raw
+        fech["ano"] = ano_novo
+        fech["numero_seq"] = seq_novo
+        fech["fiscalizacao_origem"] = f"{ano_novo}-{seq_novo}"
+    else:
+        m_ano = re.search(r"\b(20\d{2})\b", nome)
+        if m_ano:
+            ano_novo = m_ano.group(1)
+            fech["ano"] = ano_novo
+            if seq_atual:
+                fech["fiscalizacao_origem"] = f"{ano_novo}-{seq_atual}"
+            elif ano_atual and str(fech.get("fiscalizacao_origem") or "").startswith(f"{ano_atual}-"):
+                fech["fiscalizacao_origem"] = str(fech["fiscalizacao_origem"]).replace(
+                    f"{ano_atual}-", f"{ano_novo}-", 1
+                )
+
+    if str(modalidade or "").strip() == "Monitoramento":
+        m_ciclo = (
+            re.search(r"\bMON[-_ ]?(\d+)\b", nome, re.IGNORECASE)
+            or re.search(r"\b(\d+)\s*[°ºo]?\s*mon(?:itoramento)?\b", nome, re.IGNORECASE)
+        )
+        if m_ciclo:
+            ciclo_novo = int(m_ciclo.group(1))
+            if ciclo_novo >= 1:
+                fech["ciclo"] = ciclo_novo
+    elif str(modalidade or "").strip() == "Fiscalização":
+        fech["ciclo"] = 0
+
+    return fech
+
 
 
 
